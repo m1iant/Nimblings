@@ -1,47 +1,7 @@
 # Architecture
 
-This is the map of the code: the design principles, what each source package
-is for, how a message and a FlowRun travel through the system, and which
-automated checks keep the structure in place. Behavioural contracts live in
-the documents linked from each section.
-
-Use the source map to locate a subsystem, then follow an input or FlowRun
-through the code. The [developer guide](README.md) maps changes to their
-relevant design contracts.
-
-## Design principles
-
-These principles decide trade-offs. A change that conflicts with one of them
-needs a recorded user decision (see [decisions](decisions.md)).
-
-1. **The user outranks the system.** Structure, roles and reruns are the
-   user's choice; the system provides suggestions and defaults. The user can
-   address any agent at any time by queueing, guiding or interrupting.
-2. **AI authors Graphs; the compiler and the user gate them.** Captain writes
-   Graph source text. Compilation rejects malformed structure, unused data
-   edges and illegal parallel or loop shapes. Nothing is orchestrated by
-   hand-written code per task.
-3. **No shared mutable state between agents.** Nodes exchange data only over
-   explicit edges and declared variables. Agents learn what happened through
-   introspection of recorded facts. Every result is attributable to an actor,
-   a step and its inputs.
-4. **A Teammate is one conversation per Session.** Graph node visits,
-   delegated tasks and direct chat all append to it, marked by source. This
-   keeps memory continuous and the provider cache prefix stable.
-5. **Asynchronous work is first-class and owned.** Every background command,
-   agent and reminder records its initiator, its waiter and its result
-   recipient. Results return as runtime notices. An actor with outstanding
-   work is not admitted into a FlowRun.
-6. **Report after a crash; never rerun silently.** A host that reopens after
-   being killed records what was lost and what is unknown, and waits for the
-   user. Unknown is not failure.
-7. **Controls have exact scopes.** Interrupt, Stop, Kill, Pause and Hold are
-   distinct commands with stated targets.
-8. **Recordings are the acceptance standard.** Registered scenarios replay
-   model responses only; tools, storage and the pages run for real.
-
-The user-facing explanation of these principles is in
-[concepts](../user/concepts.md).
+Use the source map to locate a subsystem, then follow the message or FlowRun path
+below. The [developer guide](README.md) links each area to its contract.
 
 ## Source map
 
@@ -79,11 +39,6 @@ General dependency direction: `core` at the bottom; `graph`, `model`,
 `tools`, `introspection` and `config` above it; `modelContext` and
 `turnLoop` above those; `storage` and `execution` above those; `server`
 on top; `webUI` beside it, talking to it over HTTP.
-
-Related documents: [terminology](../terminology.md),
-[runtime design](../runtime-design.md), [async runtime](async-runtime.md),
-[database design](../database-design.md), [tools](tools.md),
-[prompt context matrix](../prompt-context-matrix.md).
 
 ## How a message travels
 
@@ -147,7 +102,7 @@ Contracts: [runtime design](../runtime-design.md).
 
 | Check | Rule |
 |---|---|
-| `component-import-boundary-scan` | Packages import each other only through `index.ts`. |
+| `component-import-boundary-scan` | Packages import each other through their registered entry points. |
 | `component-dependency-cycle-scan` | No dependency cycles between packages. |
 | `production-import-scan` | Production code does not import test code. |
 | `browser-runtime-import-scan`, `web-render-import-scan` | Browser code stays free of server-only modules. |
@@ -159,21 +114,3 @@ All scans are in `src/test/tooling/audit/`; the executable policy is covered
 by `src/test/cases/unit/bun/tooling/testing.test.ts` and
 `src/test/cases/unit/node/tooling/coverageGate.test.ts`. Test layers and
 commands are in [testing](testing.md) and [commands](commands.md).
-
-## Where a contract is documented
-
-| Changing | Update |
-|---|---|
-| Schema, durable facts | [database design](../database-design.md) and the generated diagram |
-| Context layers, prompt text, tool descriptions | [prompt context matrix](../prompt-context-matrix.md), `src/prompts/README.md` |
-| Which actor may use which tool | [tools](tools.md) |
-| Turns, FlowRuns, control and recovery | [runtime design](../runtime-design.md), [async runtime](async-runtime.md) |
-| Pages | [WebUI](../webui-layout-and-interaction.md), [Graph visualizer](../graph-canvas.md), [tool display](../ui-components/tool-display.md) |
-| Test commands and layers | [testing](testing.md), [commands](commands.md) |
-| User-visible behaviour | The matching page under [docs/user](../user/getting-started.md) |
-
-The same commit that changes behaviour changes its document; see
-[contributing](contributing.md).
-
-For documentation changes that accompany code changes, see
-[Contributing](contributing.md#what-must-change-in-the-same-commit).

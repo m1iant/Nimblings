@@ -55,12 +55,8 @@ Model fields offer presets (listed in `src/core/limits/modelOptions.ts`) and a
 **Custom model** input. Presets are shortcuts, not an account availability
 check. Unknown IDs remain editable and are saved verbatim after whitespace
 trimming. Reasoning effort uses the runtime's choices; Teammate overrides also
-offer Inherit. A fresh configuration uses GPT-6.2 Sol with Codex login. The
-Codex catalog supplies account-specific context limits. Built-in OpenAI
-limits use conservative standard Codex windows when catalog entries are absent.
-The current Claude presets use the Messages API's documented context and
-output limits. The adapter omits temperature for those Claude models and
-builds follow-ups from assistant text and tool calls and results.
+offer Inherit. A fresh configuration uses the default model defined in
+`src/config/modelRuntimeConfig.ts`.
 
 | Settings role | Applies to | Stored model slot |
 |---|---|---|

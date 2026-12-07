@@ -5,19 +5,12 @@ for reading bodies, how results are stored and shown, and the reminder against
 repeated reads. Objects are defined in [terminology](terminology.md); storage
 in [database design](database-design.md).
 
-
-Introspection organizes durable facts into views. For example, the Graph
-`structure` view lists the nodes and edges that make up a revision. A
-FlowRun `summary` describes its status, blocked nodes and outputs. The
-`tools` view under `introspection.query` lists invocations with their
-status and lets the caller select an invocation for more detail.
-
 ## Four tools
 
 All four tools read structured facts. The model specifies a business object,
 a view and its fields through the tool schema. A closed input schema validates
-those selections, and
-a wrong argument returns a correctable tool failure. Captain receives the full
+those selections.
+A wrong argument returns a correctable tool failure. Captain receives the full
 schema. Other actors receive a reduced model-facing schema for `graph`, `flow`
 and `query` — required fields, the view enum, open remaining parameters — while
 the server validates against the full schema and the tool description lists

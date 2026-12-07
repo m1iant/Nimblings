@@ -1,6 +1,6 @@
 # Graph visualizer
 
-The contract of the Graph canvas. The behavioral Graph, scheduling and storage
+The contract of the Graph canvas. The Graph definition, scheduling and storage
 belong to their own owners; the canvas only shows the structure, layout and
 run projection the AppServer provides. Page interaction around the canvas is
 in [WebUI](webui-layout-and-interaction.md#graph-and-inspector). Exact sizes

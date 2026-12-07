@@ -2,10 +2,7 @@
 
 Durable decisions made by the product owner. Each is a rule with its reason.
 They take precedence over convenience in implementation; changing one needs a
-new decision, not a refactor. The principles they come from are in
-[architecture](architecture.md#design-principles).
-
-For the code paths that implement these decisions, see the
+new decision. For the code paths that implement them, see the
 [architecture map](architecture.md).
 
 ## Product

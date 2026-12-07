@@ -12,4 +12,4 @@ The WebUI assigns a default portrait from the Session ID and uses it in the
 draft conversation, sidebar and pinned Captain tab. A portrait chosen in
 **Details → Avatar** is saved with the Session.
 
-[Captain in the product](../../../../docs/user/conversations.md#captain)
+[Captain in the product](../../../../docs/user/conversations.md)

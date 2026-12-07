@@ -1,12 +1,11 @@
 # Contributing
 
-This guide applies to all contributions. Use the
-[documentation index](../README.md) to find the design for the area you are
-changing. Keep the implementation and its documentation in agreement.
+Rules for changing this repository, for people and for AI agents. The
+[documentation index](../README.md) links to the design for each area.
 
 ## Development setup
 
-Install Bun and the local tools in [Getting started](../user/getting-started.md#requirements).
+Install Bun and the local tools in [Getting started](../user/getting-started.md).
 Use Node.js 22.12 or later when running the Node-based tools. From the cloned
 repository, install the locked dependencies and check the checkout:
 
@@ -56,7 +55,7 @@ directories listed in [`.gitignore`](../../.gitignore).
 | Prompt text or the order of context layers | [prompt context matrix](../prompt-context-matrix.md), `src/prompts/README.md`, and every pinned hash |
 | A script in `package.json` or a test layer | [commands](commands.md), [testing](testing.md) |
 | Notice delivery, control scope, recovery | [async runtime](async-runtime.md) |
-| Anything a user can see | The matching page in the [user guide](../README.md#for-users) |
+| Anything a user can see | The matching page in the [user guide](../README.md) |
 
 Documents describe what is true now and why. They do not record dates, test
 counts, who ran what, or what used to be the case; Git keeps history.
@@ -135,17 +134,5 @@ generator by repository-relative path.
 
 ## When something is unclear
 
-Decisions that belong to the user are asked, not assumed. Durable answers are
-recorded in [decisions](decisions.md). Open items are in
-[backlog](backlog.md).
-
-## TypeScript naming
-
-Use PascalCase for classes, interfaces, types, and React components. Use
-camelCase for functions, methods, variables, TypeScript filenames, and source
-directories. Keep published identifiers and registered input paths in their
-documented formats. Keep file role suffixes such as `.test.ts`, `.e2e.ts`,
-`.support.ts` and `.config.ts`. For example, a playback unit test is
-`graphPlayback.test.ts`. One execution of a Graph is a FlowRun. The broader
-runtime lives in `src/execution/`.
-
+Ask the user about decisions they own. Record lasting design choices in
+[decisions](decisions.md).

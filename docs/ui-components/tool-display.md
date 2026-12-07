@@ -12,13 +12,6 @@ file path, command, query or Graph name. The right shows, in a fixed order, **st
 detail → duration**. Ordinary success is a quiet check mark; failure is a
 cross with red text. `Open detail` is styled as a link.
 
-In both themes, Web Search shows the recorded query, and Web Fetch shows the
-requested URL. Skill calls show the skill name and, for resource reads, the
-relative path. Graph variable reads show the variable name. Graph template
-calls show the requested template ID or the submitted title. Graph changes
-show the Graph name when the result supplies it.
-In Notebook, a Teammate list shows the returned Teammate count.
-
 State and result come from real execution facts. Success with zero matches is
 a neutral *Empty*, not a failure; a missing, unloaded or truncated body is
 never shown as Empty. A tool the model chose that has no execution yet may

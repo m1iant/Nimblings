@@ -271,7 +271,7 @@ Four places each control one thing:
 - The Stop or Kill summary appears in each affected conversation as a notice
   card titled `Stopped by you` or `Killed by you`.
 
-Control behavior are defined in [async runtime](dev/async-runtime.md#controls).
+Control behavior is defined in [async runtime](dev/async-runtime.md#controls).
 
 ## Reopen report
 
@@ -289,7 +289,7 @@ Control behavior are defined in [async runtime](dev/async-runtime.md#controls).
 - **Hand everything back** shows a preview with items that can be excluded,
   then one command; the result lists steps in server order.
 
-Behavior are defined in
+Behavior is defined in
 [async runtime](dev/async-runtime.md#reopen-report).
 
 ## Live connection and reads

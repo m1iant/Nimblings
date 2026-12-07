@@ -208,6 +208,7 @@ manifest with the recording. The scenario's `description` references it with
 
 ```json
 {
+  "schema_version": 1,
   "scenario_id": "example-2-art-gallery",
   "responses": [{
     "entry_id": "current-response-id",

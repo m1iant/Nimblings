@@ -93,7 +93,7 @@ These are decided elsewhere and stated in the prompts; keep both in step.
   [runtime design](../../docs/runtime-design.md#authoring-and-running-graphs).
 - **Graph structure.** Exactly one Start; one End per outcome the user must be
   able to tell apart. Variables are for counters and small shared state within
-  one Run; only a TypeScriptNode writes them. A ToolNode names a real
+  one FlowRun; only a TypeScriptNode writes them. A ToolNode names a real
   registered tool id.
 - **Guards.** An ordinary rejection means the check ran and the result did not
   pass; the repair feedback carries the real reason and expected and observed

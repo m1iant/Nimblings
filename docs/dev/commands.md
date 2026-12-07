@@ -21,12 +21,9 @@ addresses.
 
 Run `bun run app -- --help` for Workspace, Session, browser and port options.
 Run `sh scripts/nimblings --help` for the launcher's browser and proxy options.
-[Getting started](../user/getting-started.md#start) shows both launch methods.
 
 `build:web` writes the WebUI and its bundled dependency notices to
 `dist/web/`. Keep the generated assets with the page when serving the build.
-The highlighter loads its engine and language grammar when a code block is
-shown. Large grammars are served as JSON assets from the same origin.
 
 ## Static checks
 

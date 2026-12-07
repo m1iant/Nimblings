@@ -13,9 +13,6 @@ which tool is in [tools](dev/tools.md).
 
 ## The five actors
 
-Nimblings are temporary helpers. Teammates are reusable named roles. Model
-requests use these names in the role, delegation and tool descriptions.
-
 Captain; a Teammate; an AINode agent (an AINode without a Teammate); a
 delegated agent without a Teammate; a Nimbling.
 

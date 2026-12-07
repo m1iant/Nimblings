@@ -60,5 +60,5 @@ happen to be equal do not prove that the anchors are complete.
 
 A rule may be added only for a fact with a verifiable source in the run's own
 records, with a negative test showing that a wrong owner, an unknown value or
-a one-teammate change is still reported. A recurring difference at one path
+a one-character change is still reported. A recurring difference at one path
 is not by itself a reason for a rule.

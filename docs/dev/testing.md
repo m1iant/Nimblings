@@ -95,7 +95,7 @@ matched to the locked Playwright version from the repository root:
 ```sh
 sudo apt-get update
 sudo apt-get install lsof sqlite3 ripgrep libxml2-utils openjdk-21-jdk-headless trash-cli
-bun install --frozen-lockfile
+bun install --frozen-lockfile --ignore-scripts
 bun node_modules/@playwright/test/cli.js install --with-deps chromium
 ```
 
@@ -103,19 +103,6 @@ The database diagram verifier uses `xmllint` from `libxml2-utils`. The tests
 that exercise retiring upload staging and draft Sessions use `trash-cli`,
 just as the product does on Linux. Give each test run its own `XDG_DATA_HOME`
 to keep the test's trash entries with its other temporary data.
-
-On WSL, concurrent SQLite fixture commits can contend with other disk writes.
-Run ordinary discovery with a private Linux tmpfs directory when the virtual
-disk is under load. SQLite still uses files, transactions and database reopen
-in this profile. The repository and retained test evidence stay on disk.
-
-```sh
-(
-  test_tmp=$(mktemp -d /dev/shm/nimblings-test.XXXXXX) || exit
-  trap 'rm -rf -- "$test_tmp"' EXIT
-  TMPDIR="$test_tmp" bun run test:full-discovery
-)
-```
 
 Formal scenario recordings are re-recorded only with explicit authorization.
 
@@ -133,9 +120,8 @@ tests. The scale lengthens deadlines; it never changes what is asserted.
    reproduced on demand.
 3. Fix the cause. Do not loosen the assertion, add a retry or enlarge the
    timeout to make it pass.
-4. If the cause cannot be found, add diagnostics that will explain the next
-   occurrence, and record it in [backlog](backlog.md) as known intermittent
-   rather than attributing it to whichever branch hit it.
+4. If the cause is still unknown, report the intermittent failure with its
+   evidence and add diagnostics that will explain the next occurrence.
 
 ## Coverage
 
