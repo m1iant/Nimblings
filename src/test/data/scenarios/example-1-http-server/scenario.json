@@ -1,0 +1,1222 @@
+{
+  "scenario_id": "example-1-http-server",
+  "title": "HTTP Service",
+  "description": "Historical HTTP story restored from 32118544ae56ea20d0bebf3a5f5185c072620dd0 with explicit format migration and local bounded-foreground verification edits; All six original Runs retained: base, path, DELETE, telemetry and deeper_verification implemented and verified. Native terminal notifications have source-bound confirmation-only replies. Response source manifest: [response-provenance:src/test/scenario-provenance/example-1-http-server.json] Appended outside-Graph asynchronous failure and checkpoint-recovery demonstration; the original 178 replies remain unchanged.",
+  "classification": "large_visual_scenario",
+  "input_state": "strict_ready",
+  "workspace": {
+    "seed_files": [
+      {
+        "relative_path": "PROJECT_REQUIREMENTS.md",
+        "content": "# HTTP Service Project Requirements\n\nUse only the Python standard library. The service must bind to 127.0.0.1 and read its dynamically granted port from NIMBLINGS_REPLAY_PORT. Work through the ordered feature backlog one item per FlowRun, preserve real file diffs, run real HTTP checks, and stop the managed server cleanly before reporting.\n"
+      },
+      {
+        "relative_path": "docs/http-api.md",
+        "content": "# HTTP API Contract\n\n1. Base: GET /health returns 200 JSON; GET /hello?name=Ada returns deterministic success JSON; missing name returns deterministic 400 JSON; unknown routes return deterministic 404 JSON.\n2. Path feature: GET /items/{id} returns deterministic item JSON and rejects invalid paths.\n3. Delete feature: DELETE /items/{id} returns deterministic deletion JSON and the documented status.\n4. Telemetry feature: expose deterministic request-count telemetry in a response header and GET /metrics JSON.\n"
+      },
+      {
+        "relative_path": "docs/verification-policy.md",
+        "content": "# Verification Policy\n\nStart at most one managed background server at a time on the granted loopback port. Use real readiness checks, the standard-library automated test client, and direct success/error/path/DELETE/telemetry requests with unswallowed exit status. Tests must target the already managed server and must not create another listener. Stop the exact managed server and verify termination before completing the FlowRun. External network and package installation are forbidden.\n"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "actor_key": "captain",
+      "expected_kind": "captain"
+    },
+    {
+      "actor_key": "loadtester",
+      "expected_kind": "teammate",
+      "teammate_id": "loadtester"
+    },
+    {
+      "actor_key": "http-checkpoint-client",
+      "expected_kind": "nimbling"
+    },
+    {
+      "actor_key": "dataset-owner",
+      "expected_kind": "teammate",
+      "teammate_id": "dataset-owner"
+    },
+    {
+      "actor_key": "dataset-worker",
+      "expected_kind": "nimbling"
+    }
+  ],
+  "channels": [
+    {
+      "channel_id": "captain",
+      "kind": "captain",
+      "actor_key": "captain"
+    },
+    {
+      "channel_id": "graph-http-audit-seed-document-reads",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "audit_reads_1"
+    },
+    {
+      "channel_id": "graph-http-assemble-document-evidence",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "assemble_evidence_1"
+    },
+    {
+      "channel_id": "graph-http-select-durable-backlog-feature",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "select_feature_2"
+    },
+    {
+      "channel_id": "graph-http-analyze-selected-feature",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "analyze_feature_1"
+    },
+    {
+      "channel_id": "graph-http-implement-selected-feature",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "implement_feature_2"
+    },
+    {
+      "channel_id": "graph-http-verify-managed-server",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "verify_server_1"
+    },
+    {
+      "channel_id": "graph-http-repair-genuine-failure",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "repair_failure_2"
+    },
+    {
+      "channel_id": "graph-http-record-backlog-completion",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "record_completion_1"
+    },
+    {
+      "channel_id": "graph-http-report-terminal-evidence",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-http-service",
+      "graph_node_id": "report_evidence_1"
+    },
+    {
+      "channel_id": "loadtester-direct",
+      "kind": "teammate_direct",
+      "actor_key": "loadtester",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "loadtester",
+      "created_by": {
+        "channel_id": "captain",
+        "turn_ordinal": 14,
+        "call_ordinal": 1,
+        "tool_call_id": "http-p2-create-loadtester"
+      }
+    },
+    {
+      "channel_id": "agent-http-client-1",
+      "kind": "spawned_agent",
+      "actor_key": "http-checkpoint-client",
+      "parent_channel_id": "captain",
+      "parent_turn_ordinal": 19,
+      "parent_call_ordinal": 2,
+      "spawn_tool_call_id": "http-p2-spawn-client-1",
+      "expected_actor_kind": "nimbling"
+    },
+    {
+      "channel_id": "dataset-owner-direct",
+      "kind": "teammate_direct",
+      "actor_key": "dataset-owner",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "dataset-owner",
+      "created_by": {
+        "channel_id": "captain",
+        "turn_ordinal": 21,
+        "call_ordinal": 1,
+        "tool_call_id": "http-p2-create-dataset-owner"
+      }
+    },
+    {
+      "channel_id": "agent-dataset-worker",
+      "kind": "spawned_agent",
+      "actor_key": "dataset-worker",
+      "parent_channel_id": "dataset-owner-direct",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 1,
+      "spawn_tool_call_id": "http-p2-spawn-dataset-worker",
+      "expected_actor_kind": "nimbling"
+    },
+    {
+      "channel_id": "agent-http-client-2",
+      "kind": "spawned_agent",
+      "actor_key": "http-checkpoint-client",
+      "parent_channel_id": "captain",
+      "parent_turn_ordinal": 24,
+      "parent_call_ordinal": 2,
+      "spawn_tool_call_id": "http-p2-spawn-client-2",
+      "expected_actor_kind": "nimbling",
+      "same_actor_as_channel_id": "agent-http-client-1"
+    },
+    {
+      "channel_id": "agent-http-client-3",
+      "kind": "spawned_agent",
+      "actor_key": "http-checkpoint-client",
+      "parent_channel_id": "captain",
+      "parent_turn_ordinal": 26,
+      "parent_call_ordinal": 3,
+      "spawn_tool_call_id": "http-p2-spawn-client-3",
+      "expected_actor_kind": "nimbling",
+      "same_actor_as_channel_id": "agent-http-client-1"
+    },
+    {
+      "channel_id": "agent-http-client-4",
+      "kind": "spawned_agent",
+      "actor_key": "http-checkpoint-client",
+      "parent_channel_id": "captain",
+      "parent_turn_ordinal": 27,
+      "parent_call_ordinal": 6,
+      "spawn_tool_call_id": "http-p2-spawn-client-4",
+      "expected_actor_kind": "nimbling",
+      "same_actor_as_channel_id": "agent-http-client-1"
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "session-create-01",
+      "kind": "session.create",
+      "target": {
+        "control": "new_session"
+      },
+      "payload": {
+        "title": "HTTP Service"
+      },
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "captain-turn-01",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-01",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "captain-turn-02",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-02",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-confirm-01",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-01",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "captain-turn-03",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-03",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-confirm-02",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-02",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "captain-turn-04",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-04",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-confirm-03",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-03",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "captain-turn-05",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-05",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-confirm-04",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-04",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "graph-run-05",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "graph_version",
+          "scope": "current",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "graph-run-06",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "graph_version",
+          "scope": "current",
+          "graph_binding_id": "graph-http-service"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-http-service"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 180000
+    },
+    {
+      "action_id": "http-p2-begin",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "message-http-p2-begin",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 12,
+        "status": "completed"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-process-stop",
+      "kind": "process.stop",
+      "target": {
+        "ref": {
+          "type": "turn",
+          "scope": "for_channel",
+          "channel_id": "captain",
+          "turn_ordinal": 12
+        }
+      },
+      "payload": {
+        "call_ordinal": 2,
+        "tool_call_id": "http-p2-server-1"
+      },
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 12,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-server-1"
+        }
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-build-load-graph",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 14,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-build-load-graph"
+    },
+    {
+      "action_id": "http-p2-load-start",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "loadtester-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "loadtester-direct",
+        "turn_ordinal": 1,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-load-start"
+    },
+    {
+      "action_id": "http-p2-captain-run-load",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 15,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-captain-run-load"
+    },
+    {
+      "action_id": "http-p2-page-confirm-load",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-loadtester"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-page-run-load-denied",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-http-loadtester"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "failed",
+        "code": "flow_teammates_busy"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-load-stop",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "loadtester-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "loadtester-direct",
+        "turn_ordinal": 2,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-load-stop"
+    },
+    {
+      "action_id": "http-p2-wait-load-notice",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "loadtester-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-load-shell"
+        }
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-captain-run-load-retry",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 16,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-captain-run-load-retry"
+    },
+    {
+      "action_id": "http-p2-delayed-entry",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 17,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-delayed-entry"
+    },
+    {
+      "action_id": "http-p2-wait-delayed-entry-notice",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 17,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-bad-entry-delayed"
+        }
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-start-checkpoint-client",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 19,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-start-checkpoint-client"
+    },
+    {
+      "action_id": "http-p2-wait-client-1-return",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 19,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-spawn-client-1"
+        }
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-build-dataset-graph",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 21,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-build-dataset-graph"
+    },
+    {
+      "action_id": "http-p2-dataset-start",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "dataset-owner-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "dataset-owner-direct",
+        "turn_ordinal": 1,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-dataset-start"
+    },
+    {
+      "action_id": "http-p2-wait-dataset-worker-running",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "agent-dataset-worker",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-dataset-run"
+        },
+        "status": "running"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-captain-run-dataset",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 22,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-captain-run-dataset"
+    },
+    {
+      "action_id": "http-p2-dataset-wait",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "dataset-owner-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "dataset-owner-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-spawn-dataset-worker"
+        }
+      },
+      "timeout_ms": 60000,
+      "message_entry_id": "message-http-p2-dataset-wait"
+    },
+    {
+      "action_id": "http-p2-captain-run-dataset-retry",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 23,
+        "status": "completed"
+      },
+      "timeout_ms": 30000,
+      "message_entry_id": "message-http-p2-captain-run-dataset-retry"
+    },
+    {
+      "action_id": "http-p2-signal-watch",
+      "kind": "captain.prompt.submit",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 24,
+        "status": "completed"
+      },
+      "timeout_ms": 300000,
+      "message_entry_id": "message-http-p2-signal-watch"
+    },
+    {
+      "action_id": "http-p2-wait-watch-8-running",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "agent-http-client-2",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-client-watch-8"
+        },
+        "status": "running"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-signal-server-2",
+      "kind": "process.signal",
+      "target": {
+        "ref": {
+          "type": "turn",
+          "scope": "for_channel",
+          "channel_id": "captain",
+          "turn_ordinal": 13
+        }
+      },
+      "payload": {
+        "call_ordinal": 1,
+        "tool_call_id": "http-p2-server-2",
+        "signal": "SIGKILL"
+      },
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 13,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-server-2"
+        }
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "http-p2-wait-client-2-loss",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 24,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-spawn-client-2"
+        }
+      },
+      "timeout_ms": 300000
+    },
+    {
+      "action_id": "http-p2-wait-watch-10-running",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "agent-http-client-3",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-client-watch-10"
+        },
+        "status": "running"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "http-p2-report-send-to-captain",
+      "kind": "reopen_report.send_to_captain",
+      "target": {
+        "ref": {
+          "type": "turn",
+          "scope": "for_channel",
+          "channel_id": "captain",
+          "turn_ordinal": 26
+        }
+      },
+      "payload": {
+        "note": "Check the old port/process, clear owned leftovers, restart the managed service and continue this same client's checkpoint.",
+        "analysis_only": false
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 27,
+        "status": "completed"
+      },
+      "timeout_ms": 300000
+    },
+    {
+      "action_id": "http-p2-wait-client-4-return",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 27,
+          "call_ordinal": 6,
+          "tool_call_id": "http-p2-spawn-client-4"
+        }
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "http-p2-wait-server-4-end",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "captain",
+          "turn_ordinal": 27,
+          "call_ordinal": 4,
+          "tool_call_id": "http-p2-server-4"
+        }
+      },
+      "timeout_ms": 60000
+    }
+  ],
+  "lifecycle_controls": [
+    {
+      "control_id": "http-p2-host-sigkill",
+      "kind": "server.sigkill",
+      "after_action_id": "http-p2-wait-watch-10-running",
+      "wait_for": {
+        "kind": "business_ref.available",
+        "reference": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "timeout_ms": 120000
+    }
+  ],
+  "resource_policy": {
+    "require_replay_resource_scope": true,
+    "external_network": "deny",
+    "requested_loopback_ports": 1,
+    "cleanup_required": true,
+    "protected_worktree_unchanged": true
+  },
+  "acceptance": {
+    "required_story": [
+      "complete runnable HTTP service",
+      "documented base routes",
+      "deterministic JSON success and error responses",
+      "incremental path-parameter and DELETE features",
+      "telemetry and deeper_verification completed and verified",
+      "automated real HTTP tests",
+      "clean server shutdown",
+      "actual required-document reads and Introspection audit",
+      "one-feature-at-a-time backlog analysis, development, and test loop",
+      "at least five meaningful Captain/user turns after authoring",
+      "meaningful Graph revision before confirmation and Run",
+      "same Graph identity with revised versions and six sequential FlowRuns and preserved history",
+      "genuine result-driven repair or valuable post-pass constraint",
+      "Captain background server entry failure and correction outside any Graph",
+      "same background Nimbling resumes the real thirteen HTTP tests at checkpoints 4/8/10 after Processes Stop, external SIGKILL and an independent product-host SIGKILL",
+      "real reopen report: lost commands informational, client interrupted, user note sent to Captain, old groups and port checked before managed restart"
+    ],
+    "required_surfaces": [
+      "Captain multi-turn conversation and pinned Captain tab",
+      "single Graph identity with preview revision and confirmed GraphVersion",
+      "Graph feature backlog, loop, Decision, and repair topology",
+      "Graph business nodes for AINode, TypeScriptNode, ShellNode, and ToolNode",
+      "FlowRun current state, published evidence and multiple sequential Run history",
+      "required-document Introspection audit detail",
+      "selected AINode conversation detail",
+      "bounded foreground verification with child PID, granted port, HTTP results and finally cleanup",
+      "File create and modify FileChange diff detail",
+      "final Output and actual HTTP request/test result",
+      "Processes Stop on the actual Captain-owned background server",
+      "external event label for the source-bound process.signal",
+      "same-Session hard-reopen report attached to the Captain user message"
+    ],
+    "required_real_tools": [
+      "real Tool/File reads of current required project documents and real Introspection audit of those reads",
+      "real File creation and modification of service source and automated HTTP tests",
+      "real bounded foreground verification starting exactly one child server on the dynamically granted loopback port",
+      "real Shell readiness and HTTP success/error/path/DELETE/telemetry probes with unswallowed exit status"
+    ],
+    "required_causal_links": [
+      "response_to_model_call",
+      "model_to_tool",
+      "tool_result_to_next_model_request",
+      "captain_to_graph",
+      "output_provenance",
+      "expected_oracle_isolation",
+      "resource_cleanup"
+    ],
+    "required_viewports": [
+      "1200x800",
+      "1440x900"
+    ],
+    "required_cleanup": [
+      "fresh isolated workspace for each attempt",
+      "exactly one dynamically granted loopback port and no fixed authored port",
+      "each bounded foreground verifier reaps its owned server process group and proves port refusal in finally",
+      "granted port released and zero external connections",
+      "all task-owned processes and paths removed",
+      "protected worktree and historical evidence unchanged"
+    ]
+  },
+  "graph_bindings": [
+    {
+      "binding_id": "graph-http-service",
+      "source": {
+        "kind": "captain_graph_create_tool_result",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 1,
+        "tool_call_id": "http-captain-1-1-create-preview-retry2"
+      },
+      "later_revision_sources": [
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 2,
+          "call_ordinal": 2,
+          "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 4,
+          "call_ordinal": 3,
+          "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 6,
+          "call_ordinal": 3,
+          "tool_call_id": "tool_call_9d94762f-3b3d-450c-bbb2-0d6f079f8db9"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 8,
+          "call_ordinal": 3,
+          "tool_call_id": "13635ade-3ae7-4b63-b6c5-8a69063fb04b"
+        }
+      ]
+    },
+    {
+      "binding_id": "graph-http-loadtester",
+      "source": {
+        "kind": "captain_graph_create_tool_result",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 14,
+        "call_ordinal": 2,
+        "tool_call_id": "http-p2-create-load-graph"
+      }
+    },
+    {
+      "binding_id": "graph-http-dataset",
+      "source": {
+        "kind": "captain_graph_create_tool_result",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 21,
+        "call_ordinal": 2,
+        "tool_call_id": "http-p2-create-dataset-graph"
+      }
+    }
+  ]
+}

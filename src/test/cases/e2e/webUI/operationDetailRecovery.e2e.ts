@@ -1,0 +1,56 @@
+import { expect } from "@playwright/test";
+import { test } from "../../../support/e2e/browserTest";
+import { StabilizationBrowserHarness, STABILIZATION_PROMPTS } from "../../../support/harnesses/uiStabilizationBrowser";
+import { testTime } from "../../../support/common/testTime";
+const harness = new StabilizationBrowserHarness();
+const placeholder = "Ask Captain anything, or describe a Graph you want";
+test.beforeAll(() => harness.start());
+test.afterAll(() => harness.stop());
+
+test("detail errors retry reads, retain last content, and do not repeat successful tools", async ({ page, browser }) => {
+ test.setTimeout(testTime(80_000));
+ await harness.browserEvidence(browser);
+ await page.goto(harness.url);
+ await page.getByPlaceholder(placeholder).fill(STABILIZATION_PROMPTS.tools);
+ await page.getByRole("button", { name: "Send", exact: true }).click();
+ await expect(page.getByText("The note is updated.", { exact: false })).toBeVisible();
+ const row = page.locator(".transcript-tool-row").filter({ has: page.getByRole("button", { name: "Expand Update file", exact: true }) });
+ await expect(row).toHaveCount(1);
+ const operationId = await row.getAttribute("data-tool-invocation-id");
+ expect(operationId).toBeTruthy();
+ const stableRow = page.locator(`[data-tool-invocation-id="${operationId}"]`);
+ let reads = 0, fail = true;
+ await page.route(`**/operations/${operationId}`, async route => {
+  reads++;
+  if (fail) await route.fulfill({ status: 503, headers: { "Retry-After": "1" }, contentType: "text/html", body: "temporary gateway failure" });
+  else await route.continue();
+ });
+ await stableRow.getByRole("button", { name: "Expand Update file", exact: true }).click();
+ await expect(stableRow).toContainText("The detail server returned an error (503).");
+ await expect(stableRow).toContainText("Retrying automatically…");
+ await expect(stableRow).toHaveAttribute("data-tool-outcome", "success");
+ await harness.capture(page, "detail-temporary-failure");
+ fail = false;
+ await expect(stableRow.getByText("Acceptance status: reviewed", { exact: true })).toBeVisible({ timeout: testTime(15_000) });
+ await expect(stableRow).not.toContainText("Retrying automatically…");
+ expect(reads).toBe(2);
+ await harness.capture(page, "detail-automatic-recovery");
+ // Refetch a stale expanded surface; it must keep exactly this operation's loaded content.
+ await stableRow.getByRole("button", { name: "Collapse Update file", exact: true }).click();
+ await page.waitForTimeout(1700);
+ fail = true;
+ await stableRow.getByRole("button", { name: "Expand Update file", exact: true }).click();
+ await expect(stableRow).toContainText("Showing the last loaded details.");
+ await expect(stableRow.getByText("Acceptance status: reviewed", { exact: true })).toBeVisible();
+ await harness.capture(page, "detail-last-good-retained");
+ const beforeCollapse = reads;
+ await stableRow.getByRole("button", { name: "Collapse Update file", exact: true }).click();
+ await page.waitForTimeout(5500);
+ expect(reads).toBe(beforeCollapse);
+ fail = false;
+ await stableRow.getByRole("button", { name: "Expand Update file", exact: true }).click();
+ await expect(stableRow.getByText("Acceptance status: reviewed", { exact: true })).toBeVisible();
+ await expect(stableRow).not.toContainText("Retrying automatically…");
+ await expect(page.locator(`[data-tool-invocation-id="${operationId}"]`)).toHaveCount(1);
+ await harness.record("detail-recovery", { operationId, reads, retryStoppedOnCollapse: true, toolStillSucceeded: true });
+});

@@ -1,0 +1,63 @@
+id: list_loop
+title: >-
+  List loop
+summary: >-
+  Work through this run's items one at a time, each through the same steps, and record each item's result.
+use_when: >-
+  Several items (files, features, chapters, test cases) that each go through the same steps one after another, where the run must track which passed, failed or are left, or the items rely on one author's memory.
+avoid_when: >-
+  The items need nothing from each other and should run at once (task_board); or one agent can handle the stage's items in one visit (a short list of small edits): use one AINode inside that stage while preserving the independent checks the deliverable needs under the user's request.
+tags: [list, each item, one by one, sequential, items, files, chapters, batch]
+cost: >-
+  Items × (the steps per item); with a count loop per item, up to items × attempts [do] visits. The next step is code and costs no model call.
+pros: >-
+  Each item is checked on its own, results are tracked per item, the Graph works on any number of items passed with initial_variables.
+cons: >-
+  Items run one after another; an agent that could do the whole batch at once makes many more calls.
+guide: |
+  Required: next_<n> (TypeScriptNode, the loop's first node: records the last item's result, picks the next item, returns it or "none") → list_has_<n> (DecisionNode): none → out; an item → [each item] → back to next_<n>. [each item] is usually a count loop (count_loop) whose pass exit goes to next_<n> and whose stop exit goes through a distinct DecisionNode relay to next_<n> (the relay returns "next" and has one case: next edge; a Decision preserves the check result, unlike a TypeScriptNode that returns only text), so a failed item is recorded and the next one starts; next_<n> resets the inner loop's attempts for every new item (param reset).
+  Choose the acceptance boundary and roles from the request: when the requested workflow includes independent validation of each item and do_check_validate fits that flow, [each item] includes the doer, checker and independent validator (do_check_validate); only the validator's pass returns a passed item to next_<n>. Set each to dcv_init_<use>, reset to check_failures_<use>, and that workflow's out to next_<n>; its init resets the other counter and findings only for the new item. A validation repair goes back inside the same item, never through next_<n> or init. When independent validation is needed for the whole batch, keep item check results as intermediate results and validate the combined batch at that acceptance boundary; do not call its item checks final acceptance. If the requested flow uses a different acceptance path, preserve it without adding this template's validator or two loops. Preserve the user's policy on stopping or continuing after failed items.
+  list_items_<n> holds this run's unique, nonempty item names: pass them with graph.run initial_variables {list_items_<n>: [...]} (the user's items, in the user's words), or list them with a ShellNode at the start and a TypeScriptNode that stores them. list_current_<n> is the current item, which a ShellNode reads as {{var.list_current_<n>}} (letters, digits and _ - . / : , @ + % only). list_results_<n> is {item: "passed" | "failed"} for the summary.
+  At the end one TypeScriptNode builds the table or report from list_results_<n> and an OutputNode shows it (or a ToolNode tool:file.write writes it); per-item results are not written to files only to be read back.
+  Optional:
+  - Lessons: when an item passes, its AINode adds what later items can reuse to the pending part of a lessons file; the user or a reviewer confirms it, and only confirmed lessons go into later messages.
+  - Stricter check: when a check is made stricter during the run, every done item goes back to the list and is checked again.
+  A list that grows while it runs and whose results must be combined back up is a stack loop (stack_loop).
+params:
+  each: {description: "ID of the first node of the per-item work; it receives the item text (a TypeScriptNode or count loop entry reads ctx.handoffText). The per-item work ends with edges back to next_<n> (for a count loop: set out to next_<n> and stop to a distinct DecisionNode relay that leads to next_<n>; do not set both params to the same node because that writes a duplicate edge)."}
+  out: {description: "ID of the node that runs when no item is left."}
+  reset: {description: "Name of the inner loop's attempts variable to reset for each new item (for the first count_loop copy: attempts_1). This skeleton requires it; for work without a retry counter, use an inline variant without the reset rather than inventing a retry budget."}
+variables:
+  list_items_<%_n_%>: {type: json, initial: []}
+  list_current_<%_n_%>: {type: string, initial: ""}
+  list_results_<%_n_%>: {type: json, initial: {}}
+nodes:
+  next_<%_n_%>:
+    kind: TypeScriptNode
+    label: Record the last item's result and pick the next item
+    loop_label: Work through items
+    reads_variables: [list_items_<%_n_%>, list_current_<%_n_%>, list_results_<%_n_%>]
+    writes_variables: [list_current_<%_n_%>, list_results_<%_n_%>, <%_reset_%>]
+    code: |
+      const items = ((ctx.variables.get("list_items_<%_n_%>") ?? []) as unknown[]).map(String);
+      let results = { ...((ctx.variables.get("list_results_<%_n_%>") ?? {}) as Record<string, string>) };
+      const last = ctx.variables.get("list_current_<%_n_%>") ?? "";
+      if (last) {
+        const r = ctx.handoff as any;
+        const d = r && r.data ? r.data : {};
+        results = { ...results, [last]: d.exit_code === 0 || d.verdict === "pass" ? "passed" : "failed" };
+      }
+      const next = items.find((item: string) => !Object.hasOwn(results, item)) ?? "";
+      ctx.variables.set("list_results_<%_n_%>", results);
+      ctx.variables.set("list_current_<%_n_%>", next);
+      if (next !== "") ctx.variables.set("<%_reset_%>", 0);
+      return next === "" ? "none" : next;
+  list_has_<%_n_%>:
+    kind: DecisionNode
+    label: Work on the next item, or go on when none is left
+    code: |
+      return ctx.variables.get("list_current_<%_n_%>") === "" ? "none" : "item";
+edges:
+  next_<%_n_%> > list_has_<%_n_%>:
+  list_has_<%_n_%> > <%_each_%>: {case: item}
+  list_has_<%_n_%> > <%_out_%>: {case: none}

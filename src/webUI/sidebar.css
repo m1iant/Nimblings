@@ -1,0 +1,232 @@
+/* Left sidebar. Both themes: coloured section headings with a rule above and a
+   count on the right; Teammates this Session has not used fold into one small "+N more" line;
+   status markers one size smaller; the "Sol / High" column stays. Classic is a compact workbench
+   (grey panel, rounded selection block); Notebook is paper (white, a red rule marks the selection,
+   square status markers, text-like Session controls). */
+
+:root {
+	--sidebar-section-ink: #9c5a12;
+}
+
+.session-title {
+	max-width: none;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	line-height: 1.3;
+}
+
+/* Section headings: Teammates, Graphs, Processes. */
+.tree-row.tree-section {
+	min-height: 30px;
+	margin-top: 10px;
+	border-top: 1px solid var(--color-line);
+	border-radius: 0;
+	padding-top: 4px;
+}
+.tree-row.tree-section:hover { background: transparent; }
+.tree-row.tree-section .tree-caret { width: 20px; height: 22px; color: var(--sidebar-section-ink); }
+.tree-row.tree-section .tree-title {
+	color: var(--sidebar-section-ink);
+	font-size: 12.5px;
+	font-weight: 650;
+}
+.tree-section-count {
+	margin-left: auto;
+	padding-right: 6px;
+	color: var(--color-muted);
+	font-size: 11.5px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+/* "+8 more": one small grey line that unfolds the unused Teammates. */
+.tree-row.tree-more { min-height: 24px; }
+.tree-row.tree-more .tree-caret { width: 18px; height: 20px; color: var(--color-muted); }
+.tree-row.tree-more .tree-title { color: var(--color-muted); font-size: 12px; }
+.tree-row.tree-more:hover .tree-title { color: var(--color-ink-soft); }
+
+/* A Run is an ordinary child row ("Run 2"), lighter than its Graph. */
+.tree-title[data-tree-kind="flow"],
+.tree-title[data-tree-kind="flow"]:hover {
+	min-height: 26px;
+	margin-block: 0;
+	border: 0;
+	background: transparent;
+	padding: 2px 0;
+	color: var(--color-ink-soft);
+	font-size: 13px;
+	font-weight: 400;
+}
+
+/* Status markers: one size smaller than before. */
+.tree-status-marker.status-marker { width: 8px; height: 8px; }
+.tree-status-marker.status-marker.shape-ring { width: 9px; height: 9px; border-width: 2px; }
+
+/* Session control: a small state mark, then Pause, Stop (outlined) and Kill. */
+.session-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--color-ink-soft);
+	font-size: 12.5px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.session-state-mark {
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--status-neutral-fg);
+}
+.session-state[data-status="running"] .session-state-mark { background: var(--status-success-fg); }
+.session-state:is([data-status="paused"], [data-status="pausing"]) .session-state-mark { background: var(--status-warning-fg); }
+.session-paused-note { cursor: help; }
+
+:root:not([data-theme="notebook"]) .session-execution-control > .input-control-row {
+	gap: 4px;
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	background: var(--color-surface);
+	padding: 3px 4px 3px 9px;
+}
+:root:not([data-theme="notebook"]) .session-execution-control .session-state { flex: 1; }
+:root:not([data-theme="notebook"]) .session-execution-control .text-button {
+	min-height: 24px;
+	border-radius: 5px;
+	padding: 0 7px;
+	font-size: 12px;
+	font-weight: 500;
+}
+:root:not([data-theme="notebook"]) .session-execution-control .session-execution-action .text-button { color: var(--color-ink-soft); }
+:root:not([data-theme="notebook"]) .session-execution-control [data-testid="session-stop"] {
+	border: 1px solid var(--color-line);
+	background: var(--color-surface);
+	color: var(--color-ink);
+}
+
+/* ---- Notebook: paper sidebar ---- */
+:root[data-theme="notebook"] .left-panel { background: #fff; }
+:root[data-theme="notebook"] .left-panel .panel-header { border-bottom: 0; padding-bottom: 4px; }
+:root[data-theme="notebook"] .left-panel .session-title { color: var(--nb-h1); font-size: 15.5px; }
+:root[data-theme="notebook"] .session-execution-control { border-bottom: 0; padding-top: 2px; }
+:root[data-theme="notebook"] .session-execution-control .input-control-row { gap: 10px; }
+:root[data-theme="notebook"] .session-execution-control .text-button {
+	min-height: 0;
+	border: 0;
+	background: transparent;
+	padding: 0;
+	color: var(--nb-ink);
+	font-size: 12.5px;
+	font-weight: 400;
+	text-decoration: underline;
+	text-decoration-color: #b9c1cc;
+	text-underline-offset: 3px;
+}
+:root[data-theme="notebook"] .session-execution-control .text-button svg { display: none; }
+:root[data-theme="notebook"] .session-execution-control .text-button.danger { color: var(--nb-fail); text-decoration-color: #e6b3ac; }
+:root[data-theme="notebook"] .session-state { color: var(--nb-meta); font-weight: 400; }
+:root[data-theme="notebook"] .session-state-mark { border-radius: 1px; }
+
+/* Stop and Kill stay secondary until the person approaches a destructive action. */
+:root .session-execution-control .session-stop-buttons .session-stop-action {
+	color: var(--color-ink-soft);
+}
+:root .session-execution-control .session-stop-buttons .session-stop-action:is(:hover, :focus-visible, .danger) {
+	color: var(--status-danger-fg);
+	text-decoration-color: currentColor;
+}
+:root[data-theme="notebook"] .session-execution-control .session-stop-buttons .session-stop-action {
+	color: var(--nb-ink);
+}
+:root[data-theme="notebook"] .session-execution-control .session-stop-buttons .session-stop-action:is(:hover, :focus-visible, .danger) {
+	color: var(--nb-fail);
+}
+
+.tree-title[data-tree-kind="graph_variable"] .tree-variable-name,
+.tree-title[data-tree-kind="graph_variable"] > .tree-item-label {
+	flex: 1;
+	min-width: 0;
+}
+.tree-title[data-tree-kind="graph_variable"][data-watch-ready="true"] {
+	grid-template-columns: minmax(0, 1fr) fit-content(40%);
+}
+
+:root[data-theme="notebook"] .tree-row { border-radius: 0; }
+:root[data-theme="notebook"] .tree-row:hover { background: #f6f7f9; }
+:root[data-theme="notebook"] .tree-row.active {
+	background: transparent;
+	box-shadow: inset 2px 0 var(--nb-h1);
+}
+:root[data-theme="notebook"] .tree-row.active .tree-title { color: var(--nb-ink); font-weight: 600; }
+:root[data-theme="notebook"] .tree-row.tree-section { border-top-color: var(--nb-rule); }
+:root[data-theme="notebook"] .tree-badge { border-radius: 2px; background: transparent; }
+
+/* Notebook status markers are squares: same colours and meanings, a turning square for running. */
+:root[data-theme="notebook"] .status-marker:is(.shape-dot, .shape-ring) { border-radius: 1.5px; }
+:root[data-theme="notebook"] .tree-status-marker.status-marker.shape-ring { width: 8px; height: 8px; }
+
+/* A process row: the program or script, its arguments in grey on the same line; who started it below. */
+.tree-title[data-tree-kind="process"] .tree-item-label {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.tree-item-detail { color: var(--color-muted); font-weight: 400; }
+
+/* Teammates page: a Teammate with edits not saved yet (page-teammates.tsx). */
+.teammate-unsaved { margin-left: 6px; border: 1px solid var(--status-warning-line); border-radius: 4px; background: var(--status-warning-bg); padding: 0 5px; color: var(--status-warning-fg); font-size: 11px; font-weight: 500; }
+
+/* ---- Tab strip ----
+   Classic: flat tabs with their type icon, an ink line under the current one.
+   Notebook: text-only document tabs (live status markers stay), a warm red line under the current one. */
+.top-bar .tab-strip { gap: 2px; }
+.top-bar .tab,
+.top-bar .tab:hover,
+.top-bar .tab.active {
+	border-color: transparent;
+	border-radius: 0;
+	box-shadow: none;
+}
+.top-bar .tab { background: transparent; height: 34px; }
+.top-bar .tab:hover { background: var(--color-surface-soft); }
+.top-bar .tab.active {
+	background: transparent;
+	box-shadow: inset 0 -2px 0 #1b2230;
+	color: var(--color-ink);
+}
+:root[data-theme="notebook"] .top-bar .tab.active { box-shadow: inset 0 -2px 0 var(--nb-h1); }
+:root[data-theme="notebook"] .top-bar .tab-family-icon:not(.tab-status-marker) { display: none; }
+:root[data-theme="notebook"] .top-bar { background: #fff; }
+
+/* Stopped on purpose (cancelled, interrupted, stopped by someone): purple, as the status markers and FlowRun bars. */
+.state-chip.stopped { border-color: #d9cdf3; background: #f4f0fd; color: #5b3fa6; }
+.graph-node.stopped { border-color: #b7a6e6; background: #f8f6fe; color: var(--color-ink); }
+.tool-result.stopped { color: #5b3fa6; }
+
+/* The tree scrolls above a full-height footer; its last row has a clear end. */
+.left-panel > .tree-nav {
+	--tree-avatar-size: 30px;
+	flex: 1;
+	min-height: 0;
+	padding-bottom: 16px;
+	scroll-padding-bottom: 16px;
+}
+.left-panel > .workspace-settings-entry { flex: 0 0 auto; }
+
+/* Agent names share the narrow row with the avatar and model badge. */
+.tree-title:is([data-tree-kind="captain"], [data-tree-kind="teammate"], [data-tree-kind="nimbling"]) .tree-item-label {
+	display: block;
+	white-space: nowrap;
+	overflow-wrap: normal;
+	text-overflow: ellipsis;
+}
+.tree-title[data-tree-kind="teammate"] > .tree-item-text {
+	flex-direction: row;
+	align-items: baseline;
+	gap: 5px;
+}
+.tree-title[data-tree-kind="teammate"] .tree-item-room { max-width: 45%; }

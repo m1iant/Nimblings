@@ -1,0 +1,98 @@
+/* Detail reading surfaces: payload first, compact controls, optional provenance. */
+.tab-overflow-select { flex: 0 0 auto; max-width: 78px; padding: 5px 6px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font: inherit; }
+.detail-graph-stage.has-inspector { grid-template-columns: minmax(0, 1fr) 6px var(--detail-inspector-width); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.detail-graph-stage > .graph-inspector { min-width: 0; width: auto; max-height: 100%; margin: 0; padding: 12px; border-left: 0; }
+.inspector-resizer { margin: 0; border-block: 0; cursor: col-resize; touch-action: none; background: var(--color-page); border-inline: 1px solid var(--color-line); }
+.inspector-resizer:hover, .inspector-resizer:focus-visible { background: var(--status-info-bg); }
+.graph-inspector-tools { display: flex; justify-content: flex-end; gap: 4px; float: right; margin: -4px -4px 4px 8px; }
+.graph-inspector-tools .graph-inspector-close { position: static; }
+.graph-inspector-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; padding-block: 8px; clear: both; }
+.graph-inspector-actions .graph-inspector-action { width: auto; margin: 0; padding: 3px 5px; font-weight: 500; }
+.graph-inspector-actions .inspector-locate { margin-left: auto; }
+.detail-graph-stage.compact-inspector.has-inspector { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 55%) minmax(0, 1fr); }
+.detail-graph-stage.compact-inspector > .react-flow { min-height: 0; }
+.detail-graph-stage.compact-inspector > .graph-inspector { border-top: 1px solid var(--color-line); }
+.detail-graph-stage.has-inspector.expanded-inspector { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.detail-graph-stage.expanded-inspector > .react-flow, .detail-graph-stage.expanded-inspector > .graph-inspector { grid-area: 1 / 1; }
+.detail-graph-stage.expanded-inspector > .react-flow { visibility: hidden; pointer-events: none; }
+.detail-graph-stage.expanded-inspector > .graph-inspector { border: 0; }
+.detail-graph-stage.expanded-inspector .ai-node-task { max-width: none; }
+.variable-detail-page .variable-value-section { display: grid; gap: 8px; }
+.variable-value-section h3 { margin: 0; }
+.variable-run-context { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--color-muted); }
+.variable-provenance { border-top: 1px solid var(--color-line); padding-block: 8px; }
+.variable-provenance > summary { cursor: pointer; color: var(--color-muted); }
+.variable-provenance dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
+.variable-provenance dt { color: var(--color-muted); }
+.variable-provenance dd { margin: 0; overflow-wrap: anywhere; }
+.flow-controls-card { border: 0; background: none; padding: 0; border-radius: 0; }
+.flow-controls-card .command-card-actions { justify-content: flex-start; }
+.recovery-controls-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; background: var(--status-warning-bg); border: 0; border-radius: 6px; }
+.recovery-copy { flex: 1 1 300px; min-width: 0; }
+.recovery-copy h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.recovery-copy p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.recovery-copy .recovery-guidance { margin-top: 4px; }
+.recovery-controls-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.recovery-controls-actions .recovery-action-buttons { margin: 0; gap: 6px; }
+.recovery-controls-actions > .command-error, .recovery-controls-actions > .recovery-blocked-reason { flex-basis: 100%; }
+.graph-runtime-strip .graph-profile-details { margin-top: 0; }
+.graph-runtime-heading { min-width: 0; }
+.graph-runtime-view { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+.graph-run-actions { flex-wrap: wrap; }
+.graph-run-actions .graph-run-advice { margin: 0; }
+
+.graph-runtime-strip {
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 8px;
+	min-height: 34px;
+	box-shadow: none;
+}
+.graph-runtime-strip > .graph-current-nodes {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex: 1 1 0;
+	min-width: 0;
+}
+.graph-runtime-strip > .primary-button,
+.graph-runtime-strip > .state-chip,
+.graph-runtime-strip > .graph-run-index,
+.graph-details-toggle { flex-shrink: 0; }
+.flow-controls-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 1; min-width: 0; }
+.flow-controls-inline .command-card-actions { flex-wrap: nowrap; }
+.flow-controls-inline :is(.session-execution-notice, .command-error) {
+	margin: 0;
+	padding: 2px 6px;
+	min-height: 0;
+	max-width: 220px;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.flow-controls-inline .command-error { display: block; }
+.graph-runtime-strip .primary-button { padding: 5px 9px; font-size: 12px; }
+.graph-run-index { color: var(--color-muted); font-size: 12px; }
+.graph-current-nodes > .muted { flex-shrink: 0; font-size: 12px; }
+.graph-current-node { display: block; flex: 1 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-size: 12px; }
+.graph-details-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.graph-runtime-details { display: grid; gap: 8px; }
+.graph-runtime-details[hidden] { display: none; }
+.graph-runtime-details h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.graph-runtime-details .graph-profile-advice { margin-top: 0; }
+@media (max-width: 600px) {
+	.graph-runtime-strip { gap: 5px; }
+	.graph-run-index { display: none; }
+}
+
+.flow-pause-reason { margin: 0; }
+.flow-reopen-members { min-width: 0; overflow-wrap: anywhere; }
+.flow-reopen-members summary { cursor: pointer; }
+.flow-reopen-members ul { margin: 8px 0; padding-left: 20px; }
+.flow-reopen-members li { margin: 4px 0; }
+
+.graph-runtime-strip:has(.flow-pause-reason, .flow-reopen-members) { flex-wrap: wrap; }
+.graph-runtime-strip:has(.flow-pause-reason, .flow-reopen-members) > .flow-controls-inline { order: 2; flex-basis: 100%; }
+.flow-reopen-group { min-width: 0; max-width: 100%; }
+.flow-reopen-risk { margin: 4px 0; overflow-wrap: anywhere; }

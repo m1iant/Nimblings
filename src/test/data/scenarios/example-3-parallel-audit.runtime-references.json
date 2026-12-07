@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-3-parallel-audit",
+  "bindings": [
+    {
+      "kind": "tool_invocation_id",
+      "recorded_value": "tool_invocation_958a8c7c8eba4c9fa6af7234de51b186",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 4,
+        "tool_call_id": "call_02b1402543f84d6eb849c671ce5e0bdd"
+      },
+      "result_path": [
+        "structured",
+        "repair",
+        "rejected_invocation_id"
+      ]
+    }
+  ]
+}

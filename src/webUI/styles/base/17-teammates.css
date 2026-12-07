@@ -1,0 +1,126 @@
+.teammate-page .muted {
+	margin-top: -6px;
+}
+
+.teammate-layout {
+	display: grid;
+	grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+
+.teammate-list-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.teammate-list-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 100%;
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface-soft);
+	padding: 10px;
+	color: var(--color-ink);
+	text-align: left;
+	cursor: pointer;
+}
+
+.teammate-list-item.active,
+.teammate-list-item:hover {
+	border-color: var(--accent-line);
+	background: var(--accent-soft);
+}
+
+.teammate-list-item span {
+	color: var(--color-muted);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.teammate-list-meta {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.teammate-detail-panel,
+.teammate-editor {
+	min-width: 0;
+}
+
+.teammate-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px;
+}
+
+.teammate-editor h3 {
+	margin: 2px 0 0;
+}
+
+.teammate-editor label {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	color: var(--color-muted);
+	font-size: 12px;
+}
+
+.teammate-editor input,
+.teammate-editor textarea {
+	width: 100%;
+	padding: 9px 10px;
+	resize: vertical;
+}
+
+.teammate-editor input:disabled {
+	color: var(--color-muted);
+	background: var(--color-surface-soft);
+}
+
+.teammate-editor-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 130px;
+	gap: 12px;
+}
+
+.teammate-ability-fields {
+	display: grid;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 12px 12px;
+	border: 1px solid var(--border, #d9dee5);
+	border-radius: 8px;
+}
+
+.teammate-ability-fields legend {
+	padding: 0 4px;
+	font-weight: 600;
+}
+
+.teammate-ability-fields .teammate-ability-row {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.teammate-audit-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	margin-top: 12px;
+}
+
+.warning-card {
+	margin-top: 12px;
+	border-color: var(--status-warning-line);
+}
+
+.warning-card span {
+	color: var(--color-muted);
+}
+

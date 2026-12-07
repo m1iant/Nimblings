@@ -1,0 +1,446 @@
+{
+  "scenario_id": "example-3-parallel-audit",
+  "title": "Offline Release Audit Desk",
+  "description": "Audit a small local product catalog with three parallel checks (data consistency, inventory summary, human-confirmed sampling) that join into one filterable release report.",
+  "classification": "large_visual_scenario",
+  "input_state": "strict_ready",
+  "workspace": {
+    "seed_files": [
+      {
+        "relative_path": "data/catalog.csv",
+        "content": "stock_code,unit_price\n10002,0\n10002,0.85\n10002,1.63\n10002,1.66\n10080,0\n10080,0.39\n10080,0.85\n10120,0.21\n10124A,0.42\n10124G,0.42\n10125,0.42\n10125,0.79\n10125,0.81\n10125,0.85\n10125,1.63\n10125,1.66\n10133,0\n10133,0.42\n10133,0.79\n10133,0.81\n10133,0.83\n10133,0.85\n10133,1.63\n10133,1.66\n10135,0.25\n10135,0.42\n10135,1.06\n10135,1.25\n10135,1.28\n10135,2.46\n10135,2.5099999999999998\n11001,0.83\n11001,1.27\n11001,1.69\n11001,3.29\n11001,3.36\n15030,0\n15030,0.28999999999999998\n15034,0.14000000000000001\n15034,0.83\n15034,0.85\n15034,7.0000000000000007E-2\n15039,0.53\n15039,0.85\n15039,1.63\n15039,1.66\n15044A,2.5499999999999998\n15044A,2.95\n15044A,5.79\n15044B,0\n15044B,2.5499999999999998\n15044B,2.95\n15044B,5.79\n15044B,5.91\n15044C,2.5499999999999998\n15044C,2.95\n15044C,5.79\n15044C,5.91\n15044D,2.5499999999999998\n15044D,2.95\n15044D,5.79\n15044D,5.91\n15056bl,12.46\n15056bl,12.72\n15056n,12.46\n15056n,12.72\n15056p,12.46\n15056p,12.72\n15058A,0\n15058A,10.79\n15058A,24.96\n15058A,6.75\n15058A,7.95\n15058B,0\n15058B,10.79\n15058B,24.96\n15058B,3.95\n15058B,6.75\n15058B,7.95\n15058C,0\n15058C,10.79\n15058C,24.96\n15058C,3.95\n15058C,7.95\n15060B,0\n15060B,2.95\n15060B,3.75\n15060B,8.2899999999999991\n15060B,8.4700000000000006\n15060b,8.2899999999999991\n16008,0\n16008,0.08\n16008,0.12\n16008,0.25\n16010,0\n16010,0.12\n16011,0.21\n16012,0.21\n16014,0.32\n16014,0.42\n16015,0\n16015,0.36\n16015,0.5\n16016,0.72\n16016,0.85\n16020C,0\n16020C,0.83\n16020C,0.85\n16033,0\n16033,0.12\n16043,0\n16043,0.12\n16045,0\n16045,0.04\n16045,0.12\n16046,0\n16046,0.85\n16048,0.12\n16048,0.42\n16048,0.83\n16048,0.85\n16049,0\n16049,0.12\n16049,0.42\n16052,0\n16052,0.19\n16052,0.42\n16052,0.83\n16052,0.84\n16161G,0.1\n16161M,0.42\n16169M,0.42\n16169N,0.42\n16202A,0.5\n16206B,1.25\n17001,0.28999999999999998\n17028J,0.42\n17084A,0.21\n17084J,0.21\n17164B,0.42\n17174,0.42\n17191A,3.75\n18098c,5.0599999999999996\n20678,1.65\n20695,4.25\n20697,2.5499999999999998\n20698,2.5499999999999998\n20836,0.83\n20845,6.35\n20848,2.95\n20861,2.1\n20871,4.21\n20935,2.95\n21034,0.95\n21268,0.42\n21280,2.5499999999999998\n21289,1.25\n21310,29.95\n22769,0\n22769,21.95\n22769,24.95\n22769,51.02\nD,0.01\nD,0.03\nD,0.2\nD,0.7\nD,1.45\nD,10\nD,10.06\nD,102.24\nD,11.52\nD,11.59\nD,11.76\nD,11.84\nD,110.43\nD,12.15\nD,120\nD,129.9\nD,13\nD,13.88\nD,13.99\nD,14.42\nD,14.5\nD,14.52\nD,14.88\nD,15\nD,15.07\nD,15.96\nD,16.07\nD,16.670000000000002\nD,16.739999999999998\nD,16.760000000000002\nD,162.24\nD,18.62\nD,183\nD,1867.86\nD,19.82\nD,20.53\nD,20.75\nD,20.92\nD,206.4\nD,22.97\nD,23.27\nD,26.05\nD,26.33\nD,26.93\nD,267.12\nD,27.26\nD,27.5\nD,28.04\nD,28.68\nD,281\nD,29.29\nD,30.38\nD,33.75\nD,36.299999999999997\nD,38.39\nD,39.700000000000003\nD,42\nD,42.5\nD,434.51\nD,45.33\nD,45.6\nD,5.76\nD,57.6\nD,6\nD,64\nD,64.27\nD,65.91\nD,66.17\nD,66.239999999999995\nD,70.010000000000005\nD,84.8\nD,9.6\nD,9.84\nD,9.8699999999999992\nD,97.14\n"
+      },
+      {
+        "relative_path": "data/movements.csv",
+        "content": "stock_code,country,sold,returned\n10002,EIRE,12,0\n10002,France,372,0\n10002,Germany,1,0\n10002,Japan,1,0\n10002,Spain,24,0\n10002,Switzerland,12,0\n10002,United Kingdom,615,0\n10080,United Kingdom,495,0\n10120,France,10,0\n10120,United Kingdom,183,0\n10124A,United Kingdom,16,0\n10124G,United Kingdom,17,0\n10125,France,470,0\n10125,Germany,120,0\n10125,Switzerland,20,0\n10125,United Kingdom,686,0\n10133,Canada,40,0\n10133,EIRE,40,0\n10133,Israel,20,0\n10133,Portugal,20,0\n10133,Switzerland,10,0\n10133,United Kingdom,2655,10\n10135,Canada,20,0\n10135,EIRE,60,0\n10135,France,10,0\n10135,Germany,200,0\n10135,Norway,10,0\n10135,United Kingdom,1931,1\n11001,EIRE,48,0\n11001,France,16,0\n11001,Germany,32,0\n11001,Norway,16,0\n11001,Portugal,16,0\n11001,Spain,16,0\n11001,United Kingdom,1439,185\n11001,Unspecified,32,0\n15030,United Kingdom,293,0\n15034,Germany,24,0\n15034,Greece,24,0\n15034,Norway,120,0\n15034,Spain,24,0\n15034,United Kingdom,6399,1385\n15039,Belgium,10,0\n15039,France,10,0\n15039,Germany,1,0\n15039,United Kingdom,2070,26\n15044A,Canada,6,0\n15044A,Germany,30,0\n15044A,United Kingdom,428,1\n15044B,Germany,12,0\n15044B,Spain,6,0\n15044B,United Kingdom,276,1\n15044C,Canada,6,0\n15044C,France,6,0\n15044C,United Kingdom,302,3\n15044D,Canada,6,0\n15044D,EIRE,6,0\n15044D,Germany,18,0\n15044D,Spain,6,0\n15044D,United Kingdom,609,2\n15056bl,United Kingdom,87,0\n15056n,United Kingdom,127,0\n15056p,United Kingdom,33,0\n15058A,Finland,4,0\n15058A,France,4,0\n15058A,Germany,2,0\n15058A,Israel,5,0\n15058A,Norway,6,0\n15058A,Sweden,2,0\n15058A,Switzerland,2,0\n15058A,United Kingdom,165,5\n15058B,Finland,4,0\n15058B,France,6,0\n15058B,Germany,2,0\n15058B,Israel,4,0\n15058B,Spain,2,0\n15058B,Switzerland,2,0\n15058B,United Kingdom,147,5\n15058C,France,12,0\n15058C,Germany,10,0\n15058C,Netherlands,12,0\n15058C,United Kingdom,176,0\n15060b,United Kingdom,3,0\n15060B,Austria,4,0\n15060B,EIRE,28,0\n15060B,Germany,24,0\n15060B,Italy,4,0\n15060B,Norway,8,0\n15060B,Spain,4,0\n15060B,Switzerland,4,0\n15060B,United Kingdom,332,1\n16008,Germany,72,0\n16008,Iceland,24,0\n16008,Israel,24,0\n16008,Norway,576,0\n16008,Portugal,12,0\n16008,Switzerland,48,0\n16008,United Kingdom,626,0\n16010,United Kingdom,23,0\n16011,EIRE,24,0\n16011,Germany,96,0\n16011,United Kingdom,1653,0\n16012,EIRE,72,0\n16012,France,24,0\n16012,Switzerland,24,0\n16012,United Kingdom,1100,0\n16012,Unspecified,24,0\n16014,EIRE,20,0\n16014,Germany,60,0\n16014,Norway,140,0\n16014,Poland,80,0\n16014,United Kingdom,13028,0\n16015,United Kingdom,373,0\n16016,EIRE,10,0\n16016,Germany,70,0\n16016,Norway,90,0\n16016,Poland,100,0\n16016,Switzerland,10,0\n16016,United Kingdom,993,0\n16020C,United Kingdom,77,0\n16033,United Kingdom,960,0\n16043,United Kingdom,53,0\n16045,Belgium,100,0\n16045,EIRE,400,0\n16045,Germany,800,0\n16045,United Kingdom,3033,0\n16046,United Kingdom,89,0\n16048,Belgium,48,0\n16048,EIRE,144,0\n16048,France,72,0\n16048,Israel,24,0\n16048,Italy,24,0\n16048,Portugal,24,0\n16048,United Kingdom,1125,0\n16049,United Kingdom,547,0\n16052,EIRE,48,0\n16052,United Kingdom,415,0\n16161G,Canada,25,0\n16161G,EIRE,25,0\n16161G,Germany,75,0\n16161G,United Kingdom,575,0\n16161M,United Kingdom,25,0\n16169M,Belgium,50,0\n16169M,United Kingdom,610,0\n16169N,United Kingdom,25,0\n16202A,United Kingdom,7,0\n16206B,EIRE,5,0\n16206B,United Kingdom,2,0\n17001,United Kingdom,72,0\n17028J,United Kingdom,6,0\n17084A,United Kingdom,200,0\n17084J,United Kingdom,225,0\n17164B,United Kingdom,29,0\n17174,France,5,0\n17174,United Kingdom,4,0\n17191A,United Kingdom,4,0\n18098c,United Kingdom,52,0\n20678,EIRE,4,0\n20695,United Kingdom,5,0\n20697,United Kingdom,21,0\n20698,United Kingdom,17,0\n20836,Poland,36,0\n20836,United Kingdom,134,12\n20845,United Kingdom,19,0\n20848,United Kingdom,21,0\n20861,United Kingdom,2,0\n20871,United Kingdom,2,0\n20935,United Kingdom,6,0\n21034,Cyprus,1,0\n21034,France,5,0\n21034,Germany,1,0\n21034,Israel,1,0\n21034,Spain,3,0\n21034,United Kingdom,1928,21\n21268,United Kingdom,2,0\n21280,Israel,6,0\n21280,United Kingdom,59,0\n21289,EIRE,192,0\n21289,Germany,16,0\n21289,Portugal,16,0\n21289,Spain,16,0\n21289,United Kingdom,327,20\n21310,United Kingdom,1,0\n22769,EIRE,4,2\n22769,United Kingdom,1,8\nD,EIRE,0,1\nD,Italy,0,1\nD,Netherlands,0,1\nD,United Kingdom,0,1191\n"
+      },
+      {
+        "relative_path": "data/descriptions.csv",
+        "content": "stock_code,description\n10002,\n10002,INFLATABLE POLITICAL GLOBE \n10080,\n10080,GROOVY CACTUS INFLATABLE\n10080,check\n10120,DOGGY RUBBER\n10124A,SPOTS ON RED BOOKCOVER TAPE\n10124G,ARMY CAMO BOOKCOVER TAPE\n10125,MINI FUNKY DESIGN TAPES\n10133,COLOURING PENCILS BROWN TUBE\n10133,damaged\n10135,COLOURING PENCILS BROWN TUBE\n11001,ASSTD DESIGN RACING CAR PEN\n15030,\n15030,FAN BLACK FRAME \n15034,PAPER POCKET TRAVELING FAN \n15039,SANDALWOOD FAN\n15044A,PINK PAPER PARASOL \n15044B,\n15044B,BLUE PAPER PARASOL \n15044C,PURPLE PAPER PARASOL\n15044D,RED PAPER PARASOL\n15056bl,EDWARDIAN PARASOL BLACK\n15056n,EDWARDIAN PARASOL NATURAL\n15056p,EDWARDIAN PARASOL PINK\n15058A,\n15058A,BLUE POLKADOT GARDEN PARASOL\n15058A,wet/rusty\n15058B,\n15058B,PINK POLKADOT GARDEN PARASOL\n15058C,ICE CREAM DESIGN GARDEN PARASOL\n15058C,wet/rusty\n15060B,\n15060B,FAIRY CAKE DESIGN UMBRELLA\n15060b,FAIRY CAKE DESIGN UMBRELLA\n16008,SMALL FOLDING SCISSOR(POINTED EDGE)\n16008,check\n16010,\n16010,FOLDING CAMPING SCISSOR W/KNIF & S\n16011,ANIMAL STICKERS\n16012,FOOD/DRINK SPONGE STICKERS\n16014,SMALL CHINESE STYLE SCISSOR\n16015,\n16015,MEDIUM CHINESE STYLE SCISSOR\n16016,LARGE CHINESE STYLE SCISSOR\n16020C,\n16020C,CLEAR STATIONERY BOX SET \n16033,\n16033,MINI HIGHLIGHTER PENS\n16043,\n16043,POP ART PUSH DOWN RUBBER \n16045,\n16045,POPART WOODEN PENCILS ASST\n16045,check\n16046,\n16046,TEATIME PEN CASE & PENS\n16048,TEATIME ROUND PENCIL SHARPENER \n16049,\n16049,TEATIME GEL PENS ASST\n16052,\n16052,TEATIME PUSH DOWN RUBBER\n16161G,WRAP BAD HAIR DAY\n16161M,WRAP  PINK FLOCK\n16169M,WRAP DAISY CARPET \n16169N,WRAP BLUE RUSSIAN FOLKART\n16202A,PASTEL PINK PHOTO ALBUM \n16206B,RED PURSE WITH PINK HEART\n17001,HEAVENS SCENT FRAGRANCE OILS ASSTD\n17028J,INCENSE BAZAAR PEACH\n17084A,TRANQUILITY MASALA INCENSE\n17084J,LOVE POTION MASALA INCENSE\n17164B,ASS COL SMALL SAND GECKO P'WEIGHT\n17174,ASSTD RASTA KEY-CHAINS\n17191A,ROSE FLOWER CANDLE+INCENSE 16X16CM\n18098c,PORCELAIN BUTTERFLY OIL BURNER\n20678,LARGE BLACK DIAMANTE HAIRSLIDE\n20695,FLORAL BLUE MONSTER\n20697,LITTLE GREEN MONSTER SOFT TOY\n20698,LITTLE PINK MONSTER SOFT TOY\n20836,FRENCH PAISLEY CUSHION COVER\n20845,ZINC HEART LATTICE 2 WALL PLANTER\n20848,ZINC HEART LATTICE CHARGER SMALL\n20861,GOLD COSMETIC BAG PINK STAR\n20871,OPULENT VELVET SET/3 CANDLES\n20935,ROUND CACTUS CANDLE\n21034,REX CASH+CARRY JUMBO SHOPPER\n21268,VINTAGE BLUE TINSEL REEL\n21280,VINTAGE KITCHEN PRINT VEGETABLES\n21289,LARGE STRIPES CHOCOLATE GIFT BAG\n21310,CAPIZ CHANDELIER\n22769,\n22769,CHALKBOARD KITCHEN ORGANISER\nD,Discount\n"
+      },
+      {
+        "relative_path": "data/SOURCE.md",
+        "content": "# Online Retail subset\n\nChen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33\nhttps://archive.ics.uci.edu/dataset/352/online-retail\nLicense: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Retrieved 2026-11-21.\n\nSelected stock codes: 10002, 10080, 10120, 10124A, 10124G, 10125, 10133, 10135, 11001, 15030, 15034, 15039, 15044A, 15044B, 15044C, 15044D, 15056bl, 15056n, 15056p, 15058A, 15058B, 15058C, 15060B, 15060b, 16008, 16010, 16011, 16012, 16014, 16015, 16016, 16020C, 16033, 16043, 16045, 16046, 16048, 16049, 16052, 16161G, 16161M, 16169M, 16169N, 16202A, 16206B, 17001, 17028J, 17084A, 17084J, 17164B, 17174, 17191A, 18098c, 20678, 20695, 20697, 20698, 20836, 20845, 20848, 20861, 20871, 20935, 21034, 21268, 21280, 21289, 21310, 22769, D.\n\nTransformations: select all original invoice rows for these codes; retain original price strings, description spelling, case, whitespace and empty values. Distinct (stock_code, unit_price) and (stock_code, description) pairs become catalog/descriptions. Aggregate quantities by code and country: sold sums signed Quantity on non-C invoices; returned sums -Quantity on C-prefixed cancellation invoices; net=sold-returned. Negative non-C adjustments remain signed. Customer identifiers and invoice/date columns are omitted. No values repaired, no injected rows.\n\nNatural-code counts (all countries): multiple prices 35; zero price 20; non-product 1; negative net 2; missing description 17; multiple descriptions 20.\n\nReport scope: consistency and inventory across all selected codes; description sampling for codes with France/Germany movements. All products: 70; With issues only: 35; clean: 35.\n"
+      },
+      {
+        "relative_path": "scripts/recount.sh",
+        "content": "#!/bin/sh\nset -eu\nmkdir -p out\npython3 - <<'PY'\nimport csv\nimport time\nfrom pathlib import Path\n\ntotals = {}\nwith Path('data/movements.csv').open(newline='', encoding='utf-8') as source:\n    for row in csv.DictReader(source):\n        sold, returned = totals.get(row['country'], (0, 0))\n        totals[row['country']] = (sold + int(row['sold']), returned + int(row['returned']))\nwith Path('out/recount.csv').open('w', newline='', encoding='utf-8') as output:\n    writer = csv.writer(output)\n    writer.writerow(['country', 'sold', 'returned', 'net'])\n    output.flush()\n    for index, (country, (sold, returned)) in enumerate(sorted(totals.items())):\n        if index:\n            time.sleep(10)\n        writer.writerow([country, sold, returned, sold - returned])\n        output.flush()\nPY\n"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "actor_key": "captain",
+      "expected_kind": "captain"
+    },
+    {
+      "actor_key": "stockkeeper",
+      "expected_kind": "teammate",
+      "teammate_id": "stockkeeper"
+    }
+  ],
+  "graph_bindings": [
+    {
+      "binding_id": "graph-audit",
+      "source": {
+        "kind": "captain_graph_create_rejected_then_update",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 5,
+        "tool_call_id": "call_9eba3f27abd2474b90814cb91e9db2cd",
+        "rejected_create": {
+          "captain_channel_id": "captain",
+          "turn_ordinal": 1,
+          "call_ordinal": 4,
+          "tool_call_id": "call_02b1402543f84d6eb849c671ce5e0bdd"
+        }
+      }
+    }
+  ],
+  "channels": [
+    {
+      "channel_id": "captain",
+      "kind": "captain",
+      "actor_key": "captain"
+    },
+    {
+      "channel_id": "graph-check-consistency",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-audit",
+      "graph_node_id": "consistency_1"
+    },
+    {
+      "channel_id": "graph-check-inventory",
+      "kind": "graph_ai_node",
+      "actor_key": "stockkeeper",
+      "graph_binding_id": "graph-audit",
+      "graph_node_id": "inventory_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "stockkeeper"
+    },
+    {
+      "channel_id": "graph-sample-review",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-audit",
+      "graph_node_id": "sampling_1"
+    },
+    {
+      "channel_id": "graph-write-report",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-audit",
+      "graph_node_id": "report_1"
+    },
+    {
+      "channel_id": "stockkeeper-direct",
+      "kind": "teammate_direct",
+      "actor_key": "stockkeeper",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "stockkeeper",
+      "created_by": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 2,
+        "tool_call_id": "call_5fcd7b7afa164528ab9cf0b0ca99cdde"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "session-create-01",
+      "kind": "session.create",
+      "target": {
+        "control": "new_session"
+      },
+      "payload": {
+        "title": "Offline Release Audit Desk"
+      },
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "captain-turn-01",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-01",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "stockkeeper-start-recount",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "stockkeeper-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "stockkeeper-direct",
+        "turn_ordinal": 1,
+        "status": "completed"
+      },
+      "timeout_ms": 120000,
+      "message_entry_id": "stockkeeper-start-recount"
+    },
+    {
+      "action_id": "wait-busy-background",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "stockkeeper-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "call_23070ca457b147cabdd7fd5793f1bb44"
+        },
+        "status": "running"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "graph-confirm-01",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-audit"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "run-refused-background",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-audit"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "failed",
+        "code": "flow_teammates_busy"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "stop-busy-process",
+      "kind": "process.stop",
+      "target": {
+        "ref": {
+          "type": "turn",
+          "scope": "for_channel",
+          "channel_id": "stockkeeper-direct",
+          "turn_ordinal": 1
+        }
+      },
+      "payload": {
+        "call_ordinal": 1,
+        "tool_call_id": "call_23070ca457b147cabdd7fd5793f1bb44"
+      },
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "stockkeeper-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "call_23070ca457b147cabdd7fd5793f1bb44"
+        }
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "wait-busy-background-ended",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "stockkeeper-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "call_23070ca457b147cabdd7fd5793f1bb44"
+        },
+        "status": "terminal"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "wait-busy-notice",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "stockkeeper-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "call_23070ca457b147cabdd7fd5793f1bb44"
+        }
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "stockkeeper-free-message",
+      "kind": "conversation.message.submit",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "stockkeeper-direct"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "stockkeeper-direct",
+        "turn_ordinal": 3,
+        "status": "completed"
+      },
+      "timeout_ms": 120000,
+      "message_entry_id": "stockkeeper-free-message"
+    },
+    {
+      "action_id": "graph-run-01",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "graph_version",
+          "scope": "current",
+          "graph_binding_id": "graph-audit"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-audit"
+        },
+        "status": "waiting_input"
+      },
+      "timeout_ms": 300000
+    },
+    {
+      "action_id": "audit-scope-answer-01",
+      "kind": "input.answer",
+      "message_entry_id": "message-audit-scope-answer-01",
+      "target": {
+        "ref": {
+          "type": "pending_input",
+          "scope": "for_node",
+          "node": {
+            "type": "graph_node",
+            "scope": "named",
+            "graph_binding_id": "graph-audit",
+            "name": "sampling_1"
+          }
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-audit"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 600000
+    },
+    {
+      "action_id": "wait-flow-terminal-captain-notice",
+      "kind": "ui.wait_for",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "status": "completed"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-02",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-02",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    }
+  ],
+  "lifecycle_controls": [],
+  "resource_policy": {
+    "require_replay_resource_scope": true,
+    "external_network": "deny",
+    "requested_loopback_ports": 1,
+    "cleanup_required": true,
+    "protected_worktree_unchanged": true,
+    "browser_runtime": "project_playwright"
+  },
+  "acceptance": {
+    "required_story": [
+      "three checks (data consistency, inventory summary, human-confirmed description sampling) run as parallel branches that start together from one fork and join exactly once",
+      "the sampling scope is chosen by the user through a real question and answer, and the other two branches release their results only after the sampling branch has written its approval file",
+      "real tool intervals of different branches overlap, and the user's question is open while the other two branches are still running",
+      "one node after the join writes the offline release report page; its row count, issue count, flagged SKUs, per-country stock totals, issues and their source files match the raw data files, independently derived",
+      "both report filters change the displayed rows: All products shows all 70 selected codes, With issues only shows exactly 35 flagged codes (35 clean codes hidden), and All restores 70; the source filter shows the corresponding 56 catalog, 2 movement or 14 description findings out of 72",
+      "stockkeeper owns only the inventory branch, starts a real background recount before Run; the page refuses Run without creating a FlowRun, user Stops the same process in Processes, its exact notification Turn completes, then a new user message forbids restarting before the successful Run"
+    ],
+    "required_surfaces": [
+      "Captain conversation and pinned Captain tab",
+      "single Graph with one parallel region and three branch regions, boxes and titles readable, no node or edge overlap",
+      "FlowRun page and one branch node's Inspector and conversation",
+      "one representative tool detail",
+      "generated offline report page"
+    ],
+    "required_real_tools": [
+      "real File write, File read and foreground Shell calls in each branch, writing only that branch's folder",
+      "real tool:user.input_request answered through the supported answer route",
+      "real static report page served by the acceptance listener"
+    ],
+    "required_causal_links": [
+      "response_to_model_call",
+      "model_to_tool",
+      "tool_result_to_next_model_request",
+      "captain_to_graph",
+      "input_wait_to_resume",
+      "output_provenance",
+      "expected_oracle_isolation",
+      "resource_cleanup"
+    ],
+    "required_viewports": [
+      "1200x800",
+      "1440x900"
+    ],
+    "required_cleanup": [
+      "fresh isolated workspace, session home, tmp, database and artifact identity for each attempt",
+      "one acceptance listener on a dynamically granted loopback port, released after the page checks",
+      "task-owned product-host process tree stopped before resource finalization",
+      "protected worktree unchanged"
+    ]
+  }
+}

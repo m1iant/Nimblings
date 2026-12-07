@@ -1,0 +1,33 @@
+.ui-attention {
+	display: grid;
+	gap: 8px;
+	border-top: 1px solid var(--color-line);
+	padding-top: 8px;
+	font-size: 12px;
+}
+.ui-attention h3 {
+	margin: 0;
+	color: var(--color-ink-soft);
+	font-size: inherit;
+	font-weight: 500;
+}
+.ui-attention .session-held-queues {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 8px;
+	border: 0;
+	background: transparent;
+	padding: 0;
+}
+.ui-attention .session-held-queues .command-error {
+	flex-basis: 100%;
+}
+.ui-attention .session-notices-awaiting {
+	margin: 0;
+}
+.conversation-header .conversation-header-details {
+	width: max-content;
+	max-width: calc(100vw - 32px);
+}

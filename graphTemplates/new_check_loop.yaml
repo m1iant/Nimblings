@@ -1,0 +1,109 @@
+id: new_check_loop
+title: >-
+  Count loop with a disputable new check
+summary: >-
+  Repeat a [do] step and its [check] until the check passes; agents wrote the check for this task, so the doer may dispute it and the check's author settles the dispute.
+use_when: >-
+  A check that agents wrote for this task, in this run or an earlier run of this Session, judges the work: new tests or expected outputs, a comparison or validation script, a benchmark. Such a check can be wrong, and the doer must be able to say so instead of bending correct work to fit it.
+avoid_when: >-
+  The check is the project's own tests, a checker or expected outputs the user supplied, a published standard's own test suite or a tool such as a compiler: use count_loop, and a doer that finds such a check wrong asks the user in its own conversation. A plain reviewer loop is count_loop too: the doer's reply already reaches the reviewer there.
+tags: [dispute, new tests, wrong expectation, wrong test, check is wrong, comparison script, validation script, benchmark, retry, fix, until pass, budget]
+cost: >-
+  As count_loop, plus one visit of the check's author and one more [check] run per dispute. Five skeleton nodes and four small variables in addition to [do], [check] and [check_author].
+pros: >-
+  A wrong check costs one dispute instead of every attempt; the doer never edits the check; the check's author, who knows why the check is written so, decides; attempts and disputes have separate budgets enforced by code.
+cons: >-
+  The doer must return structured data; a separate AINode for the check's author must exist in the loop; more nodes than count_loop.
+guide: |
+  Required: nc_attempt (TypeScriptNode: writes the [do] step's message from the last check output and the check's author's last answer) → [do] → nc_tally (TypeScriptNode: counts an attempt unless the doer only disputed, and a dispute when it disputes) → nc_route (DecisionNode): check → [check]; dispute → [check_author] → nc_answer (TypeScriptNode: keeps that answer for the doer) → [check]; disputes spent → stop path. [check] → nc_passed (DecisionNode): pass → out; fail with attempts left → nc_attempt; attempts spent → stop path. Always enter at [check] and give [check] the loop_label (at most 20 characters, such as "Pass the new tests"): when nothing is built yet, the first check fails and the first attempt starts; that check uses no attempt. The first check must fail while nothing is built: the step that writes the check runs it once and confirms that before the loop.
+  [do] is an AINode whose data_schema is {changed: boolean, dispute: string}. Its task says: look for your own mistake first; change the work for every failure that is yours and set changed; when a failure that remains is the check's mistake, write in dispute every such case with its evidence (the case, what the check expects, what is right and why, from the user's words, the published standard or the reference the task names), also when you changed the work on the same visit; never edit, weaken or skip the check. Its task names the files it may change; the check's files are never among them. The fixed instructions stay in its initial_prompt; each visit's message carries only the attempt number, the check output and the check's author's last answer.
+  Counting: a visit counts as an attempt when the doer changed the work or did not dispute (missing data counts as an attempt); a visit with a dispute counts a dispute and goes to the check's author first. A visit that only disputes uses no attempt. budget bounds attempts, disputes bounds disputes; either one spent leads to the stop path, which asks the user, who settles the check.
+  [check] is a ShellNode with nonzero_exit "result" running the check, or an AINode that judges the work against criteria agents wrote for this task (data verdict pass or revise).
+  [check_author] is a separate AINode inside this loop that may change the check; it is never the [do] node, the node that wrote the check, or the doer's Teammate. Bind the node that writes the check to a Teammate named by its job (tester, benchmark writer) and bind [check_author] to the same Teammate, so it remembers why the check is written so; when the check has no such Teammate, [check_author] is an unbound AINode whose task owns the check's files. Its task: read the dispute in the message and decide from the user's words, the published standard or the reference the task names, not from what the work currently outputs; correct the disputed cases where they are wrong, or answer briefly why they stand. It changes only the check's files that agents wrote for this task, never the work, and does not delete or loosen a case to make it pass. What the user supplied (expected outputs, a reference tool, the project's own tests) is not its to change: when the dispute is about that, it asks the user in its own conversation and applies the answer. It appends each ruling and what it changed to a fixed file under .nimblings/work/<graph-folder>/, and the summary names that file when nc_disputes_<n> is above 0.
+  Inside parallel branches each branch's copy of this loop has its own [check_author] step inside the branch. When the check is shared and its author Teammate works outside the branches, that step is an unbound AINode whose task names the Teammate and hands the dispute over with agent.spawn, as shares describes; a repaired shared check is written as a new version beside the old one, [check] runs the newest version, and branches that passed an older version are checked again after the join.
+  When independent validation follows, write that flow by hand: this loop's pass exit leads to the validator, and a rejection re-enters at nc_attempt_<n> only through a Decision that checks the budget, as count_loop describes; validation returns count apart. The do_check_validate skeleton wires its own do and check edges and cannot contain this loop.
+params:
+  do: {description: "ID of the [do] AINode; its data_schema is {changed: boolean, dispute: string}."}
+  check: {description: "ID of the [check] node: a ShellNode with nonzero_exit result, or an AINode whose data has verdict pass or revise."}
+  check_author: {description: "ID of the AINode for the check's author: it settles disputes and may change only the check's files; never the [do] node or the node that wrote the check."}
+  out: {description: "ID of the node that runs after the check passes; it receives the passing check result."}
+  stop: {description: "ID of the first node of the stop path; it receives the last failing check result or the dispute that passed the limit."}
+  budget: {description: "Positive integer: attempts in total (retries + 1); a visit that only disputes is not an attempt."}
+  disputes: {description: "Positive integer: disputes allowed in total, usually 2."}
+variables:
+  nc_attempts_<%_n_%>: {type: number, initial: 0}
+  nc_disputes_<%_n_%>: {type: number, initial: 0}
+  nc_next_<%_n_%>: {type: string, initial: "check"}
+  nc_reply_<%_n_%>: {type: string, initial: ""}
+nodes:
+  nc_passed_<%_n_%>:
+    kind: DecisionNode
+    label: Go on when the check passes, retry within the budget, or stop
+    code: |
+      const r = ctx.handoff as any;
+      const d = r && r.data ? r.data : {};
+      if (d.exit_code === 0 || d.verdict === "pass") return "pass";
+      return (ctx.variables.get("nc_attempts_<%_n_%>") ?? 0) < <%_budget_%> ? "retry" : "stop";
+  nc_attempt_<%_n_%>:
+    kind: TypeScriptNode
+    label: Write the doer's message from the last check and the author's answer
+    reads_variables: [nc_attempts_<%_n_%>, nc_reply_<%_n_%>]
+    writes_variables: [nc_reply_<%_n_%>]
+    code: |
+      const n = (ctx.variables.get("nc_attempts_<%_n_%>") ?? 0) + 1;
+      const reply = ctx.variables.get("nc_reply_<%_n_%>") ?? "";
+      ctx.variables.set("nc_reply_<%_n_%>", "");
+      const r = ctx.handoff as any;
+      const givenPoints = r?.data?.points;
+      const points = givenPoints === undefined ? "" : "\nReviewer's points:\n" + (typeof givenPoints === "string" ? givenPoints : JSON.stringify(givenPoints));
+      const fromCheck = r && r.data && (r.data.exit_code !== undefined || r.data.verdict !== undefined);
+      const text = r && typeof r.text === "string" ? r.text : (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      const output = text ? (fromCheck ? "\nLast check output:\n" : "\n") + text : "";
+      const answered = reply ? "\nThe check's author answered your dispute:\n" + reply : "";
+      return "Attempt " + n + " of <%_budget_%>." + answered + output + points;
+  nc_tally_<%_n_%>:
+    kind: TypeScriptNode
+    label: Count an attempt and a dispute from what the doer returned
+    reads_variables: [nc_attempts_<%_n_%>, nc_disputes_<%_n_%>]
+    writes_variables: [nc_attempts_<%_n_%>, nc_disputes_<%_n_%>, nc_next_<%_n_%>]
+    code: |
+      const r = ctx.handoff as any;
+      const d = r && r.data && typeof r.data === "object" ? r.data : {};
+      const text = r && typeof r.text === "string" ? r.text : (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      const dispute = typeof d.dispute === "string" ? d.dispute.trim() : "";
+      if (d.changed === true || !dispute) ctx.variables.set("nc_attempts_<%_n_%>", (ctx.variables.get("nc_attempts_<%_n_%>") ?? 0) + 1);
+      if (!dispute) { ctx.variables.set("nc_next_<%_n_%>", "check"); return text; }
+      const k = (ctx.variables.get("nc_disputes_<%_n_%>") ?? 0) + 1;
+      ctx.variables.set("nc_disputes_<%_n_%>", k);
+      ctx.variables.set("nc_next_<%_n_%>", k <= <%_disputes_%> ? "dispute" : "stop");
+      const head = k <= <%_disputes_%>
+        ? "Dispute " + k + " of <%_disputes_%>: the doer says the check is wrong" + (d.changed === true ? " (it also changed the work on this visit)" : "") + ". Decide from the user's words, the published standard or the named reference; correct the disputed cases where they are wrong, or answer briefly why they stand.\n"
+        : "The doer disputed the check again after <%_disputes_%> disputes; the user must settle the check.\n";
+      return head + "Dispute:\n" + dispute + (text ? "\nThe doer's report:\n" + text : "");
+  nc_route_<%_n_%>:
+    kind: DecisionNode
+    label: Check the work, take the dispute to the check's author, or stop
+    code: |
+      return ctx.variables.get("nc_next_<%_n_%>") ?? "check";
+  nc_answer_<%_n_%>:
+    kind: TypeScriptNode
+    label: Keep the check's author's answer for the doer's next attempt
+    writes_variables: [nc_reply_<%_n_%>]
+    code: |
+      const r = ctx.handoff as any;
+      const text = r && typeof r.text === "string" ? r.text : (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      ctx.variables.set("nc_reply_<%_n_%>", text.slice(0, 2000));
+      return text;
+edges:
+  <%_check_%> > nc_passed_<%_n_%>:
+  nc_passed_<%_n_%> > nc_attempt_<%_n_%>: {case: retry}
+  nc_attempt_<%_n_%> > <%_do_%>:
+  <%_do_%> > nc_tally_<%_n_%>:
+  nc_tally_<%_n_%> > nc_route_<%_n_%>:
+  nc_route_<%_n_%> > <%_check_%>: {case: check}
+  nc_route_<%_n_%> > <%_check_author_%>: {case: dispute}
+  nc_route_<%_n_%> > <%_stop_%>: {case: stop}
+  <%_check_author_%> > nc_answer_<%_n_%>:
+  nc_answer_<%_n_%> > <%_check_%>:
+  nc_passed_<%_n_%> > <%_out_%>: {case: pass}
+  nc_passed_<%_n_%> > <%_stop_%>: {case: stop}

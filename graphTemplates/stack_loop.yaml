@@ -1,0 +1,163 @@
+id: stack_loop
+title: >-
+  Stack loop
+summary: >-
+  Work that opens sub-problems (recursion without functions): a stack in variables plays the call stack, each item is opened, may push new items, and is closed by combining its children's results.
+use_when: >-
+  The run itself must track a tree of sub-problems with limits on depth and count, resume it after a stop, or show which branches were left, and each item is a separate agent visit (terms that lead to more terms, causes that lead to sub-causes, chapters that open into sections).
+avoid_when: >-
+  One agent can explore the question itself in one visit or one conversation (most research and debugging questions: an AINode that searches, follows leads and writes one report needs no stack); or the items are known up front (list_loop or task_board).
+tags: [recursion, tree, depth first, stack, sub-problems, explore, research tree, drill down]
+cost: >-
+  About max_items open visits plus one close visit per item that has children; whether a visit continues earlier context depends on how the [open] and [close] AINodes are configured (a Teammate keeps one conversation; conversation_scope visit starts each visit fresh). This counts visits, not model calls or measured time; one visit can contain many model calls.
+pros: >-
+  Hard limits on depth and items enforced by code, every item's notes on disk, a stopped run continues where it stopped.
+cons: >-
+  Separate visits add handoffs and intermediate writing. A shared Teammate retains history; fresh visits need shared findings in their inputs.
+guide: |
+  Required: init_<n> stores the captain item (ctx.handoffText, or root_<n> from initial_variables) → top_<n> (TypeScriptNode, the loop's first node: an item on top marked close with no children is popped right there, its result being its notes; returns "open", "close" or "empty") → phase_<n> (DecisionNode): open → open_msg_<n> (the item, its path from the root such as "speculative decoding > draft model", where to write its notes) → [open] (your AINode; its context follows its own configuration: works on the item, writes its notes to .nimblings/work/<folder>/notes/<id>.md, data {new_items: [...]}) → push_<n> (marks the item close without popping it; pushes its new items that are not in seen, within max_depth and max_items, in reverse so the first found is worked next; a completed item already seen is reused as a child; a queued but unopened shared item is moved to the top before its new parent closes, without opening it twice; links to the current item or active ancestors are not child dependencies; the rest go to left) → top_<n>. close → close_msg_<n> (the item's notes and its children's result paths) → [close] (your AINode: combines them into .nimblings/work/<folder>/results/<id>.md) → pop_<n> → top_<n>. empty → out; the root's result is frames_<n>["1"].result, the items not opened are left_<n>.
+  Variables: stack_<n> (ids, the last is the top), frames_<n> (id → {item, parent, depth, phase, children, result}), seen_<n> (item → id), left_<n>. parent and depth record the first discovery path; reusing a shared item does not change that path.
+  Variants: without the close half it works items in pre-order (point close at an AINode that only copies, or write push to pop the item itself). Breadth-first traversal needs a separate queue and a separate bottom-up closing phase; changing only the end of the array is not sufficient.
+  [open] declares data_schema {type: object, properties: {new_items: {type: array, items: {type: string}}}, required: [new_items]}.
+params:
+  open: {description: "ID of your [open] AINode (data {new_items}); its context follows its own configuration (a Teammate, or conversation_scope visit)."}
+  close: {description: "ID of your [close] AINode that writes .nimblings/work/<folder>/results/<id>.md."}
+  out: {description: "ID of the node after the stack is empty."}
+  folder: {description: "Short folder name under .nimblings/work/ for notes and results."}
+  max_depth: {description: "Nonnegative integer: deepest first-discovery level to open (the root is 0)."}
+  max_items: {description: "Positive integer: most items to open in this run, including the root."}
+variables:
+  root_<%_n_%>: {type: string, initial: ""}
+  stack_<%_n_%>: {type: json, initial: []}
+  frames_<%_n_%>: {type: json, initial: {}}
+  seen_<%_n_%>: {type: json, initial: {}}
+  left_<%_n_%>: {type: json, initial: []}
+nodes:
+  init_<%_n_%>:
+    kind: TypeScriptNode
+    label: Put the captain item on the stack
+    reads_variables: [root_<%_n_%>]
+    writes_variables: [stack_<%_n_%>, frames_<%_n_%>, seen_<%_n_%>, left_<%_n_%>]
+    code: |
+      const given = (ctx.variables.get("root_<%_n_%>") ?? "") || (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      ctx.variables.set("stack_<%_n_%>", ["1"]);
+      ctx.variables.set("frames_<%_n_%>", { "1": { item: given, parent: "", depth: 0, phase: "open", children: [], result: "" } });
+      ctx.variables.set("seen_<%_n_%>", { [given]: "1" });
+      ctx.variables.set("left_<%_n_%>", []);
+      return given;
+  top_<%_n_%>:
+    kind: TypeScriptNode
+    label: Pop finished leaves and say whether the top item opens, closes or the stack is empty
+    loop_label: Work the stack
+    reads_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    writes_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    code: |
+      const stack = ((ctx.variables.get("stack_<%_n_%>") ?? []) as unknown[]).map(String);
+      const frames = { ...((ctx.variables.get("frames_<%_n_%>") ?? {}) as Record<string, { item: string; parent: string; depth: number; phase: string; children: string[]; result: string }>) };
+      while (stack.length > 0) {
+        const id = stack[stack.length - 1];
+        const f = frames[id];
+        if (f.phase === "close" && f.children.length === 0) {
+          frames[id] = { ...f, result: ".nimblings/work/<%_folder_%>/notes/" + id + ".md" };
+          stack.pop();
+          continue;
+        }
+        break;
+      }
+      ctx.variables.set("stack_<%_n_%>", stack);
+      ctx.variables.set("frames_<%_n_%>", frames);
+      if (stack.length === 0) return "empty";
+      return frames[stack[stack.length - 1]].phase === "open" ? "open" : "close";
+  phase_<%_n_%>:
+    kind: DecisionNode
+    label: Open the top item, close it, or finish
+    code: |
+      const v = ctx.handoffText ?? "";
+      return v === "open" || v === "close" ? v : "empty";
+  open_msg_<%_n_%>:
+    kind: TypeScriptNode
+    label: Write the task for the item on top of the stack
+    reads_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    code: |
+      const stack = ((ctx.variables.get("stack_<%_n_%>") ?? []) as unknown[]).map(String);
+      const frames = (ctx.variables.get("frames_<%_n_%>") ?? {}) as Record<string, { item: string; parent: string; depth: number }>;
+      const id = stack[stack.length - 1];
+      const path: string[] = [];
+      for (let at = id; at; at = frames[at].parent) path.unshift(frames[at].item);
+      return "Item: " + frames[id].item + "\nPath from the root: " + path.join(" > ") + "\nWrite your notes to .nimblings/work/<%_folder_%>/notes/" + id + ".md and return the new items it opens (none when it is a leaf).";
+  push_<%_n_%>:
+    kind: TypeScriptNode
+    label: Mark the item for closing and push the new items it opened
+    reads_variables: [stack_<%_n_%>, frames_<%_n_%>, seen_<%_n_%>, left_<%_n_%>]
+    writes_variables: [stack_<%_n_%>, frames_<%_n_%>, seen_<%_n_%>, left_<%_n_%>]
+    code: |
+      const stack = ((ctx.variables.get("stack_<%_n_%>") ?? []) as unknown[]).map(String);
+      const frames = { ...((ctx.variables.get("frames_<%_n_%>") ?? {}) as Record<string, { item: string; parent: string; depth: number; phase: string; children: string[]; result: string }>) };
+      let seen = { ...((ctx.variables.get("seen_<%_n_%>") ?? {}) as Record<string, string>) };
+      const left = ((ctx.variables.get("left_<%_n_%>") ?? []) as unknown[]).map(String);
+      const id = stack[stack.length - 1];
+      const r = ctx.handoff as any;
+      const found = (Array.isArray(r?.data?.new_items) ? r.data.new_items : []).map(String) as string[];
+      const children: string[] = [];
+      const fresh: string[] = [];
+      for (const item of found) {
+        if (Object.hasOwn(seen, item)) {
+          const child = seen[item];
+          const existing = frames[child];
+          if (child === id || (existing.phase === "close" && !existing.result)) continue;
+          if (!children.includes(child)) children.push(child);
+          if (!existing.result && !fresh.includes(child)) {
+            const queued = stack.indexOf(child);
+            if (queued >= 0) stack.splice(queued, 1);
+            fresh.push(child);
+          }
+          continue;
+        }
+        if (frames[id].depth + 1 > <%_max_depth_%> || Object.keys(frames).length >= <%_max_items_%>) { left.push(item); continue; }
+        const child = String(Object.keys(frames).length + 1);
+        frames[child] = { item, parent: id, depth: frames[id].depth + 1, phase: "open", children: [], result: "" };
+        seen = { ...seen, [item]: child };
+        children.push(child);
+        fresh.push(child);
+      }
+      frames[id] = { ...frames[id], phase: "close", children };
+      ctx.variables.set("stack_<%_n_%>", [...stack, ...fresh.reverse()]);
+      ctx.variables.set("frames_<%_n_%>", frames);
+      ctx.variables.set("seen_<%_n_%>", seen);
+      ctx.variables.set("left_<%_n_%>", left);
+      return id;
+  close_msg_<%_n_%>:
+    kind: TypeScriptNode
+    label: Write the task to combine the item's notes with its children's results
+    reads_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    code: |
+      const stack = ((ctx.variables.get("stack_<%_n_%>") ?? []) as unknown[]).map(String);
+      const frames = (ctx.variables.get("frames_<%_n_%>") ?? {}) as Record<string, { item: string; children: string[]; result: string }>;
+      const id = stack[stack.length - 1];
+      const parts = frames[id].children.map((c: string) => "- " + frames[c].item + ": " + (frames[c].result || "(not finished)"));
+      return "Item: " + frames[id].item + "\nIts notes: .nimblings/work/<%_folder_%>/notes/" + id + ".md\nIts sub-items' results:\n" + parts.join("\n") + "\nWrite the combined result to .nimblings/work/<%_folder_%>/results/" + id + ".md.";
+  pop_<%_n_%>:
+    kind: TypeScriptNode
+    label: Pop the closed item and record its result
+    reads_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    writes_variables: [stack_<%_n_%>, frames_<%_n_%>]
+    code: |
+      const stack = ((ctx.variables.get("stack_<%_n_%>") ?? []) as unknown[]).map(String);
+      const frames = { ...((ctx.variables.get("frames_<%_n_%>") ?? {}) as Record<string, { result: string }>) };
+      const id = stack.pop() ?? "";
+      if (id) frames[id] = { ...frames[id], result: ".nimblings/work/<%_folder_%>/results/" + id + ".md" };
+      ctx.variables.set("stack_<%_n_%>", stack);
+      ctx.variables.set("frames_<%_n_%>", frames);
+      return id;
+edges:
+  init_<%_n_%> > top_<%_n_%>:
+  top_<%_n_%> > phase_<%_n_%>:
+  phase_<%_n_%> > open_msg_<%_n_%>: {case: open}
+  open_msg_<%_n_%> > <%_open_%>:
+  <%_open_%> > push_<%_n_%>:
+  push_<%_n_%> > top_<%_n_%>:
+  phase_<%_n_%> > close_msg_<%_n_%>: {case: close}
+  close_msg_<%_n_%> > <%_close_%>:
+  <%_close_%> > pop_<%_n_%>:
+  pop_<%_n_%> > top_<%_n_%>:
+  phase_<%_n_%> > <%_out_%>: {case: empty}

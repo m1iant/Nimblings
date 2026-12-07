@@ -1,0 +1,51 @@
+/* An answered questionnaire: every option it offered, the person's choice marked. Both themes;
+   the Notebook theme restyles it in theme-notebook-tools.css. */
+.answered-questionnaire {
+	display: grid;
+	gap: 12px;
+	padding: 10px 11px;
+	color: var(--color-ink);
+	font-size: 14px;
+	line-height: 1.45;
+}
+.answered-questionnaire-prompt {
+	margin: 0 0 6px;
+	white-space: pre-wrap;
+}
+.answered-questionnaire-options {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.answered-questionnaire-option {
+	padding: 5px 10px;
+	border-left: 3px solid var(--color-line);
+	border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+}
+.answered-questionnaire-option[data-chosen="true"] {
+	border-left-color: var(--accent);
+	background: var(--accent-soft);
+}
+.answered-questionnaire-option[data-chosen="unresolved"] {
+	border-left-color: var(--accent-line);
+}
+.answered-questionnaire-label {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.answered-questionnaire-pick {
+	margin-left: 8px;
+	color: var(--accent);
+	font-size: 12px;
+	font-weight: 600;
+}
+.answered-questionnaire-description {
+	color: var(--color-muted);
+	font-size: 13px;
+}
+.answered-questionnaire-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

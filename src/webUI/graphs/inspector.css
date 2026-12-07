@@ -1,0 +1,77 @@
+/* Graph node Inspector (page-graph-inspector.tsx): a header with the type, title, status and the
+   Teammate, then one row of actions (Open conversation first and strongest), then Result / Task /
+   Attempts tabs. Classic: dark primary button, outlined secondary ones, an ink underline on the
+   current tab. Notebook: red title, text-like actions, a warm red underline on the current tab. */
+
+.graph-node-inspector .graph-inspector-head { display: flex; flex-direction: column; gap: 4px; }
+.graph-node-inspector .inspector-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: 11.5px; }
+.graph-node-inspector .inspector-kind-icon { width: 20px; height: 20px; border-radius: 5px; }
+.graph-node-inspector .graph-inspector-heading h3 { font-size: 15px; line-height: 1.35; }
+
+.graph-node-inspector .graph-inspector-actions { gap: 6px; padding-block: 8px 10px; }
+.graph-node-inspector .graph-inspector-actions .graph-inspector-action {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-height: 28px;
+	border: 1px solid var(--color-line);
+	border-radius: 6px;
+	background: var(--color-surface);
+	padding: 0 11px;
+	color: var(--color-ink);
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+}
+.graph-node-inspector .graph-inspector-actions .graph-inspector-action.primary {
+	border-color: #1b2230;
+	background: #1b2230;
+	color: #fff;
+}
+.graph-node-inspector .graph-inspector-actions .graph-inspector-action:hover { border-color: #aab4c2; }
+.graph-node-inspector .graph-inspector-actions .graph-inspector-action.primary:hover { background: #2c3546; }
+
+.graph-inspector-tabs {
+	display: flex;
+	gap: 16px;
+	margin: 0 0 10px;
+	border-bottom: 1px solid var(--color-line);
+}
+.graph-inspector-tabs button {
+	min-height: 30px;
+	margin-bottom: -1px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	padding: 0;
+	color: var(--color-muted);
+	font-size: 13px;
+	cursor: pointer;
+}
+.graph-inspector-tabs button.active { border-bottom-color: #1b2230; color: var(--color-ink); font-weight: 500; }
+.graph-inspector-tab[hidden] { display: none; }
+
+/* A Markdown result: prose wraps, code and long hashes stay inside the panel. */
+.result-markdown { min-width: 0; white-space: normal; font-family: inherit; overflow-wrap: anywhere; }
+.result-markdown pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- Notebook ---- */
+:root[data-theme="notebook"] .graph-node-inspector .graph-inspector-heading h3 { color: var(--nb-h1); }
+:root[data-theme="notebook"] .graph-node-inspector .graph-inspector-actions .graph-inspector-action:not(.primary) {
+	border: 0;
+	background: transparent;
+	padding: 0 4px;
+	text-decoration: underline;
+	text-decoration-color: #b9c1cc;
+	text-underline-offset: 3px;
+}
+:root[data-theme="notebook"] .graph-node-inspector .graph-inspector-actions .graph-inspector-action { border-radius: 0; }
+:root[data-theme="notebook"] .graph-inspector-tabs button.active { border-bottom-color: var(--nb-h1); }
+
+/* The outcome's rule already separates it from the table below; the table's first row adds none. */
+.inspector-outcome + .graph-inspector-table > .graph-inspector-row:first-child { border-top: 0; }
+
+.inspector-attempt-list { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.inspector-attempt-list li { min-width: 0; }
+.inspector-attempt-heading { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.inspector-attempt-error { margin: 6px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--status-danger-fg); font-size: 13px; }

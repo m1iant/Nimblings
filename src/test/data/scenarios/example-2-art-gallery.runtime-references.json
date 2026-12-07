@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-2-art-gallery",
+  "bindings": [
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_2eaceaf4125925f060cf9d379d8988d83fed0e86d3765b00a084ad92f632c46f",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 3,
+        "tool_call_id": "gallery_captain_001_003_create_graph"
+      },
+      "result_path": [
+        "structured",
+        "graph_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_e3b73a18322fdc1d67025fbad995b04502b0986f35eb544b5b253cdbb902ea79",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 3,
+        "tool_call_id": "gallery_captain_001_003_create_graph"
+      },
+      "result_path": [
+        "structured",
+        "graph_preview_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_6e0d878f92ad813809a953d3649ae054eb63868b83c46d3c12f02b97c9cadaa8",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 3,
+        "tool_call_id": "captain_002_002_graph_update"
+      },
+      "result_path": [
+        "structured",
+        "graph_preview_id"
+      ]
+    }
+  ]
+}

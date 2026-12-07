@@ -1,0 +1,152 @@
+id: do_check_validate
+title: >-
+  Do, check and independently validate
+summary: >-
+  One optional arrangement: produce a result, repair specific check failures, then independently validate the result and checks against the user's request.
+use_when: >-
+  The requested workflow includes checking and independent acceptance, with repairs after check failures and review returns. Use this skeleton when its roles, order and failure budgets fit that request.
+avoid_when: >-
+  The request asks only for a result or named checks, without independent acceptance: do not add a validator to fill this template. Also avoid it when the user's roles, order or budget units differ.
+tags: [do, check, validate, validation, acceptance, independent, requirements, repair, shared budget, document]
+cost: >-
+  One doer visit and one check per work cycle, plus validation when the checks pass. With a shared failure budget N there are at most N work cycles; separate check-failure C and validation-rejection V budgets allow at most C + V - 1 cycles, not C × V. A mechanical role needs no model call; a role may have several commands or calls in one visit.
+pros: >-
+  A green check does not bypass independent acceptance. Validation findings survive check retries; failure counts persist throughout the same work item. Existing check commands and AI checkers use the same return contract.
+cons: >-
+  Eight control nodes and small state in addition to the role sections; independent judgment adds calls and context. The fixed skeleton budgets failures, not visits, and does not implement check disputes (for a check that agents wrote for this task, write the flow by hand around new_check_loop; this skeleton cannot contain it) or per-round budget resets.
+guide: |
+  This is one way to carry out a requested workflow with checking and independent acceptance, not a default flow for hard tasks.
+  The user's roles, steps, order, acceptance and budgets come first. Use this common arrangement only when it fits that request; another flow does not need these three roles or these two loops just because this template exists. Within this arrangement, the scope is the deliverable that needs independent validation, not every intermediate output. The doer produces it and may self-test; the checker verifies explicit criteria with tools or evidence; the validator has a different Teammate/context from the doer and any AI checker and starts from the user's request, judging both the result and whether the checks establish what was asked. Another model is optional when configured for this role. Examples: implementation → project tests → requirements-based validation; document draft → checks of its stated format and sources → validation for its intended readers. These examples add no requirements to the user's task.
+  Enter at dcv_init_<n> only for a new work item. It resets check_failures_<n>, validation_rejections_<n>, dcv_findings_<n>, dcv_lastcheck_<n> and dcv_report_<n>, and remembers the short incoming item in dcv_item_<n>. Pass a short item or a path, not a whole document. Internal repair paths go straight to do_entry and never through init. Resuming a stopped repair is the same item, so continue at its repair entry, not init; new budgets require the user's authority.
+  The checker runs the existing checks and maintains checks only for identified coverage gaps; it does not repeat the validator's whole-request review or rewrite existing checks only to make them independent. An AI that writes checks runs them against the current result before handing them off, tells a defect in the result from a defect in its own checks, and fixes its own checks in the same visit.
+  Write each role outside the template and pass its full entry and return node IDs. Both ends can name the same node for a single-node role. Entries receive execution handoffs: an AI role whose visit depends on state starts with a TypeScriptNode that writes its message, then a execution edge to its AINode. It reads dcv_item_<n>, dcv_findings_<n> (the latest validation points), dcv_lastcheck_<n> (the short check summary), and dcv_report_<n> (the validation report path) as needed, alongside the caller's current-item state and fixed requirement/report paths. Give do_entry a loop_label for this work/check/validation region. A fixed mechanical checker can use one ShellNode with nonzero_exit "result", or a ToolNode; no AI wrapper is required. More complex role sections still have one entry and one return and do not add their own unchecked retry loops.
+  do_return → check_entry; check_return → dcv_checked_<n> → dcv_tested_<n>: a pass goes to validate_entry, a failure increments check_failures_<n> once and either returns to do_entry or stops. checker return data is {exit_code: number} for a command, or {verdict: "pass" | "revise"} for an AI check. Its text is a concise failure summary, not the full log; data.report_path may name the full check report. Platform errors and malformed results stop, rather than being mistaken for check failures or passes. Self-tests inside the doer's visit do not count as checker failures.
+  validate_return → dcv_validated_<n>: pass goes directly to out, preserving the validator's original {text, data} result. Revise goes to dcv_revise_<n>, which saves points and increments validation_rejections_<n>, then dcv_retry_<n> returns to do_entry or stops. Both the doer and checker receive the retained points on their next visits; each fixes only its own work. A later check failure updates dcv_lastcheck_<n> without clearing the validation findings. Validation always runs again after the checks pass. A checker does not repeat an unchanged failing result until it passes.
+  The validator's data schema is {type: object, required: [verdict, points], additionalProperties: false, properties: {verdict: {type: string, enum: [pass, revise]}, points: {type: array, items: {type: object, required: [owner, requirement, problem], additionalProperties: false, properties: {owner: {type: string, enum: [doer, checker]}, requirement: {type: string}, problem: {type: string}}}}, report_path: {type: string}}}. Put this in the validator's data output schema. Pass requires an empty points array; revise requires at least one point with a nonempty requirement and problem. The Decision validates this contract too; invalid data goes to a plain failure stop, never out. Points are short routing findings; full analysis belongs in report_path. The validator judges the assigned criteria from the request, the result and the checks. Earlier recipes may be challenged; a pass flag covers only the cases actually checked.
+  Budget units are failures, never visits. budget_mode shared: check_budget is the total allowed failures; check_failures_<n> + validation_rejections_<n> reaching it stops. Set validation_budget to 0 (unused). budget_mode separate: check_budget and validation_budget are the respective positive limits. The Nth failure stops, not the N+1th; the first do/check visit and a passing validation use no failures. Never turn one user budget into two independent budgets. If the user budgets attempts, retries, separate per-round counts, or disputes instead, write an explicit variant with that unit; do not feed an attempt limit into this skeleton. Nothing resets a count on validation or merge repair.
+  stop is a failure/stop handler, not a success exit; use stop_path when the user must decide. For list_loop with validation per item, each is dcv_init_<n>, out is next_<list>, and stop reaches next_<list> only when the user allows recording a failed item and continuing. A Decision relay preserves a failed return; never feed a rejected validator's original pass-like malformed data to the list. Use check_failures_<n> for the list's reset param; init resets the other counter and feedback only when that new item begins. For whole-result validation after a list or parallel join, place this workflow at that acceptance boundary instead of validating every leaf.
+params:
+  do_entry: {description: "Full ID of the doer section's entry, normally the TypeScriptNode that writes the AI task message; give it a loop_label."}
+  do_return: {description: "Full ID of the doer section's return node, normally its AINode."}
+  check_entry: {description: "Full ID of the checker section's entry; a fixed ShellNode/ToolNode or a message-writing TypeScriptNode before an AI checker."}
+  check_return: {description: "Full ID of the checker return node, whose data is exit_code or verdict pass/revise and whose text is a concise check summary."}
+  validate_entry: {description: "Full ID of the validator section's entry, normally its requirement-based task message TypeScriptNode."}
+  validate_return: {description: "Full ID of the independent validator AINode returning verdict, points and optional report_path."}
+  out: {description: "Full ID of the passing exit; receives the validator's original result only after checks and validation pass."}
+  stop: {description: "Full ID of the failure/stop handler; receives why the budget was exhausted or a role result was invalid."}
+  budget_mode: {description: "shared or separate. Shared applies one total limit to the sum of the two failure counters."}
+  check_budget: {description: "Positive integer: total failure limit in shared mode, or check-failure limit in separate mode."}
+  validation_budget: {description: "Positive integer validation-rejection limit in separate mode; 0 in shared mode (unused)."}
+variables:
+  check_failures_<%_n_%>: {type: number, initial: 0}
+  validation_rejections_<%_n_%>: {type: number, initial: 0}
+  dcv_findings_<%_n_%>: {type: json, initial: []}
+  dcv_lastcheck_<%_n_%>: {type: json, initial: null}
+  dcv_report_<%_n_%>: {type: string, initial: ""}
+  dcv_item_<%_n_%>: {type: string, initial: ""}
+  dcv_route_<%_n_%>: {type: string, initial: stop}
+nodes:
+  dcv_init_<%_n_%>:
+    kind: TypeScriptNode
+    label: Start a new work item and its failure budgets
+    writes_variables: [check_failures_<%_n_%>, validation_rejections_<%_n_%>, dcv_findings_<%_n_%>, dcv_lastcheck_<%_n_%>, dcv_report_<%_n_%>, dcv_item_<%_n_%>, dcv_route_<%_n_%>]
+    code: |
+      ctx.variables.set("check_failures_<%_n_%>", 0);
+      ctx.variables.set("validation_rejections_<%_n_%>", 0);
+      ctx.variables.set("dcv_findings_<%_n_%>", []);
+      ctx.variables.set("dcv_lastcheck_<%_n_%>", null);
+      ctx.variables.set("dcv_report_<%_n_%>", "");
+      const incoming = ctx.handoff as any;
+      ctx.variables.set("dcv_item_<%_n_%>", typeof incoming === "string" ? incoming : (typeof incoming?.text === "string" ? incoming.text : ""));
+      const mode = String("<%_budget_mode_%>");
+      const check = Number(<%_check_budget_%>);
+      const validation = Number(<%_validation_budget_%>);
+      const valid = Number.isSafeInteger(check) && check > 0 && ((mode === "shared" && validation === 0) || (mode === "separate" && Number.isSafeInteger(validation) && validation > 0));
+      ctx.variables.set("dcv_route_<%_n_%>", valid ? "work" : "stop");
+      return valid ? "Begin the new work item." : "Stopped: invalid failure budgets. Use shared with a positive check_budget and validation_budget 0, or separate with both positive.";
+  dcv_begin_<%_n_%>:
+    kind: DecisionNode
+    code: |
+      return ctx.variables.get("dcv_route_<%_n_%>") === "work" ? "work" : "stop";
+  dcv_checked_<%_n_%>:
+    kind: TypeScriptNode
+    label: Record one check result without losing validation findings
+    reads_variables: [check_failures_<%_n_%>, validation_rejections_<%_n_%>]
+    writes_variables: [check_failures_<%_n_%>, dcv_lastcheck_<%_n_%>, dcv_route_<%_n_%>]
+    code: |
+      const r = ctx.handoff as any;
+      const d = r?.data;
+      const command = typeof d?.exit_code === "number" && Number.isInteger(d.exit_code);
+      const judgment = !command && (d?.verdict === "pass" || d?.verdict === "revise");
+      if (!command && !judgment) {
+        ctx.variables.set("dcv_route_<%_n_%>", "stop");
+        return "Stopped: checker returned neither an integer exit_code nor verdict pass/revise.";
+      }
+      const pass = command ? d.exit_code === 0 : d.verdict === "pass";
+      const summary: {text: string; report_path?: string} = {text: typeof r.text === "string" ? r.text.slice(0, 2000) : ""};
+      if (typeof d.report_path === "string") summary.report_path = d.report_path;
+      ctx.variables.set("dcv_lastcheck_<%_n_%>", summary);
+      const checks = (ctx.variables.get("check_failures_<%_n_%>") ?? 0) + (pass ? 0 : 1);
+      ctx.variables.set("check_failures_<%_n_%>", checks);
+      const validations = ctx.variables.get("validation_rejections_<%_n_%>") ?? 0;
+      const exhausted = String("<%_budget_mode_%>") === "shared" ? checks + validations >= <%_check_budget_%> : checks >= <%_check_budget_%> || validations >= <%_validation_budget_%>;
+      ctx.variables.set("dcv_route_<%_n_%>", pass ? "pass" : exhausted ? "stop" : "retry");
+      return pass ? "Checks passed; independent validation is next." : "Check failed. Check failures: " + checks + "; validation rejections: " + validations + ". " + summary.text;
+  dcv_tested_<%_n_%>:
+    kind: DecisionNode
+    code: |
+      const route = ctx.variables.get("dcv_route_<%_n_%>");
+      return route === "pass" ? "pass" : route === "retry" ? "retry" : "stop";
+  dcv_validated_<%_n_%>:
+    kind: DecisionNode
+    label: Accept only independent validation, retaining its original result
+    code: |
+      const r = ctx.handoff as any;
+      const d = r?.data;
+      if (!d || typeof d !== "object" || Array.isArray(d) || Object.keys(d).some((key: string) => !["verdict", "points", "report_path"].includes(key)) || !Array.isArray(d.points) || (d.report_path !== undefined && typeof d.report_path !== "string")) return "invalid";
+      const valid = d.points.every((p: any) => p && typeof p === "object" && !Array.isArray(p) && Object.keys(p).every((key: string) => ["owner", "requirement", "problem"].includes(key)) && (p.owner === "doer" || p.owner === "checker") && typeof p.requirement === "string" && p.requirement.trim() !== "" && typeof p.problem === "string" && p.problem.trim() !== "");
+      if (!valid) return "invalid";
+      return d.verdict === "pass" && d.points.length === 0 ? "pass" : d.verdict === "revise" && d.points.length > 0 ? "revise" : "invalid";
+  dcv_revise_<%_n_%>:
+    kind: TypeScriptNode
+    label: Retain validation findings and count one rejection
+    reads_variables: [check_failures_<%_n_%>, validation_rejections_<%_n_%>]
+    writes_variables: [validation_rejections_<%_n_%>, dcv_findings_<%_n_%>, dcv_report_<%_n_%>, dcv_route_<%_n_%>]
+    code: |
+      const r = ctx.handoff as any;
+      const points = (r.data.points as {owner: string; requirement: string; problem: string}[]).map((p) => ({owner: p.owner, requirement: p.requirement, problem: p.problem}));
+      ctx.variables.set("dcv_findings_<%_n_%>", points);
+      ctx.variables.set("dcv_report_<%_n_%>", typeof r.data.report_path === "string" ? r.data.report_path : "");
+      const checks = ctx.variables.get("check_failures_<%_n_%>") ?? 0;
+      const validations = (ctx.variables.get("validation_rejections_<%_n_%>") ?? 0) + 1;
+      ctx.variables.set("validation_rejections_<%_n_%>", validations);
+      const exhausted = String("<%_budget_mode_%>") === "shared" ? checks + validations >= <%_check_budget_%> : checks >= <%_check_budget_%> || validations >= <%_validation_budget_%>;
+      ctx.variables.set("dcv_route_<%_n_%>", exhausted ? "stop" : "retry");
+      return "Validation rejected the result. Check failures: " + checks + "; validation rejections: " + validations + ". Findings: " + JSON.stringify(points) + (typeof r.data.report_path === "string" ? "\nReport: " + r.data.report_path : "");
+  dcv_retry_<%_n_%>:
+    kind: DecisionNode
+    code: |
+      return ctx.variables.get("dcv_route_<%_n_%>") === "retry" ? "retry" : "stop";
+  dcv_invalid_<%_n_%>:
+    kind: TypeScriptNode
+    label: Stop without treating malformed validation as success
+    code: |
+      return "Stopped: invalid validator result. Expected verdict pass with no points, or revise with owner/requirement/problem points, plus optional report_path.";
+edges:
+  dcv_init_<%_n_%> > dcv_begin_<%_n_%>:
+  dcv_begin_<%_n_%> > <%_do_entry_%>: {case: work}
+  dcv_begin_<%_n_%> > <%_stop_%>: {case: stop}
+  <%_do_return_%> > <%_check_entry_%>:
+  <%_check_return_%> > dcv_checked_<%_n_%>:
+  dcv_checked_<%_n_%> > dcv_tested_<%_n_%>:
+  dcv_tested_<%_n_%> > <%_validate_entry_%>: {case: pass}
+  dcv_tested_<%_n_%> > <%_do_entry_%>: {case: retry}
+  dcv_tested_<%_n_%> > <%_stop_%>: {case: stop}
+  <%_validate_return_%> > dcv_validated_<%_n_%>:
+  dcv_validated_<%_n_%> > <%_out_%>: {case: pass}
+  dcv_validated_<%_n_%> > dcv_revise_<%_n_%>: {case: revise}
+  dcv_validated_<%_n_%> > dcv_invalid_<%_n_%>: {case: invalid}
+  dcv_revise_<%_n_%> > dcv_retry_<%_n_%>:
+  dcv_retry_<%_n_%> > <%_do_entry_%>: {case: retry}
+  dcv_retry_<%_n_%> > <%_stop_%>: {case: stop}
+  dcv_invalid_<%_n_%> > <%_stop_%>:

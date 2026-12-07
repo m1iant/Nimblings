@@ -1,0 +1,183 @@
+.session-execution-control {
+	padding: 10px;
+	border-bottom: 1px solid var(--border, #dbe3ed);
+}
+.session-execution-control p {
+	font-size: 12px;
+	margin: 8px 0 0;
+}
+.session-execution-notice {
+	padding: 10px 14px;
+	background: #fff7e5;
+	color: #704e12;
+	border-radius: 8px;
+}
+.conversation-queue-panel {
+	border: 1px solid var(--border, #dbe3ed);
+	border-radius: 10px;
+	padding: 8px 10px;
+	background: var(--surface, #fff);
+	min-width: 0;
+}
+.input-control-row,
+.input-control-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-width: 0;
+}
+.input-control-row > .input-control-actions {
+	margin-left: auto;
+}
+.input-control-actions .text-button {
+	display: inline-flex;
+	gap: 5px;
+	align-items: center;
+}
+.managed-queue-list {
+	list-style: none;
+	padding: 0;
+	margin: 5px 0 0;
+}
+.managed-queue-item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 12px;
+	border-top: 1px solid var(--border, #dbe3ed);
+	padding: 6px 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.managed-queue-item:last-child {
+	padding-bottom: 0;
+}
+.queue-input-main {
+	display: flex;
+	align-items: start;
+	gap: 8px;
+}
+.queue-input-preview {
+	min-width: 0;
+	flex: 1;
+}
+.queue-item-actions {
+	justify-content: flex-end;
+	margin-top: 0;
+	gap: 3px;
+	flex-wrap: nowrap;
+}
+.queue-item-actions .text-button { padding: 3px 5px; font-size: 12px; white-space: nowrap; }
+.queue-management-menu { position: relative; }
+.queue-management-menu > summary { cursor: pointer; list-style: none; }
+.queue-management-menu > summary::-webkit-details-marker { display: none; }
+.queue-management-actions { position: absolute; z-index: 10; right: 0; top: calc(100% + 4px); display: grid; gap: 3px; min-width: 130px; padding: 5px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); box-shadow: var(--shadow-panel); }
+.queue-management-actions .text-button { justify-content: flex-start; white-space: nowrap; }
+.queue-full-editor {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var(--border, #dbe3ed);
+	display: grid;
+	gap: 8px;
+}
+.input-action-feedback {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+	overflow-wrap: anywhere;
+}
+.composer.ordered-conversation-composer {
+	min-width: 0;
+	position: relative;
+	padding: 8px;
+	gap: 4px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+}
+.ordered-conversation-composer > .input-control-row {
+	justify-content: flex-end;
+	margin-top: 0;
+	flex-wrap: nowrap;
+}
+.ordered-conversation-composer .primary-button { min-height: 32px; padding: 6px 10px; }
+.ordered-conversation-composer .ordered-input-editor { display: flex; align-items: center; }
+.ordered-conversation-composer .ordered-input-draft { flex: 1; }
+.ordered-conversation-composer .ordered-input-attachments { order: -1; padding: 0 3px; gap: 3px; flex-wrap: nowrap; }
+.ordered-conversation-composer .ordered-input-text { min-height: 38px; max-height: 66px; resize: none; field-sizing: content; }
+.captain-turn-controls.compact { padding: 0; border: 0; background: transparent; }
+.captain-turn-controls.captain-resume-control { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; max-width: 100%; }
+.captain-resume-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 16px; }
+.captain-recovery-note { flex-basis: 100%; font-size: 12px; overflow-wrap: anywhere; }
+.captain-recovery-blockers { flex-basis: 100%; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
+.session-execution-compact { display: flex; align-items: center; }
+.session-execution-compact .input-action-feedback { position: absolute; right: 8px; bottom: 100%; max-width: 360px; margin: 0; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); }
+.captain-conversation-composer .text-button { font-size: 12px; }
+.captain-conversation-composer .text-button svg { width: 13px; height: 13px; }
+.captain-conversation-composer .input-control-row { gap: 4px; }
+@media (max-width: 600px) {
+	.composer.ordered-conversation-composer { grid-template-columns: minmax(0, 1fr); }
+	.ordered-conversation-composer > .input-control-row { flex-wrap: wrap; }
+}
+.pending-input-notice {
+	font-size: 12px;
+	color: var(--muted, #637087);
+}
+@media (max-width: 600px) {
+	.input-control-row > .input-control-actions {
+		margin-left: 0;
+	}
+	.queue-item-actions {
+		justify-content: start;
+		grid-column: 2;
+	}
+}
+@media (max-width: 900px) {
+	.managed-queue-item { grid-template-columns: minmax(0, 1fr); }
+	.queue-item-actions { grid-column: 1; justify-content: flex-start; flex-wrap: wrap; }
+}
+
+.session-execution-control > .input-control-row { align-items: flex-start; gap: 6px 10px; }
+.session-execution-control > .input-control-row > .state-chip { flex-basis: 100%; width: fit-content; }
+.session-execution-control .text-button { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 4px 0; }
+.session-execution-control .captain-turn-controls { margin: 0; }
+.session-execution-control .input-action-feedback { margin-top: 4px; }
+
+/* Session-wide Stop and Kill. */
+.session-stop-buttons { display: inline-flex; align-items: center; gap: 10px; }
+.session-stop-note { font-size: 12px; flex-basis: 100%; }
+.session-stop-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(20, 30, 45, 0.18); }
+.session-stop-dialog {
+	position: fixed;
+	z-index: 40;
+	top: 18%;
+	left: 50%;
+	transform: translateX(-50%);
+	width: min(460px, calc(100vw - 32px));
+	max-height: 70vh;
+	overflow: auto;
+	padding: 14px 16px;
+	border: 1px solid var(--color-line-strong);
+	border-radius: 10px;
+	background: var(--color-surface, #fff);
+	box-shadow: 0 12px 40px rgba(20, 30, 45, 0.28);
+}
+.session-stop-dialog h3 { margin: 0 0 6px; font-size: 15px; }
+.session-stop-dialog p { margin: 6px 0; font-size: 13px; }
+.session-stop-lines { margin: 8px 0; padding-left: 18px; font-size: 13px; }
+.session-stop-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.session-stop-result { font-size: 12px; margin: 6px 0 0; flex-basis: 100%; }
+.session-stop-status { display: grid; gap: 8px; margin-top: 8px; }
+.session-kill-status, .session-held-queues { border: 1px solid var(--color-line); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.session-kill-status[data-kill-phase="failed"] { border-color: #d49a9a; background: #fff6f6; }
+.session-kill-steps, .session-kill-failures { margin: 6px 0; padding-left: 18px; }
+.session-kill-steps [data-step-tone="failed"], .session-kill-steps [data-step-tone="unknown"] { color: #a33030; }
+.session-notices-awaiting { font-size: 12px; margin: 0; color: #704e12; }
+
+/* Recovery explanations need the composer's full width; the draft keeps its normal input row. */
+.composer.ordered-conversation-composer:has(.captain-resume-control) { grid-template-columns: minmax(0, 1fr); }
+.input-control-row:has(.captain-resume-control) { flex-wrap: wrap; align-items: flex-start; }
+.input-control-row > .captain-resume-control { flex: 1; }

@@ -1,0 +1,89 @@
+{
+  "description": "StartNode -> AINode(fake complete) -> OutputNode -> EndNode with one sequential node-result handoff.",
+  "expected": {
+    "fake_ai_completion_fixture_id": "output.ai_complete.fake_completion",
+    "graph_edge_order": [
+      "e_start_ai_complete",
+      "e_ai_complete_output",
+      "e_output_end"
+    ],
+    "graph_node_order": [
+      "start",
+      "ai_complete",
+      "output",
+      "end"
+    ]
+  },
+  "fixture_id": "output",
+  "fixture_kind": "baseline",
+  "fixture_schema_version": 1,
+  "graph": {
+    "contract": {
+      "teammate_refs": [],
+      "variables": []
+    },
+    "edges": [
+      {
+        "edge_id": "e_start_ai_complete",
+        "from": {
+          "graph_node_id": "start"
+        },
+        "kind": "execution",
+        "to": {
+          "graph_node_id": "ai_complete"
+        }
+      },
+      {
+        "edge_id": "e_ai_complete_output",
+        "from": {
+          "graph_node_id": "ai_complete"
+        },
+        "kind": "execution",
+        "to": {
+          "graph_node_id": "output"
+        }
+      },
+      {
+        "edge_id": "e_output_end",
+        "from": {
+          "graph_node_id": "output"
+        },
+        "kind": "execution",
+        "to": {
+          "graph_node_id": "end"
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "config": {},
+        "graph_node_id": "start",
+        "kind": "StartNode",
+        "label": "Start"
+      },
+      {
+        "config": {
+          "context_mode": "fresh",
+          "initial_prompt": "Return the deterministic testing completion for output display."
+        },
+        "graph_node_id": "ai_complete",
+        "kind": "AINode",
+        "label": "Fake complete"
+      },
+      {
+        "config": {
+          "format": "plain_text"
+        },
+        "graph_node_id": "output",
+        "kind": "OutputNode",
+        "label": "Display completion"
+      },
+      {
+        "config": {},
+        "graph_node_id": "end",
+        "kind": "EndNode",
+        "label": "End"
+      }
+    ]
+  }
+}

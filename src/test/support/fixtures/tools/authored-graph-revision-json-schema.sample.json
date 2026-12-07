@@ -1,0 +1,960 @@
+{
+  "type": "object",
+  "required": [
+    "name",
+    "execution_profile",
+    "draft_graph"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "execution_profile": {
+      "type": "object",
+      "required": [
+        "rerun",
+        "recovery",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rerun": {
+          "type": "string",
+          "enum": [
+            "safe",
+            "conditional",
+            "not_recommended",
+            "unknown"
+          ]
+        },
+        "recovery": {
+          "type": "string",
+          "enum": [
+            "resume",
+            "restart",
+            "manual",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "draft_graph": {
+      "type": "object",
+      "required": [
+        "contract",
+        "nodes",
+        "edges"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "type": "object",
+          "required": [
+            "variables",
+            "teammate_refs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "variables": {
+              "type": "array",
+              "description": "Small typed mutable state scoped to one FlowRun: use for loop/attempt counters, cumulative totals and cross-node flags. Each new run initializes its own values; these are not globals shared across runs. Initial is raw JSON of exactly the declared type, not a string encoding.",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "string"
+                      },
+                      "initial": {
+                        "type": "string",
+                        "description": "Optional raw JSON initial value of declared type string; omit it when no initial state is needed."
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "number"
+                      },
+                      "initial": {
+                        "type": "number",
+                        "description": "Optional raw JSON initial value of declared type number; omit it when no initial state is needed."
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "boolean"
+                      },
+                      "initial": {
+                        "type": "boolean",
+                        "description": "Optional raw JSON initial value of declared type boolean; omit it when no initial state is needed."
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "json"
+                      },
+                      "initial": {
+                        "description": "Optional raw JSON initial value of declared type json; omit it when no initial state is needed."
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "teammate_refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "teammateId"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "teammateId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "StartNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "EndNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "InputNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "answer_label": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "OutputNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "plain_text",
+                          "markdown",
+                          "json"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind",
+                  "config"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "DecisionNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "required": [
+                      "code"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Read-only function body that returns a string branch case or boolean. Do not declare an outer function."
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind",
+                  "config"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object",
+                    "description": "Optional policy shape: {\"id\":\"node_tools\",\"tools\":{\"toolIds\":{\"allow\":[\"tool:file.write\",\"tool:ai_node.complete\",\"tool:ai_node.fail\"]}}}. Select tools required by this node, including any needed input or lookup tools. The id is required. Restrictive toolIds must allow tool:ai_node.complete and must not deny it. Direct Graph AINodes never receive tool:graph.* tools."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "AINode"
+                    ]
+                  },
+                  "teammate_ref": {
+                    "type": "object",
+                    "required": [
+                      "teammateId"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "teammateId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    }
+                  },
+                  "config": {
+                    "type": "object",
+                    "required": [
+                      "initial_prompt",
+                      "context_mode"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "initial_prompt": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "context_mode": {
+                        "type": "string",
+                        "enum": [
+                          "fresh",
+                          "fork_captain"
+                        ]
+                      },
+                      "data_schema": {
+                        "description": "Optional JSON-schema-lite contract for the data field of ai_node.complete (object/array/string/number/boolean/enum/required)."
+                      },
+                      "conversation_scope": {
+                        "type": "string",
+                        "enum": [
+                          "run",
+                          "visit"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "TypeScriptNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Deterministic function body. Every successful path returns string Handoff Text."
+                      },
+                      "entrypoint": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "reads_variables": {
+                        "type": "array",
+                        "description": "Every declared Graph Variable name read with ctx.variables.get. Each read returns the declared type or undefined, so source handles the unset case before using the value.",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "writes_variables": {
+                        "type": "array",
+                        "description": "Every declared Graph Variable name written with ctx.variables.set; each written value has exactly the declared type.",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "ShellNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "command": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The one command this step runs, fixed when the Graph is built; incoming results never change it. Write {{var.name}} or {{var.name.key.0}} to paste a string, number or boolean from a Graph Variable listed in reads_variables into the command as plain text. The value may contain only letters, digits and _ - . / : , @ + % (no spaces, quotes or other shell characters); an empty or any other value stops the step before the command runs. Other {{...}} text, such as a docker --format template, is left as written."
+                      },
+                      "shell": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "cwd": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "timeout_ms": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "reads_variables": {
+                        "type": "array",
+                        "description": "Every Graph Variable a {{var.name...}} placeholder in command reads. Read-only: only a TypeScriptNode writes variables.",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "nonzero_exit": {
+                        "type": "string",
+                        "enum": [
+                          "fail",
+                          "result"
+                        ],
+                        "description": "\"fail\" (default): a non-zero exit code fails this step. \"result\": the step succeeds with the exit code in data.exit_code and the output in text, for a following DecisionNode or TypeScriptNode that branches on it, for example tests failed → fix branch."
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "graph_node_id",
+                  "kind",
+                  "config"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "description": "Briefly explain this node's purpose; keep executable instructions in config."
+                  },
+                  "loop_label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Only on the first node of a loop: a short name of what the loop does (at most 20 characters, such as \"Review each chapter\"), shown on the canvas. Required for a loop of more than 7 nodes."
+                  },
+                  "incoming_contract": {
+                    "type": "object"
+                  },
+                  "input_guard": {
+                    "type": "object"
+                  },
+                  "output_guard": {
+                    "type": "object"
+                  },
+                  "ability_request": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "ToolNode"
+                    ]
+                  },
+                  "config": {
+                    "type": "object",
+                    "required": [
+                      "tool_name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "tool_name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^\\S(?:[\\s\\S]*\\S)?(?![\\s\\S])",
+                        "description": "Required exact registered tool ID, including its prefix, such as tool:file.read. Never omit it, use whitespace, or substitute a shortened display name."
+                      },
+                      "input_template": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Template string for upstream-dependent arguments. {{input}} inserts the first incoming Handoff Text verbatim; {{json:input}} inserts it as a JSON-escaped string, including quotes. For tool:file.write: {\"path\":\"copy.txt\",\"content\":{{json:input}}}. Named inputs use {{name}} or {{json:name}}. Rendered objects/arrays are parsed as JSON; no JavaScript is evaluated. Omit input when using this field: input takes precedence."
+                      },
+                      "input": {
+                        "description": "Fixed arguments in the selected tool's required JSON type. For tool:file.write: {\"path\":\"note.txt\",\"content\":\"hello\"}. The argument object stays an object; content is a string. For upstream-dependent arguments, omit input and use input_template."
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "edge_id",
+              "kind",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "edge_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "from": {
+                "type": "object",
+                "required": [
+                  "graph_node_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              },
+              "to": {
+                "type": "object",
+                "required": [
+                  "graph_node_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "graph_node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "const": "execution",
+                "description": "An execution connection that hands over its upstream result. Node protocols and topology determine splitting and joining."
+              },
+              "condition": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "value"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "decision_case"
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "expected"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "boolean"
+                      },
+                      "expected": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "default"
+                      }
+                    }
+                  }
+                ]
+              },
+              "input_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Name of this result in the target inputs; defaults to the source node ID. Conditions and input names may coexist."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

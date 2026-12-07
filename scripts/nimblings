@@ -1,0 +1,38 @@
+#!/bin/sh
+
+script_path=$0
+while [ -L "$script_path" ]; do
+	script_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
+	script_path=$(readlink "$script_path")
+	case "$script_path" in
+		/*) ;;
+		*) script_path=$script_dir/$script_path ;;
+	esac
+done
+script_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
+
+no_proxy_requested=0
+for argument do
+	if [ "$argument" = "--no-proxy" ]; then
+		no_proxy_requested=1
+		break
+	fi
+done
+
+if [ "$no_proxy_requested" -eq 1 ]; then
+	# Clear inherited proxy settings before Bun or the shared browser starts.
+	unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+	exec bun "$script_dir/nimblings.ts" "$@"
+fi
+
+# Respect the caller's proxy environment; no machine-specific proxy is assumed.
+http_proxy_value=${HTTP_PROXY:-${http_proxy:-}}
+https_proxy_value=${HTTPS_PROXY:-${https_proxy:-$http_proxy_value}}
+if [ -n "$http_proxy_value" ]; then
+	export HTTP_PROXY=$http_proxy_value http_proxy=$http_proxy_value
+fi
+if [ -n "$https_proxy_value" ]; then
+	export HTTPS_PROXY=$https_proxy_value https_proxy=$https_proxy_value
+fi
+
+exec sh "$script_dir/with-localhost-no-proxy.sh" bun "$script_dir/nimblings.ts" "$@"

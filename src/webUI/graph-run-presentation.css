@@ -1,0 +1,356 @@
+.flow-run-state-page,
+.flow-results,
+.flow-questions {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	min-width: 0;
+}
+
+.flow-run-time { margin: 4px 0 0; font-size: 12px; }
+.flow-results { gap: 0; }
+.flow-results > h3 { margin-bottom: 8px; }
+.flow-results > .flow-output {
+	padding: 0 10px;
+	border-bottom: 0;
+	border-radius: 0;
+}
+.flow-results > .flow-output:last-child { border-bottom: 1px solid var(--color-line); }
+.flow-output-summary-title { font-weight: 600; }
+.flow-variable-open { margin-top: 4px; }
+
+.flow-section-heading {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.flow-section-heading h3,
+.flow-section-heading h4,
+.flow-output h4,
+.flow-current-variables h3 {
+	margin: 0 0 8px;
+}
+
+.flow-question,
+.flow-output,
+.flow-current-variables {
+	min-width: 0;
+	padding: 13px;
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	background: var(--color-surface);
+	overflow-wrap: anywhere;
+}
+
+.flow-question.pending {
+	border-color: var(--status-warning-line);
+	background: var(--status-warning-bg);
+}
+
+.flow-question .inline-command-form {
+	margin: 0;
+}
+
+.flow-answer {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--color-line);
+	background: var(--color-surface-soft);
+}
+
+.flow-failure {
+	padding: 12px 14px;
+	border-radius: 8px;
+	color: var(--status-danger-fg);
+	background: var(--status-danger-bg);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.flow-node-type {
+	width: 30px;
+	height: 30px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	color: var(--color-muted);
+	background: var(--color-surface);
+}
+.flow-output-full {
+	display: grid;
+	gap: 12px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.flow-visit-symbol {
+	flex: 0 0 auto;
+	width: 1.2em;
+	text-align: center;
+	font-size: 15px;
+	line-height: 1;
+}
+
+.flow-visit-symbol.done,
+.flow-attempt-dot.done {
+	color: var(--status-success-fg);
+}
+
+.flow-visit-symbol.running,
+.flow-attempt-dot.running {
+	color: var(--status-success-fg);
+}
+
+.flow-visit-symbol.waiting,
+.flow-attempt-dot.waiting {
+	color: var(--status-warning-fg);
+}
+
+.flow-visit-symbol.failed,
+.flow-attempt-dot.failed {
+	color: var(--status-danger-fg);
+}
+
+.flow-visit-symbol.queued,
+.flow-visit-symbol.stopped,
+.flow-visit-symbol.ran,
+.flow-attempt-dot.queued,
+.flow-attempt-dot.stopped,
+.flow-attempt-dot.ran {
+	color: var(--color-muted);
+}
+.flow-attempt-strip,
+.flow-attempt-group {
+	display: inline-flex;
+	align-items: center;
+	width: max-content;
+}
+.flow-attempt-dot {
+	position: relative;
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr);
+	grid-template-rows: 18px 14px;
+	column-gap: 4px;
+	align-items: center;
+	min-width: 78px;
+	max-width: 175px;
+	padding: 0 12px 0 0;
+	font: inherit;
+}
+.flow-attempt-dot:not(:last-child)::after {
+	content: "→";
+	position: absolute;
+	right: 1px;
+	top: 0;
+	font-size: 11px;
+	color: var(--color-muted);
+}
+.flow-attempt-more:hover {
+	background: var(--color-surface-soft);
+}
+.flow-attempt-glyph {
+	grid-column: 1;
+	grid-row: 1;
+	font-size: 15px;
+	line-height: 1;
+	z-index: 1;
+}
+.flow-attempt-label {
+	grid-column: 2;
+	grid-row: 1;
+	color: var(--color-ink);
+	font-size: 11px;
+	white-space: nowrap;
+	max-width: 130px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.flow-attempt-dot.failed .flow-attempt-label {
+	color: var(--status-danger-fg);
+}
+.flow-attempt-duration {
+	grid-column: 1 / -1;
+	grid-row: 2;
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	color: var(--color-muted);
+}
+.flow-attempt-boundary {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	font-size: 10px;
+	color: var(--color-muted);
+	white-space: nowrap;
+	padding: 0 8px;
+}
+.flow-attempt-boundary > span {
+	font-size: 16px;
+}
+.flow-attempt-more {
+	border: 1px dashed var(--color-line);
+	background: var(--color-surface);
+	border-radius: 5px;
+	padding: 6px;
+	color: var(--color-muted);
+	font-size: 11px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.flow-attempt-detail-line {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.flow-attempt-failure strong {
+	display: block;
+}
+
+.flow-attempt-failure p {
+	margin: 6px 0 0;
+}
+
+.flow-attempt-failure code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.flow-failure-code {
+	font-weight: 400;
+	font-size: 12px;
+	opacity: 0.8;
+}
+
+.flow-failure-diagnostics {
+	margin: 6px 0 0;
+	padding-inline-start: 18px;
+}
+
+.flow-answered-history > summary {
+	cursor: pointer;
+	color: var(--color-muted);
+}
+
+.flow-answered-history[open] > summary {
+	margin-bottom: 12px;
+}
+
+.graph-inspector-code > pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-width: 100%;
+}
+
+.flow-current-variables dl {
+	display: grid;
+	gap: 12px;
+	margin: 0;
+}
+
+.flow-current-variables dl > div {
+	display: grid;
+	grid-template-columns: minmax(100px, 1fr) minmax(0, 3fr);
+	gap: 12px;
+	border-top: 1px solid var(--color-line);
+	padding-top: 10px;
+}
+
+.flow-current-variables dt {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.flow-current-variables dd {
+	min-width: 0;
+	margin: 0;
+}
+
+.flow-current-variables pre {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 240px;
+	overflow: auto;
+}
+
+/* These are saved values, not editable inputs. Keep full-value and JSON controls intact. */
+.flow-current-variables .variable-value-preview {
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	padding: 0;
+	color: var(--color-ink);
+	font-family: var(--font-mono);
+}
+
+.flow-artifact-link {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-block: 10px;
+	overflow-wrap: anywhere;
+}
+
+.conversation-generated-image,
+.generated-image-media {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.conversation-generated-image {
+	padding: 8px 0 16px;
+}
+
+.generated-image-media img {
+	width: auto;
+	height: auto;
+	max-width: 100%;
+}
+
+@media (max-width: 700px) {
+	.flow-current-variables dl > div {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 5px;
+	}
+	.flow-question,
+	.flow-output,
+	.flow-current-variables {
+		padding: 12px;
+	}
+}
+
+.flow-continue-panel {
+	display: grid;
+	gap: 8px;
+	padding: 8px 0;
+}
+
+.flow-continue-panel p {
+	margin: 0;
+}
+
+.flow-continue-variables {
+	display: grid;
+	gap: 4px;
+	font-size: 12px;
+}
+
+.flow-continue-variables textarea {
+	font-family: var(--font-mono, monospace);
+	font-size: 12px;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.flow-run-continuation {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	margin: 0;
+}

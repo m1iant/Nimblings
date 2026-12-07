@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "original_scenario_sha256": "32e6d9be795e619794cda3870352ba38454e268f44072ef7bb29ab938cc1b4a2",
+  "scenario_sha256": "25243f9f209262599b1ebee8f18cba2c4a0c7b170e413fd29840353db2412907",
+  "original_sha256": "e03b59c7f43fddea4ee963b2dd210faaf7b6bb5446c2d300f321306b9b7bf5fb",
+  "migrated_sha256": "087e6b8e564c936113c7142f87347459e592d383c35debac4100c551ce7f9df9",
+  "edits": [
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.split_reads_1",
+      "line": 15,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.combine_documents_1",
+      "line": 68,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.normalize_selection_2",
+      "line": 193,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.authorize_check_1",
+      "line": 362,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.server_message_1",
+      "line": 444,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.increment_counter_1",
+      "line": 523,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_1",
+      "line": 719,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_2",
+      "line": 750,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_3",
+      "line": 781,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_4",
+      "line": 812,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_5",
+      "line": 843,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_6",
+      "line": 874,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_terminal_7",
+      "line": 905,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-2-2",
+      "tool_call_id": "call_graph_update_http_retry3_7f2c9a1d",
+      "node": "nodes.handoff_verification_1",
+      "line": 936,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.split_reads_1",
+      "line": 20,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.combine_documents_1",
+      "line": 73,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.normalize_selection_2",
+      "line": 204,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.authorize_check_1",
+      "line": 383,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.server_message_1",
+      "line": 446,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.increment_counter_1",
+      "line": 527,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_1",
+      "line": 730,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_2",
+      "line": 769,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_3",
+      "line": 808,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_5",
+      "line": 847,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_6",
+      "line": 886,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_terminal_7",
+      "line": 925,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.handoff_verification_1",
+      "line": 964,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.capture_receipt_1",
+      "line": 1003,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.capture_receipt_2",
+      "line": 1041,
+      "before": "source",
+      "after": "code"
+    },
+    {
+      "entry_id": "response-captain-3-3",
+      "tool_call_id": "call_78755d9bf04e4c77916f00a3fd4737e8",
+      "node": "nodes.prepare_handoff_1",
+      "line": 1079,
+      "before": "source",
+      "after": "code"
+    }
+  ],
+  "script_edits": []
+}

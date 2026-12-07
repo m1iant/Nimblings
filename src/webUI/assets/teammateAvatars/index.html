@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-background="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nimblings avatars</title>
+  <style>
+    html { color-scheme: light; color: #262521; background: #f7f5f0; }
+    html[data-background="dark"] { color-scheme: dark; color: #f7f5f0; background: #252722; }
+    html[data-background="transparent"] .preview { background: repeating-conic-gradient(#dedbd4 0% 25%, #f8f7f4 0% 50%) 50% / 16px 16px; }
+    body { max-width: 1040px; margin: auto; padding: 24px; font: 16px system-ui, sans-serif; }
+    header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline; }
+    h1 { margin: 0; }
+    h2 { font-size: 1em; margin: 28px 0 12px; }
+    nav { display: flex; flex-wrap: wrap; gap: 12px; }
+    a { color: inherit; }
+    .icons { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    figure { margin: 0; min-width: 0; padding: 8px; text-align: center; border: 1px solid currentColor; border-radius: 8px; }
+    figure a { display: block; }
+    .preview { display: block; margin: auto; }
+    html[data-size="small"] .preview { width: 48px; height: 48px; }
+    figcaption { display: flex; gap: 6px; min-height: 32px; align-items: center; justify-content: center; font-size: .875em; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Nimblings avatars</h1>
+    <nav aria-label="Sprite sheets">
+      <a href="sheets/01.png">Sheet 1</a>
+      <a href="sheets/02.png">Sheet 2</a>
+      <a href="sheets/03.png">Sheet 3</a>
+    </nav>
+    <label>Background
+      <select id="background">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="transparent">Transparency grid</option>
+      </select>
+    </label>
+    <label>Preview size
+      <select id="size">
+        <option value="large">96 px</option>
+        <option value="small">48 px</option>
+      </select>
+    </label>
+  </header>
+  <main>
+    <section>
+      <h2>Lead, plan, coordinate</h2>
+      <div class="icons">
+        <figure><a href="ui/lion.webp"><img class="preview" src="ui/lion.webp" alt="Lion" width="96" height="96"></a><figcaption><img src="ui/lion.webp" alt="" width="24" height="24">Lion</figcaption></figure>
+        <figure><a href="ui/elephant.webp"><img class="preview" src="ui/elephant.webp" alt="Elephant" width="96" height="96"></a><figcaption><img src="ui/elephant.webp" alt="" width="24" height="24">Elephant</figcaption></figure>
+        <figure><a href="ui/ship-wheel.webp"><img class="preview" src="ui/ship-wheel.webp" alt="Ship's Wheel" width="96" height="96"></a><figcaption><img src="ui/ship-wheel.webp" alt="" width="24" height="24">Ship's Wheel</figcaption></figure>
+        <figure><a href="ui/compass.webp"><img class="preview" src="ui/compass.webp" alt="Navigation Compass" width="96" height="96"></a><figcaption><img src="ui/compass.webp" alt="" width="24" height="24">Navigation Compass</figcaption></figure>
+        <figure><a href="ui/alarm-clock.webp"><img class="preview" src="ui/alarm-clock.webp" alt="Alarm Clock" width="96" height="96"></a><figcaption><img src="ui/alarm-clock.webp" alt="" width="24" height="24">Alarm Clock</figcaption></figure>
+        <figure><a href="ui/rocket.webp"><img class="preview" src="ui/rocket.webp" alt="Rocket" width="96" height="96"></a><figcaption><img src="ui/rocket.webp" alt="" width="24" height="24">Rocket</figcaption></figure>
+        <figure><a href="ui/space-shuttle.webp"><img class="preview" src="ui/space-shuttle.webp" alt="Space Shuttle" width="96" height="96"></a><figcaption><img src="ui/space-shuttle.webp" alt="" width="24" height="24">Space Shuttle</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>Documents, presentations, visual design</h2>
+      <div class="icons">
+        <figure><a href="ui/pencil.webp"><img class="preview" src="ui/pencil.webp" alt="Pencil" width="96" height="96"></a><figcaption><img src="ui/pencil.webp" alt="" width="24" height="24">Pencil</figcaption></figure>
+        <figure><a href="ui/set-square.webp"><img class="preview" src="ui/set-square.webp" alt="Set Square" width="96" height="96"></a><figcaption><img src="ui/set-square.webp" alt="" width="24" height="24">Set Square</figcaption></figure>
+        <figure><a href="ui/drawing-compass.webp"><img class="preview" src="ui/drawing-compass.webp" alt="Drawing Compass" width="96" height="96"></a><figcaption><img src="ui/drawing-compass.webp" alt="" width="24" height="24">Drawing Compass</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>Test, find bugs, troubleshoot</h2>
+      <div class="icons">
+        <figure><a href="ui/caterpillar.webp"><img class="preview" src="ui/caterpillar.webp" alt="Caterpillar" width="96" height="96"></a><figcaption><img src="ui/caterpillar.webp" alt="" width="24" height="24">Caterpillar</figcaption></figure>
+        <figure><a href="ui/cockroach.webp"><img class="preview" src="ui/cockroach.webp" alt="Cockroach" width="96" height="96"></a><figcaption><img src="ui/cockroach.webp" alt="" width="24" height="24">Cockroach</figcaption></figure>
+        <figure><a href="ui/ladybug.webp"><img class="preview" src="ui/ladybug.webp" alt="Ladybug" width="96" height="96"></a><figcaption><img src="ui/ladybug.webp" alt="" width="24" height="24">Ladybug</figcaption></figure>
+        <figure><a href="ui/hedgehog.webp"><img class="preview" src="ui/hedgehog.webp" alt="Hedgehog" width="96" height="96"></a><figcaption><img src="ui/hedgehog.webp" alt="" width="24" height="24">Hedgehog</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>Implement, write code</h2>
+      <div class="icons">
+        <figure><a href="ui/wrench.webp"><img class="preview" src="ui/wrench.webp" alt="Wrench" width="96" height="96"></a><figcaption><img src="ui/wrench.webp" alt="" width="24" height="24">Wrench</figcaption></figure>
+        <figure><a href="ui/bulldozer.webp"><img class="preview" src="ui/bulldozer.webp" alt="Bulldozer" width="96" height="96"></a><figcaption><img src="ui/bulldozer.webp" alt="" width="24" height="24">Bulldozer</figcaption></figure>
+        <figure><a href="ui/robot.webp"><img class="preview" src="ui/robot.webp" alt="Robot" width="96" height="96"></a><figcaption><img src="ui/robot.webp" alt="" width="24" height="24">Robot</figcaption></figure>
+        <figure><a href="ui/bear.webp"><img class="preview" src="ui/bear.webp" alt="Bear" width="96" height="96"></a><figcaption><img src="ui/bear.webp" alt="" width="24" height="24">Bear</figcaption></figure>
+        <figure><a href="ui/ant.webp"><img class="preview" src="ui/ant.webp" alt="Ant" width="96" height="96"></a><figcaption><img src="ui/ant.webp" alt="" width="24" height="24">Ant</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>Review, verify</h2>
+      <div class="icons">
+        <figure><a href="ui/owl.webp"><img class="preview" src="ui/owl.webp" alt="Owl" width="96" height="96"></a><figcaption><img src="ui/owl.webp" alt="" width="24" height="24">Owl</figcaption></figure>
+        <figure><a href="ui/panda.webp"><img class="preview" src="ui/panda.webp" alt="Panda" width="96" height="96"></a><figcaption><img src="ui/panda.webp" alt="" width="24" height="24">Panda</figcaption></figure>
+        <figure><a href="ui/turtle.webp"><img class="preview" src="ui/turtle.webp" alt="Turtle" width="96" height="96"></a><figcaption><img src="ui/turtle.webp" alt="" width="24" height="24">Turtle</figcaption></figure>
+        <figure><a href="ui/snail.webp"><img class="preview" src="ui/snail.webp" alt="Snail" width="96" height="96"></a><figcaption><img src="ui/snail.webp" alt="" width="24" height="24">Snail</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>Research, search, investigate</h2>
+      <div class="icons">
+        <figure><a href="ui/magnifying-glass.webp"><img class="preview" src="ui/magnifying-glass.webp" alt="Magnifying Glass" width="96" height="96"></a><figcaption><img src="ui/magnifying-glass.webp" alt="" width="24" height="24">Magnifying Glass</figcaption></figure>
+        <figure><a href="ui/microscope.webp"><img class="preview" src="ui/microscope.webp" alt="Microscope" width="96" height="96"></a><figcaption><img src="ui/microscope.webp" alt="" width="24" height="24">Microscope</figcaption></figure>
+        <figure><a href="ui/groundhog.webp"><img class="preview" src="ui/groundhog.webp" alt="Groundhog" width="96" height="96"></a><figcaption><img src="ui/groundhog.webp" alt="" width="24" height="24">Groundhog</figcaption></figure>
+        <figure><a href="ui/spider.webp"><img class="preview" src="ui/spider.webp" alt="Spider" width="96" height="96"></a><figcaption><img src="ui/spider.webp" alt="" width="24" height="24">Spider</figcaption></figure>
+        <figure><a href="ui/frog.webp"><img class="preview" src="ui/frog.webp" alt="Frog" width="96" height="96"></a><figcaption><img src="ui/frog.webp" alt="" width="24" height="24">Frog</figcaption></figure>
+        <figure><a href="ui/satellite.webp"><img class="preview" src="ui/satellite.webp" alt="Satellite" width="96" height="96"></a><figcaption><img src="ui/satellite.webp" alt="" width="24" height="24">Satellite</figcaption></figure>
+        <figure><a href="ui/saturn.webp"><img class="preview" src="ui/saturn.webp" alt="Saturn" width="96" height="96"></a><figcaption><img src="ui/saturn.webp" alt="" width="24" height="24">Saturn</figcaption></figure>
+        <figure><a href="ui/jupiter.webp"><img class="preview" src="ui/jupiter.webp" alt="Jupiter" width="96" height="96"></a><figcaption><img src="ui/jupiter.webp" alt="" width="24" height="24">Jupiter</figcaption></figure>
+        <figure><a href="ui/lunar-rover.webp"><img class="preview" src="ui/lunar-rover.webp" alt="Lunar Rover" width="96" height="96"></a><figcaption><img src="ui/lunar-rover.webp" alt="" width="24" height="24">Lunar Rover</figcaption></figure>
+        <figure><a href="ui/moon.webp"><img class="preview" src="ui/moon.webp" alt="Moon" width="96" height="96"></a><figcaption><img src="ui/moon.webp" alt="" width="24" height="24">Moon</figcaption></figure>
+        <figure><a href="ui/mars.webp"><img class="preview" src="ui/mars.webp" alt="Mars" width="96" height="96"></a><figcaption><img src="ui/mars.webp" alt="" width="24" height="24">Mars</figcaption></figure>
+        <figure><a href="ui/submarine.webp"><img class="preview" src="ui/submarine.webp" alt="Submarine" width="96" height="96"></a><figcaption><img src="ui/submarine.webp" alt="" width="24" height="24">Submarine</figcaption></figure>
+        <figure><a href="ui/radio-telescope.webp"><img class="preview" src="ui/radio-telescope.webp" alt="Radio Telescope" width="96" height="96"></a><figcaption><img src="ui/radio-telescope.webp" alt="" width="24" height="24">Radio Telescope</figcaption></figure>
+      </div>
+    </section>
+    <section>
+      <h2>General, collaboration</h2>
+      <div class="icons">
+        <figure><a href="ui/cat.webp"><img class="preview" src="ui/cat.webp" alt="Cat" width="96" height="96"></a><figcaption><img src="ui/cat.webp" alt="" width="24" height="24">Cat</figcaption></figure>
+        <figure><a href="ui/dog.webp"><img class="preview" src="ui/dog.webp" alt="Dog" width="96" height="96"></a><figcaption><img src="ui/dog.webp" alt="" width="24" height="24">Dog</figcaption></figure>
+        <figure><a href="ui/rabbit.webp"><img class="preview" src="ui/rabbit.webp" alt="Rabbit" width="96" height="96"></a><figcaption><img src="ui/rabbit.webp" alt="" width="24" height="24">Rabbit</figcaption></figure>
+        <figure><a href="ui/bee.webp"><img class="preview" src="ui/bee.webp" alt="Bee" width="96" height="96"></a><figcaption><img src="ui/bee.webp" alt="" width="24" height="24">Bee</figcaption></figure>
+        <figure><a href="ui/giraffe.webp"><img class="preview" src="ui/giraffe.webp" alt="Giraffe" width="96" height="96"></a><figcaption><img src="ui/giraffe.webp" alt="" width="24" height="24">Giraffe</figcaption></figure>
+        <figure><a href="ui/penguin.webp"><img class="preview" src="ui/penguin.webp" alt="Penguin" width="96" height="96"></a><figcaption><img src="ui/penguin.webp" alt="" width="24" height="24">Penguin</figcaption></figure>
+        <figure><a href="ui/crocodile.webp"><img class="preview" src="ui/crocodile.webp" alt="Crocodile" width="96" height="96"></a><figcaption><img src="ui/crocodile.webp" alt="" width="24" height="24">Crocodile</figcaption></figure>
+        <figure><a href="ui/duck.webp"><img class="preview" src="ui/duck.webp" alt="Duck" width="96" height="96"></a><figcaption><img src="ui/duck.webp" alt="" width="24" height="24">Duck</figcaption></figure>
+        <figure><a href="ui/parrot.webp"><img class="preview" src="ui/parrot.webp" alt="Parrot" width="96" height="96"></a><figcaption><img src="ui/parrot.webp" alt="" width="24" height="24">Parrot</figcaption></figure>
+        <figure><a href="ui/capybara.webp"><img class="preview" src="ui/capybara.webp" alt="Capybara" width="96" height="96"></a><figcaption><img src="ui/capybara.webp" alt="" width="24" height="24">Capybara</figcaption></figure>
+        <figure><a href="ui/sports-car.webp"><img class="preview" src="ui/sports-car.webp" alt="Sports Car" width="96" height="96"></a><figcaption><img src="ui/sports-car.webp" alt="" width="24" height="24">Sports Car</figcaption></figure>
+        <figure><a href="ui/hot-air-balloon.webp"><img class="preview" src="ui/hot-air-balloon.webp" alt="Hot-Air Balloon" width="96" height="96"></a><figcaption><img src="ui/hot-air-balloon.webp" alt="" width="24" height="24">Hot-Air Balloon</figcaption></figure>
+      </div>
+    </section>
+  </main>
+  <script>
+    for (const control of document.querySelectorAll("select")) {
+      control.addEventListener("change", () => {
+        document.documentElement.dataset[control.id] = control.value;
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-4-async-desk",
+  "bindings": [
+    {
+      "kind": "process_ref",
+      "recorded_value": "process_tool_invocation_cc76b433bc234b48a5c98a6c30c98b24",
+      "source": {
+        "channel_id": "editor-direct",
+        "turn_ordinal": 2,
+        "call_ordinal": 1,
+        "tool_call_id": "call_35d9b27810634d038b4067139e56bad6"
+      },
+      "result_path": [
+        "structured",
+        "process_ref"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,220 @@
+.live-pill {
+	min-width: 72px;
+	justify-content: center;
+}
+
+.status-dot {
+	width: 8px;
+	height: 8px;
+	flex: 0 0 auto;
+	border-radius: 999px;
+	background: var(--color-faint);
+}
+
+.success,
+.status-dot.success {
+	border-color: var(--status-success-line);
+	background: var(--status-success-bg);
+	color: var(--status-success-fg);
+}
+
+.info,
+.status-dot.info {
+	border-color: var(--status-info-line);
+	background: var(--status-info-bg);
+	color: var(--status-info-fg);
+}
+
+.warning,
+.status-dot.warning {
+	border-color: var(--status-warning-line);
+	background: var(--status-warning-bg);
+	color: var(--status-warning-fg);
+}
+
+/* Running is green everywhere (statusClass), without the ✓ that marks success. */
+.is-running,
+.status-dot.is-running {
+	border-color: var(--status-success-line);
+	background: var(--status-success-bg);
+	color: var(--status-success-fg);
+}
+
+.danger,
+.status-dot.danger {
+	border-color: var(--status-danger-line);
+	background: var(--status-danger-bg);
+	color: var(--status-danger-fg);
+}
+
+.neutral,
+.status-dot.neutral {
+	border-color: var(--status-neutral-line);
+	background: var(--status-neutral-bg);
+	color: var(--status-neutral-fg);
+}
+
+.main-panel {
+	display: flex;
+	min-width: 0;
+	min-height: 0;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.top-bar {
+	min-height: 42px;
+	padding: 4px 10px;
+	border-bottom: 1px solid var(--color-line);
+	background: var(--color-surface);
+}
+
+.tab-strip {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	gap: 7px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: thin;
+	padding-block: 2px;
+}
+
+/* Fade only the edge with off-screen tabs; close buttons retain their normal layout. */
+.tab-strip[data-hidden-left="true"] { --tab-fade-left: transparent 0, #000 14px; }
+.tab-strip[data-hidden-right="true"] { --tab-fade-right: #000 calc(100% - 14px), transparent 100%; }
+.tab-strip[data-hidden-left="true"], .tab-strip[data-hidden-right="true"] {
+	mask-image: linear-gradient(to right, var(--tab-fade-left, #000 0), var(--tab-fade-right, #000 100%));
+}
+
+.tab {
+	--tab-edge: var(--color-line);
+	--tab-fill: var(--color-panel);
+	--tab-fill-hover: var(--color-surface-soft);
+	--tab-fill-active: var(--color-surface);
+	--tab-marker: transparent;
+	position: relative;
+	display: inline-flex;
+	min-width: 72px;
+	flex: 0 0 auto;
+	align-items: center;
+	max-width: 280px;
+	height: 32px;
+	gap: 2px;
+	overflow: hidden;
+	border: 1px solid var(--tab-edge);
+	border-radius: var(--radius-sm);
+	background: var(--tab-fill);
+	color: var(--color-ink-soft);
+	padding: 0 2px 0 10px;
+	box-shadow: none;
+}
+
+.tab-trigger {
+	display: inline-flex;
+	min-width: 0;
+	height: 100%;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	border: 0;
+	background: transparent;
+	padding: 0 6px 0 0;
+	color: inherit;
+	cursor: pointer;
+	font: inherit;
+}
+
+.tab:hover {
+	border-color: color-mix(in srgb, var(--tab-edge) 78%, var(--color-ink));
+	background: var(--tab-fill-hover);
+}
+
+.tab.active {
+	border-color: var(--accent);
+	background: var(--tab-fill-active);
+	color: var(--color-ink);
+	box-shadow: inset 0 -2px 0 var(--accent);
+	font-weight: 500;
+}
+
+.tab:focus-within {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.tab-kind-captain,
+.tab-kind-agent,
+.tab-kind-teammate,
+.tab-kind-ai-node,
+.tab-kind-teammates {
+	--tab-edge: #7e9dcc;
+	--tab-marker: #4775b7;
+
+
+
+}
+
+.tab-kind-graph,
+.tab-kind-flowrun,
+.tab-kind-variable,
+.tab-kind-typescript-source {
+	--tab-edge: #68adbc;
+	--tab-marker: #0786a3;
+
+
+
+}
+
+.tree-variable-type {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-weight: 500;
+	flex-shrink: 0;
+}
+
+.tree-variable-type[data-variable-type="string"] {
+	color: #9b3d73;
+}
+
+.tree-variable-type[data-variable-type="number"] {
+	color: #176f82;
+}
+
+.tree-variable-type[data-variable-type="boolean"] {
+	color: #7450a8;
+}
+
+.tree-variable-type[data-variable-type="json"] {
+	color: #8a5b12;
+}
+
+.tab-kind-operation {
+	--tab-edge: #b79a66;
+	--tab-marker: #9b6b1b;
+
+
+
+}
+
+.tab-label {
+	position: relative;
+	z-index: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tab-live-dot {
+	position: relative;
+	z-index: 1;
+	width: 7px;
+	height: 7px;
+	flex: 0 0 auto;
+	border: 1px solid rgba(255, 255, 255, 0.9);
+	border-radius: 999px;
+	background: #28a160;
+	box-shadow: 0 0 0 2px rgba(40, 161, 96, 0.16);
+}
+.tab-ended-icon { color: var(--color-muted); opacity: .65; }
+.status-dot.is-ended { background: var(--color-muted); opacity: .55; }

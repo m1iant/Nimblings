@@ -1,0 +1,44 @@
+.console-output {
+	--console-background: #1e1e1e;
+	--console-foreground: #d4d4d4;
+	--console-black: #000000;
+	--console-red: #cd3131;
+	--console-green: #0dbc79;
+	--console-yellow: #e5e510;
+	--console-blue: #2472c8;
+	--console-magenta: #bc3fbc;
+	--console-cyan: #11a8cd;
+	--console-white: #e5e5e5;
+	--console-bright-black: #858585;
+	--console-bright-red: #f14c4c;
+	--console-bright-green: #23d18b;
+	--console-bright-yellow: #f5f543;
+	--console-bright-blue: #3b8eea;
+	--console-bright-magenta: #d670d6;
+	--console-bright-cyan: #29b8db;
+	--console-bright-white: #ffffff;
+	overflow: auto;
+	max-height: 360px;
+	margin: 0;
+	border: 1px solid #30363d;
+	border-radius: var(--radius-md);
+	background: var(--console-background);
+	padding: 10px 12px;
+	color: var(--console-foreground);
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	tab-size: 8;
+}
+
+.console-output:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.console-output::selection,
+.console-output *::selection {
+	background: #264f78;
+}

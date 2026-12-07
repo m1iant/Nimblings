@@ -1,0 +1,190 @@
+/*
+ * Notebook theme: expanded tool content inside the conversation.
+ * Tokens (--nb-*) are defined in theme-notebook.css. Only appearance changes
+ * here; behavior, omission budgets and DOM come from the shared components.
+ */
+
+/*
+ * Layout of the Notebook-only DOM (Grep groups, fetched page header). Classic
+ * never renders these classes. Not limited to the transcript so the same
+ * Dropdown keeps its columns wherever it is shown.
+ */
+:root[data-theme="notebook"] .search-result-groups {
+	display: grid;
+	min-width: 0;
+	gap: 16px;
+}
+
+:root[data-theme="notebook"] .search-result-group {
+	display: grid;
+	min-width: 0;
+	gap: 2px;
+}
+
+:root[data-theme="notebook"] .search-result-file {
+	overflow-wrap: anywhere;
+	font-family: var(--nb-code);
+	font-weight: 600;
+}
+
+:root[data-theme="notebook"] .search-result-lines > li {
+	display: grid;
+	grid-template-columns: 44px minmax(0, 1fr);
+}
+
+:root[data-theme="notebook"] .search-result-list .search-result-line-number {
+	padding-right: 10px;
+	color: var(--nb-meta);
+	text-align: right;
+	user-select: none;
+}
+
+:root[data-theme="notebook"] .search-result-lines .search-result-text {
+	white-space: pre-wrap;
+}
+
+:root[data-theme="notebook"] .web-fetch-page {
+	display: grid;
+	min-width: 0;
+	gap: 4px;
+}
+
+:root[data-theme="notebook"] .web-fetch-title {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+:root[data-theme="notebook"] .web-fetch-source {
+	overflow-wrap: anywhere;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail {
+	background: transparent;
+	color: var(--nb-ink);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail :is(
+	.code-preview,
+	.output-preview,
+	.console-output,
+	.file-diff-viewer,
+	.read-image-snapshot,
+	.generated-image-preview,
+	.shell-command-block,
+	.operation-output-block,
+	[data-streamdown="code-block"],
+	[data-streamdown="code-block-body"],
+	[data-streamdown="code-block-body"] pre,
+	mark
+) {
+	border-radius: 0;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail :is(
+	code,
+	pre,
+	.code-preview,
+	.output-preview,
+	.console-output,
+	.file-diff-lines
+) {
+	font-family: var(--nb-code);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail :is(.muted, .dropdown-omission-note) {
+	color: var(--nb-meta);
+	font-family: var(--nb-text);
+}
+
+/* Grep: grouped by file, "line | code", only the matched words marked. */
+:root[data-theme="notebook"] .transcript-tool-detail .search-result-file {
+	margin-bottom: 4px;
+	color: var(--nb-tool);
+	font: 600 13px/1.5 var(--nb-code);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .search-result-list > li {
+	color: var(--nb-ink);
+	font: 13px/1.65 var(--nb-code);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .search-match {
+	background: #f4e6aa;
+	padding: 0 1px;
+	color: #5a4300;
+	font-weight: inherit;
+}
+
+/* Glob: one path per line. */
+:root[data-theme="notebook"] .transcript-tool-detail .search-result-paths .search-result-location {
+	font-weight: 400;
+}
+
+/* Fetch: the page's own title, its source, then the excerpt. */
+:root[data-theme="notebook"] .transcript-tool-detail .web-fetch-title {
+	color: var(--nb-ink);
+	font: 600 17px/1.4 var(--nb-text);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail a.web-fetch-source {
+	color: var(--nb-accent);
+	font: 13px/1.5 var(--nb-text);
+	text-underline-offset: 3px;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail a.web-fetch-source:hover {
+	color: var(--nb-accent-hover);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail code.web-fetch-source {
+	color: var(--nb-meta);
+	font-size: 13px;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .output-preview.web-fetch-excerpt {
+	max-height: 320px;
+	border: 0;
+	background: transparent;
+	padding: 0;
+	color: var(--nb-ink);
+	font: 15px/1.65 var(--nb-text);
+	white-space: pre-wrap;
+}
+
+/* Read: line numbers in the meta color on a plain grey page. */
+:root[data-theme="notebook"] .transcript-tool-detail .source-code-viewer-light [data-streamdown="code-block"] {
+	border-color: var(--nb-rule);
+}
+
+/* Write / Edit diff. */
+:root[data-theme="notebook"] .transcript-tool-detail .file-diff-viewer {
+	border-color: var(--nb-rule);
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .file-diff-line.addition {
+	background: #edf6ef;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .file-diff-line.deletion {
+	background: #fbeeed;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail :is(.diff-line-number, .file-diff-line.hunk) {
+	color: var(--nb-meta);
+}
+
+/* Read Image: the image itself, square frame. */
+:root[data-theme="notebook"] .transcript-tool-detail .read-image-snapshot figcaption {
+	color: var(--nb-meta);
+	font-family: var(--nb-text);
+}
+
+/* Shell console keeps its dark palette; only the frame becomes square. */
+:root[data-theme="notebook"] .transcript-tool-detail .console-output {
+	border-color: #20252b;
+}
+
+:root[data-theme="notebook"] .transcript-tool-detail .inline-operation-error {
+	color: var(--nb-fail);
+	font-family: var(--nb-text);
+}

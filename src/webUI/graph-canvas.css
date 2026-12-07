@@ -1,0 +1,312 @@
+/* Graph canvas look, shared by both themes: flat white cards with a tinted type
+   icon, the type as small grey text above a two-line title, a ✓ when done; neutral structure frames
+   with translucent cool (loop) and warm (parallel) fills; grey edges with slow moving type-hued marks. */
+
+.graph-stage .graphViewActions { margin-left: 12px; max-width: calc(100% - 24px); flex-wrap: wrap; align-items: center; }
+.graphViewActions > button { white-space: nowrap; }
+.graph-more { position: relative; }
+.graph-more-menu { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 10; min-width: 150px; padding: 4px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); box-shadow: 0 6px 18px rgb(0 0 0 / .12); }
+.graph-more-menu .text-button { display: flex; width: 100%; align-items: center; justify-content: flex-start; gap: 6px; padding: 6px 8px; white-space: nowrap; }
+
+.graph-node,
+.graph-node.rectangle {
+	flex-direction: row;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0;
+	border: 1.5px solid #cfd7e2;
+	border-radius: 10px;
+	background: #fff;
+	padding: 6px 10px;
+	text-align: left;
+	color: var(--color-ink);
+}
+
+.graph-node.success,
+.graph-node.visited {
+	border: 1.5px solid #a9d3b9;
+	background: #f8fcf9;
+	color: var(--color-ink);
+}
+
+.graph-node.visited { border-style: dashed; }
+
+.graph-node.info {
+	border-color: #9dbfe4;
+	background: #f6f9fe;
+	color: var(--color-ink);
+}
+
+.graph-node.warning {
+	border-color: var(--status-warning-fg);
+	background: color-mix(in srgb, var(--status-warning-bg) 30%, white);
+	color: var(--color-ink);
+}
+
+.graph-node.danger {
+	border-color: #d0574f;
+	background: #fff4f2;
+	color: var(--color-ink);
+}
+
+/* Running: a green fill only; the card keeps its ordinary grey edge and the moving line marks it. */
+.graph-node.is-running,
+.graph-node[data-running="true"] {
+	border-color: #cfd7e2;
+	background: #e7f5ec;
+	color: var(--color-ink);
+}
+
+.graph-node.selected {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-line), 0 8px 20px rgba(20, 34, 50, .12);
+}
+
+.graph-node.rounded {
+	border-radius: 999px;
+	padding: 4px 16px;
+}
+
+.graph-node.input,
+.graph-node.output { padding: 4px 18px; }
+
+.graph-node-content {
+	flex: 1 1 auto;
+	flex-direction: row;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 8px;
+	min-width: 0;
+	width: 100%;
+	max-height: 100%;
+}
+
+.graph-node.diamond > .graph-node-content {
+	width: 150px;
+	gap: 6px;
+	justify-content: center;
+}
+
+/* Type icon: the type hue on a pale tile (Graph only; other pages keep type icons grey). */
+.node-kind-icon {
+	display: inline-flex;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--color-line);
+	border-radius: 6px;
+	background: var(--color-surface);
+	color: #6b7686;
+}
+
+.node-kind-icon.tinted {
+	border-color: transparent;
+	background: color-mix(in srgb, var(--node-kind-color) 14%, white);
+	color: var(--node-kind-color);
+}
+
+.graph-node.diamond .graph-node-icon { width: 20px; height: 20px; border-radius: 5px; }
+.graph-node.rounded .graph-node-icon { width: 22px; height: 22px; }
+
+.graph-node .graph-identity-avatar,
+.graph-node.has-identity-avatar .graph-identity-avatar {
+	flex: none;
+	width: 22px;
+	height: 22px;
+}
+
+.graph-node-text {
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 1px;
+}
+
+.graph-node-kind {
+	color: #8a94a3;
+	font-size: 10px;
+	font-weight: 500;
+	line-height: 1.2;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.graph-node-title,
+.graph-node.rounded .graph-node-title,
+.graph-node:is(.input, .output) .graph-node-title {
+	align-self: stretch;
+	color: var(--color-ink);
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-align: left;
+	-webkit-line-clamp: 2;
+}
+
+.graph-node.rounded .graph-node-title { font-size: 12px; }
+
+.graph-node.diamond .graph-node-title {
+	font-size: 11px;
+	-webkit-line-clamp: 2;
+}
+
+.graph-node.has-identity-avatar .graph-node-title,
+.graph-node.has-identity-avatar .graph-node-running-label { margin-left: 0; }
+
+.graph-node-check {
+	flex: none;
+	margin-left: 2px;
+	color: #1f9d63;
+	font-size: 13px;
+	font-weight: 700;
+}
+
+/* Guards sit on the card's edges: the input guard on top, the output guard below. */
+.graph-node-guards { display: contents; }
+.graph-node .graph-port {
+	position: absolute;
+	left: 12px;
+	z-index: 3;
+	min-height: 15px;
+	border: 1px solid #cdd6e2;
+	border-radius: 999px;
+	background: #fff;
+	padding: 0 6px;
+	color: #5a6576;
+	font-size: 10px;
+	font-weight: 600;
+}
+.graph-node .graph-port.in { top: -8px; }
+.graph-node .graph-port.out { bottom: -8px; }
+.graph-node .graph-port:hover,
+.graph-node .graph-port.selected { border-color: var(--accent); color: var(--accent); box-shadow: none; }
+.graph-node.diamond > .graph-node-guards .graph-port { left: auto; }
+
+/* Running label and badges hang on the lower right edge, so the card keeps its height. */
+.graph-node-labels {
+	position: absolute;
+	right: 10px;
+	bottom: -9px;
+	z-index: 2;
+	display: flex;
+	gap: 4px;
+	max-width: calc(100% - 20px);
+}
+.graph-node-labels .graph-badges { position: static; max-width: none; }
+.graph-node-labels .graph-node-running-label { position: static; }
+
+/* Running: a short thick green line travels round the card's own outline (rectangle, pill,
+   diamond or slanted Input/Output). It is an SVG rect over the border, normalised to a path
+   length of 100, so the dash covers the same share of every shape. */
+.graph-node-beam {
+	position: absolute;
+	left: -1.5px;
+	top: -1.5px;
+	z-index: 2;
+	width: calc(100% + 3px);
+	height: calc(100% + 3px);
+	overflow: visible;
+	pointer-events: none;
+	--beam-width: 3px;
+	--beam-radius: 9.25px;
+}
+.graph-node-beam rect {
+	x: .75px;
+	y: .75px;
+	width: calc(100% - 1.5px);
+	height: calc(100% - 1.5px);
+	rx: var(--beam-radius);
+	fill: none;
+	stroke: #1a9c5b;
+	stroke-width: var(--beam-width);
+	stroke-linecap: round;
+	stroke-dasharray: 16 84;
+	animation: graph-node-beam 2.6s linear infinite;
+}
+@keyframes graph-node-beam { to { stroke-dashoffset: -100; } }
+/* A pill: both corner radii are half the height (rx alone would be clamped to half the width and draw an ellipse). */
+.graph-node.rounded > .graph-node-beam rect { rx: auto; ry: 50%; }
+/* The diamond and the slanted cards draw the line in their own turned or slanted frame (no
+   counter-turn like their text), so it follows their edges. The diamond's stretch thickens a
+   line by 1.25, so it is drawn thinner to look 3px. */
+.graph-node.diamond > .graph-node-beam { transform: none; --beam-width: 2.4px; --beam-radius: 1.25px; }
+.graph-node:is(.input, .output) > .graph-node-beam { transform: none; --beam-radius: 3px; }
+.graph-motion-paused .graph-node-beam rect { animation-play-state: paused; }
+/* Like the glow, the line keeps moving under reduced motion: the user wants a running node to always move. */
+
+/* A diamond's labels sit on its lower-right edge: centred on the diamond, then moved in screen
+   space (the translate comes after the counter-turn, so it is not turned). */
+.graph-node.diamond > .graph-node-labels {
+	left: 50%;
+	top: 50%;
+	right: auto;
+	bottom: auto;
+	max-width: none;
+	transform: rotate(-45deg) scale(0.38569460, 1.06066017) translate(calc(-50% + 50px), calc(-50% + 23px));
+}
+
+/* Edges: one width, grey forward, blue dashed back; marks in the destination's type hue. */
+.graph-edge.execution { stroke-width: 1.7; }
+.graph-edge.palette-back { stroke-dasharray: 6 5; }
+.graph-edge.selected { stroke-width: 2.8; }
+.graph-edge.focus-related { stroke-width: 2.4; }
+.graph-edge-mark { fill: currentColor; }
+.graph-edge-direction.focus-dimmed { opacity: .18; }
+
+.graph-edge-label {
+	border-color: #dde3ea;
+	border-radius: 5px;
+	padding: 2px 7px;
+	font-size: 11.5px;
+}
+
+/* Structure frames: neutral lines; loops cool, parallel sections warm, both translucent. A nested
+   frame first lays a light wash so cool over warm does not turn grey. */
+.graph-region.loop {
+	border: 1.5px dotted #93a2b6;
+	background: rgba(61, 116, 196, .06);
+}
+.graph-region.loop.depth-odd {
+	border-color: #93a2b6;
+	background: linear-gradient(rgba(61, 116, 196, .09), rgba(61, 116, 196, .09)), rgba(251, 252, 253, .86);
+}
+.graph-region.parallel {
+	border: 1.5px dashed #d2b48c;
+	background: linear-gradient(rgba(232, 144, 31, .10), rgba(232, 144, 31, .10)), rgba(251, 252, 253, .6);
+}
+.graph-region.branch {
+	border: 1px dashed #cbd3de;
+	background: rgba(251, 252, 253, .78);
+}
+
+.graph-region-title,
+.graph-region-title.parallel,
+.graph-region-title.branch {
+	border-radius: 5px;
+	background: rgba(255, 255, 255, .92);
+	padding: 0 7px;
+	color: #5f6b7d;
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 19px;
+}
+.graph-region-title.loop { color: #3f5f8c; }
+.graph-region-title.parallel { color: #8a5a1c; }
+.graph-region-icon { font-size: 13px; }
+
+/* Overview map: solid type-coloured blocks, so the Graph's shape is readable. */
+.graph-stage .react-flow__minimap.graph-minimap { width: 132px; height: 92px; margin: 0 12px 26px 0; border: 1px solid #cfd7e2; border-radius: 6px; background: #fff; overflow: hidden; }
+
+/* A branch filled by one loop: one frame with the loop's cool fill over the wash, titled branch ↻ loop. */
+.graph-region.branch.branch-loop {
+	border: 1.5px dotted #93a2b6;
+	border-radius: 12px;
+	background: linear-gradient(rgba(61, 116, 196, .09), rgba(61, 116, 196, .09)), rgba(251, 252, 253, .86);
+}
+.graph-region-merged { margin-left: 8px; }
+.graph-region-title .unnamed { font-style: italic; }

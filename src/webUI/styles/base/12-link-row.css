@@ -1,0 +1,24 @@
+.conversation-turn.user .message-actions {
+	border-color: #c8ddf6;
+}
+
+.link-row {
+	display: grid;
+	width: 100%;
+	align-items: center;
+	gap: 10px;
+	border: 0;
+	background: transparent;
+	color: var(--color-ink-soft);
+	cursor: pointer;
+	text-align: left;
+}
+
+.link-row {
+	padding: 10px 12px;
+}
+
+.link-row:hover {
+	border-color: var(--accent-line);
+}
+

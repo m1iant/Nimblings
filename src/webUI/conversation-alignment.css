@@ -1,0 +1,82 @@
+/* One conversation column. Tool interiors and Notebook's heading/margin vocabulary stay owned
+   by their existing styles; visit/task backgrounds must never move the rows they contain. */
+.conversation-page {
+	--conversation-body-inset: 11px;
+	--conversation-prose-padding: 11px;
+	--conversation-history-inset: 2px;
+	--conversation-child-inset: 16px;
+	--conversation-tool-gap: 10px;
+	--conversation-tool-end: 7px;
+	--conversation-action-weight: 500;
+	--conversation-task-tint: color-mix(in srgb, #e9b780 36%, var(--color-surface, #fff));
+}
+:root[data-theme="notebook"] .conversation-page {
+	--conversation-body-inset: var(--nb-gutter);
+	--conversation-prose-padding: 0px;
+	--conversation-tool-gap: 8px;
+	--conversation-tool-end: 0px;
+	--conversation-action-weight: 400;
+	--conversation-task-tint: color-mix(in srgb, #e9b780 36%, var(--nb-paper));
+}
+.conversation-page .message-list > :is(.conversation-segment-row, .conversation-delegation-row) {
+	margin-inline: 0;
+	padding-inline: 0;
+	border-inline-start: 0;
+}
+:root .conversation-page .message-list :is(.conversation-segment-label, .conversation-delegation-label, .conversation-delegation-footer, .conversation-task-heading) {
+	margin-inline-start: var(--conversation-body-inset);
+}
+.conversation-page .conversation-task-heading .conversation-delegation-label { margin-inline-start: 0; }
+.conversation-page .message-list .conversation-delegation-row {
+	background: linear-gradient(to right, var(--conversation-task-tint), transparent) left / 16px 100% no-repeat;
+	--color-muted: var(--color-ink-soft);
+}
+.conversation-page .message-list .conversation-delegation-row .conversation-turn-ended { color: var(--color-muted); }
+.conversation-page .message-list .conversation-delegation-label {
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	padding: 0;
+}
+.conversation-page .message-list [data-runtime-notice] .message-bubble {
+	padding-inline-start: var(--conversation-prose-padding);
+}
+.conversation-page .conversation-notice-source:has(> button) {
+	grid-template-columns: minmax(0, 1fr) auto 64px;
+	column-gap: var(--conversation-tool-gap);
+	padding-inline-end: var(--conversation-tool-end);
+}
+.conversation-page .conversation-notice-source > button {
+	padding-inline: 2px;
+	font-weight: var(--conversation-action-weight);
+}
+.conversation-page .message-list .conversation-input-form {
+	padding-inline-start: max(0px, calc(var(--conversation-body-inset) - 1px));
+}
+.conversation-page .conversation-input-form :is(.questionnaire-question, .input-answer-actions) {
+	margin-inline-start: var(--conversation-child-inset);
+}
+.conversation-page > .conversation-queue-panel {
+	margin-inline-start: calc(var(--conversation-history-inset) + var(--conversation-body-inset) - 11px);
+}
+.conversation-page > :is(.conversation-room-notice, p.muted) {
+	margin-inline-start: calc(var(--conversation-history-inset) + var(--conversation-body-inset));
+}
+:root[data-theme="notebook"] .conversation-page > .composer {
+	padding-inline-start: calc(var(--conversation-history-inset) + var(--conversation-body-inset) - 1px);
+}
+:root[data-theme="notebook"] .conversation-page > .composer .ordered-input-editor { position: relative; }
+:root[data-theme="notebook"] .conversation-page > .composer .ordered-input-attachments {
+	position: absolute;
+	inset-inline-end: calc(100% + 8px);
+	white-space: nowrap;
+}
+@media (max-width: 760px) {
+	:root[data-theme="notebook"] .conversation-page { --conversation-body-inset: 0px; }
+	:root[data-theme="notebook"] .conversation-page > .composer { padding-inline-start: 8px; }
+	:root[data-theme="notebook"] .conversation-page > .composer .ordered-input-attachments { position: static; }
+	.conversation-page > .conversation-queue-panel { margin-inline-start: 0; }
+}
+
+.conversation-current-work { white-space: normal; }
+.conversation-queue-waiting-on { margin: 4px 0 8px; font-size: 12px; }

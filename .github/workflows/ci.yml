@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.22.0'
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install native test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lsof sqlite3 ripgrep libxml2-utils openjdk-21-jdk-headless trash-cli
+      - name: Install dependencies and Chromium
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Check types and build WebUI
+        run: |
+          bun run typecheck
+          bun run build:web
+      - name: Run tooling, database, browser and replay checks
+        run: |
+          run_root=$(mktemp -d "${RUNNER_TEMP}/nimblings-ci.XXXXXX")
+          trap 'rm -rf -- "$run_root"' EXIT
+          export TMPDIR="$run_root/tmp"
+          export XDG_DATA_HOME="$run_root/data"
+          export NIMBLINGS_TEST_OUTPUT_DIR="$run_root/browser"
+          mkdir -p "$TMPDIR" "$XDG_DATA_HOME"
+
+          bun run test:audit
+          bun run db:erd:verify
+          bun run test:erd
+          sh scripts/with-localhost-no-proxy.sh bun node_modules/@playwright/test/cli.js test \
+            --config src/test/tooling/config/playwright.config.ts --workers=1 productHostSmoke.e2e.ts \
+            -g 'persists Captain and Nimbling portraits'
+          sh scripts/with-localhost-no-proxy.sh bun run replay:run --scenario example-3-parallel-audit \
+            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --artifact-root "$run_root/replay"

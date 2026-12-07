@@ -1,0 +1,53 @@
+id: task_board
+title: >-
+  Task board (fork and join)
+summary: >-
+  Put this run's items on a board that a few identical lanes (board_lane) take from in parallel, and collect what was done, failed or left.
+use_when: >-
+  Many items that need nothing from each other and no particular Teammate (modules, files, test cases, research questions), where several should run at once; use with board_lane, 2 to 4 lanes.
+avoid_when: >-
+  Items that rely on one author's memory (chapters of one book: list_loop with one Teammate); different roles on one product (shares); no more items than one agent handles in one visit (one AINode).
+tags: [parallel, data parallel, lanes, task board, fan out, at once, concurrent, workers]
+cost: >-
+  Each claimed item has its own work visit and retries. Total calls and tokens depend on context and delegation; speedup depends on item balance and available concurrency. Fork, claim and join are code and cost no model call.
+pros: >-
+  A lane that finishes early takes the next item; the join lists done, failed and untaken items; the Graph works for any number of items.
+cons: >-
+  Two templates and a Teammate per lane when lanes are bound; items cannot share what one lane learned.
+guide: |
+  Data parallel: the same work on different items, where any agent can take any item. Use a few identical lanes (as many as should run at once, usually 2 to 4, never more than there are items). fork_<n> puts this run's unique item names (items_<n>, passed with graph.run initial_variables or stored by an earlier step) on board_<n> = {todo, taken, done} and returns each lane its name as its share (null for a lane that would find nothing to take). Each lane is a board_lane copy: claim, work on the item, record, back to claim; when nothing is left it hands join_<n> a short note. join_<n> receives every lane by one named execution edge (lane_1, lane_2, ...) and returns what was done, which lanes failed, and the items left in todo or under taken (a failed lane's items).
+  A lane's AINode that finishes an item in one visit (a research question) sets conversation_scope "visit"; one whose item goes round a check-and-fix loop keeps the default, so a retry remembers its own attempt. Each item's message stands on its own (the item, what to read, where to write). No two lanes share a Teammate. A Decision after the join asks the user about items left over or goes on.
+  Optional — Pilot: run the fork twice; the first time the board holds one item and only lane_1 gets a share; after the join a DecisionNode checks the pilot result, and the run goes back to the fork for the rest. Use it when a wrong method would be repeated on every item.
+  With no more items than lanes and one pass each, a fork may hand each lane its item directly instead of a board (write that fork yourself).
+params:
+  lanes: {description: "Number of lanes (the number of board_lane copies), 2 to 4."}
+  out: {description: "ID of the node after the join (usually a DecisionNode that goes on or asks about leftovers); it receives the join's text."}
+variables:
+  items_<%_n_%>: {type: json, initial: []}
+  board_<%_n_%>: {type: json, initial: {todo: [], taken: {}, done: {}}}
+  current_<%_n_%>: {type: json, initial: {}}
+nodes:
+  fork_<%_n_%>:
+    kind: TypeScriptNode
+    label: Put this run's items on the task board and start the lanes
+    reads_variables: [items_<%_n_%>]
+    writes_variables: [board_<%_n_%>, current_<%_n_%>]
+    code: |
+      const items = ((ctx.variables.get("items_<%_n_%>") ?? []) as unknown[]).map(String);
+      ctx.variables.set("board_<%_n_%>", { todo: items, taken: {}, done: {} });
+      ctx.variables.set("current_<%_n_%>", {});
+      const shares: Record<string, string | null> = {};
+      for (let i = 1; i <= <%_lanes_%>; i++) shares["lane_" + i] = items.length >= i ? "lane_" + i : null;
+      return JSON.stringify(shares);
+  join_<%_n_%>:
+    kind: TypeScriptNode
+    label: Collect the lanes and list the items done, failed or left over
+    reads_variables: [board_<%_n_%>]
+    code: |
+      const b = ctx.variables.get("board_<%_n_%>") as any;
+      const failed = Object.entries(ctx.inputs).filter(([, input]) => (input as any).status === "failed").map(([lane, input]) => lane + ": " + String((input as any).error?.message ?? ""));
+      const left = [...((b.todo ?? []) as string[]), ...Object.keys(b.taken ?? {})];
+      const done = Object.entries((b.done ?? {}) as Record<string, string>).map(([item, result]) => item + ": " + result);
+      return "Done:\n" + (done.join("\n") || "(none)") + (left.length ? "\nLeft over: " + left.join(", ") : "") + (failed.length ? "\nFailed lanes: " + failed.join("; ") : "");
+edges:
+  join_<%_n_%> > <%_out_%>:

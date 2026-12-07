@@ -1,0 +1,18 @@
+id: choice
+title: >-
+  Choice and tiered decision
+summary: >-
+  Route each case by the cheapest decider that can decide it, and leave what none can decide to the user.
+use_when: >-
+  Sorting or labelling cases where a rule or a check decides most of them and only the rest need judgment (CI failures by cause, tickets by owner).
+avoid_when: >-
+  Every case needs the same judgment (one AINode); a single yes or no (a plain DecisionNode).
+tags: [decide, classify, triage, route, label, tiered, rule then judge]
+cost: >-
+  Code and checks first (no model call); one judge visit only for what they cannot decide.
+pros: >-
+  Most cases cost nothing; unsure is never forced into a decision.
+cons: >-
+  Needs a rule or check that decides the common cases.
+guide: |
+  Write these nodes yourself. Required: a decider and a DecisionNode with an edge per outcome (a default edge only when the code can return another value); the outcomes meet again at one node. The decider is a TypeScriptNode rule, a ShellNode check, or an AINode judge whose data holds the outcome and its reason. Tiered: the cheapest decider runs first (the project's rule script or a check), only what it cannot decide goes to the next tier (an AINode judge), and what that one cannot decide goes to a list for the user. Each tier returns a decision or "unsure"; unsure is never forced into a decision. Variables: none, or a json list needs_user that the summary or the stop path reads.

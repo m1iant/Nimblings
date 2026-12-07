@@ -1,0 +1,31 @@
+.tree-row.background-work-row { align-items: flex-start; gap: 6px; padding: 7px 4px 7px 16px; }
+.background-work-row > .tree-kind-icon { flex: none; margin-top: 3px; }
+.background-work-copy { flex: 1; min-width: 0; }
+.background-work-row .background-work-title { display: block; width: 100%; min-width: 0; padding: 0; text-align: left; font: inherit; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.background-work-state { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.background-work-detail { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.background-work-meta { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.background-work-owner { margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.background-row-action, .background-work-row > .tree-row-stop, .background-work-row > .tree-flow-stop-control { flex: none; margin-top: 1px; max-width: 76px; }
+.background-work-row .background-row-action { white-space: normal; text-align: left; }
+.background-work-row > button.background-row-action { max-width: none; white-space: nowrap; }
+/* Command titles lead; notice explanations and links follow below at the same text inset. */
+.background-work-row[data-background-kind="notice"] { display: grid; grid-template-columns: 13px minmax(0, 1fr); row-gap: 0; }
+.background-work-row[data-background-kind="notice"] > .tree-kind-icon { grid-column: 1; grid-row: 1; }
+.background-work-row[data-background-kind="notice"] > .background-work-copy { display: contents; }
+.background-work-row[data-background-kind="notice"] .background-work-title { grid-column: 2 / -1; grid-row: 1; }
+.background-work-row[data-background-kind="notice"] .background-work-state,
+.background-work-row[data-background-kind="notice"] .background-work-reasons { grid-column: 2 / -1; }
+.background-work-row[data-background-kind="notice"] > .background-row-action { grid-column: 2 / -1; justify-self: start; margin-top: 4px; padding: 0; min-height: 0; }
+.background-work-reasons { margin-top: 4px; font-size: 11px; color: var(--color-muted); }
+.background-work-reasons ul { padding-left: 14px; }
+.background-selected { outline: 1px solid var(--color-line-strong); outline-offset: -1px; background: var(--color-surface-selected, var(--color-surface)); }
+.session-background-summary { padding: 8px 0; border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
+.background-summary-parts { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.background-summary-parts > button { text-align: left; white-space: normal; }
+.background-summary-choices { margin-top: 6px; }
+.background-summary-choices ul { margin: 4px 0; padding-left: 16px; }
+.session-tree-content { position: relative; padding-left: 12px; isolation: isolate; }
+.session-background-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; fill: none; stroke: var(--accent); stroke-width: 1; }
+.session-background-links path { vector-effect: non-scaling-stroke; }
+.conversation-tool-focus-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; font-size: 12px; color: var(--color-muted); }

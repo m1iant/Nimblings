@@ -1,0 +1,18 @@
+id: candidates
+title: >-
+  Candidates
+summary: >-
+  The same task done several ways at once, then the best result is picked.
+use_when: >-
+  One attempt often fails, or several directions look equally good and only trying tells (a design, an algorithm choice, a hard bug with several theories).
+avoid_when: >-
+  One direction is clearly right, or a count_loop with a check would converge; it costs N times the work.
+tags: [candidates, alternatives, several ways, compare, pick best]
+cost: >-
+  N times the work of one attempt, plus the pick.
+pros: >-
+  Explores directions at the same time; the pick is made on real results.
+cons: >-
+  N times the cost; candidates must not touch the same files.
+guide: |
+  Write these nodes yourself. Required: fork (TypeScriptNode: the same task N times, each with a different direction or a Teammate on a different model) → candidates, each writing its own folder → join (TypeScriptNode: candidate paths and scores) → [pick] (a measurement, an AINode comparing pairs, or the user). Variables: candidates (json: id → path, score). No two candidates share a Teammate. Write the candidates once as your own template with <%_n_%>.

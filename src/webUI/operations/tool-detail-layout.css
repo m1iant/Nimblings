@@ -1,0 +1,134 @@
+.tool-detail-stack,
+.tool-detail-section,
+.tool-detail-metadata-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+	gap: 12px;
+}
+
+.tool-detail-section {
+	gap: 8px;
+}
+
+.tool-detail-stack > p,
+.tool-detail-section > p,
+.tool-detail-stack .operation-output-block > p,
+.tool-detail-caption,
+.tool-detail-stream-label {
+	margin: 0;
+}
+
+.tool-detail-caption {
+	font-size: 14px;
+}
+
+.tool-detail-alert {
+	gap: 4px;
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+	background: var(--status-danger-bg);
+	padding: 8px 12px;
+	color: var(--status-danger-fg);
+	overflow-wrap: anywhere;
+}
+
+.tool-detail-alert .muted {
+	color: inherit;
+}
+
+.tool-detail-alert > p {
+	white-space: pre-wrap;
+}
+
+.shell-detail .tool-detail-alert {
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	padding: 0;
+}
+
+.tool-detail-metadata > .tool-detail-metadata-body > .tool-detail-metadata-body {
+	border-top: 1px solid var(--color-line);
+	padding-top: 12px;
+}
+
+.tool-detail-metadata .detail-grid {
+	margin: 0;
+}
+
+.tool-detail-metadata .technical-ref-list {
+	display: grid;
+	min-width: 0;
+	gap: 8px;
+}
+
+.skill-detail > .tool-detail-section > .message-content {
+	min-width: 0;
+	padding: 0;
+}
+
+.skill-detail > .tool-detail-section > .structured-scalar,
+.skill-detail > .tool-detail-section > .message-content > .message-markdown > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+	max-width: 72ch;
+}
+
+.skill-detail > .tool-detail-section > .message-content > .message-markdown > :first-child {
+	margin-top: 0;
+}
+
+.file-change-detail .file-diff-header {
+	flex-wrap: wrap;
+}
+
+.tool-detail-stack.file-change-detail {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	padding: 0;
+}
+
+.operation-execution-line {
+	margin: -4px 0 0;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.operation-execution-line .operation-launcher-link {
+	padding: 0;
+	font-size: inherit;
+}
+
+.operation-parameter-list {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 6px 16px;
+	margin: 0;
+}
+
+.operation-parameter {
+	display: contents;
+}
+
+.operation-parameter dt {
+	color: var(--color-muted, #57606a);
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+}
+
+.operation-parameter dd {
+	margin: 0;
+	min-width: 0;
+}
+
+.operation-parameter-text {
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.shell-terminal-line {
+	margin: 0;
+}

@@ -1,0 +1,143 @@
+.settings-mcp {
+	min-width: 0;
+	display: grid;
+	gap: 16px;
+}
+.mcp-list-header,
+.mcp-editor-heading,
+.mcp-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.mcp-list-header h3 {
+	margin: 0 0 8px;
+}
+.mcp-list-header p {
+	color: var(--color-muted);
+	margin: 0;
+	font-size: 13px;
+}
+.mcp-server-editor {
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	padding: 16px;
+	min-width: 0;
+}
+.mcp-server-editor legend {
+	padding: 0 8px;
+	font-weight: 600;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+.mcp-editor-heading {
+	margin-bottom: 12px;
+}
+.mcp-enabled {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.mcp-editor-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+}
+.mcp-editor-grid label {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+	font-size: 13px;
+}
+.mcp-editor-grid input,
+.mcp-editor-grid textarea,
+.mcp-editor-grid select,
+.mcp-secret-row input,
+.mcp-list-header select {
+	width: 100%;
+	min-width: 0;
+	border: 1px solid var(--color-line);
+	border-radius: 5px;
+	background: var(--color-surface);
+	color: var(--color-ink);
+	padding: 8px 10px;
+	font: inherit;
+}
+.mcp-list-header select {
+	width: auto;
+	max-width: 100%;
+}
+.mcp-editor-grid textarea {
+	resize: vertical;
+}
+.mcp-full-width {
+	grid-column: 1 / -1;
+}
+.mcp-advanced {
+	margin-top: 14px;
+}
+.mcp-advanced summary {
+	cursor: pointer;
+	color: var(--color-muted);
+	font-size: 13px;
+}
+.mcp-secret-fields {
+	margin: 14px 0;
+	display: grid;
+	gap: 8px;
+}
+.mcp-secret-fields h4 {
+	margin: 0;
+	font-size: 13px;
+}
+.mcp-secret-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+	gap: 8px;
+}
+.mcp-actions {
+	justify-content: flex-start;
+}
+.mcp-runtime {
+	margin-bottom: 24px;
+	min-width: 0;
+}
+.mcp-runtime h3 {
+	font-size: 14px;
+}
+.mcp-runtime ul {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	gap: 8px;
+}
+.mcp-runtime li {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--color-line);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.mcp-connection-error {
+	width: 100%;
+	color: var(--status-danger-fg);
+}
+.mcp-server-editor:disabled {
+	opacity: 0.7;
+}
+@media (max-width: 800px) {
+	.mcp-editor-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.mcp-secret-row {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.mcp-secret-row input:first-child {
+		grid-column: 1 / -1;
+	}
+}

@@ -1,0 +1,19 @@
+@keyframes activity-spin { to { transform: rotate(360deg); } }
+
+/* Shared status marker (sidebar, tabs). Spinners always spin; the system reduce-motion setting is not honoured here on purpose. */
+.status-marker { --marker-color: var(--status-neutral-fg); display: inline-flex; align-items: center; justify-content: center; width: 10px; height: 10px; flex: 0 0 auto; border-radius: 999px; box-sizing: border-box; font-size: 10px; line-height: 1; font-weight: 800; color: var(--marker-color); }
+.status-marker.tone-success { --marker-color: var(--status-success-fg); }
+.status-marker.tone-warning { --marker-color: var(--status-warning-fg); }
+.status-marker.tone-danger { --marker-color: var(--status-danger-fg); }
+.status-marker.tone-neutral { --marker-color: var(--status-neutral-fg); }
+.status-marker.tone-purple { --marker-color: #7c3aed; }
+.status-marker.shape-dot { background: var(--marker-color); }
+.status-marker.shape-dot.tone-neutral { opacity: .7; }
+.status-marker.shape-ring { background: transparent; border: 2px solid var(--marker-color); }
+.status-marker.shape-ring.is-animated { border-top-color: transparent; animation: activity-spin 0.9s linear infinite; }
+.status-marker.shape-bang { width: auto; min-width: 10px; height: 12px; border-radius: 3px; padding: 0 2px; background: var(--status-warning-bg); border: 1px solid var(--status-warning-line); }
+.status-marker.shape-bang.is-animated { animation: marker-blink 1s steps(1, end) infinite; }
+@keyframes marker-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.tab-status-marker { margin-right: 2px; }
+.status-marker-tooltip { position: fixed; z-index: 1000; max-width: min(320px, calc(100vw - 12px)); padding: 3px 7px; border-radius: 5px; background: #1f2937; color: #fff; font-size: 12px; line-height: 1.35; white-space: normal; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / .2); }
+

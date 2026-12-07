@@ -1,0 +1,57 @@
+.workspace-definitions {
+	max-width: 1440px;
+	margin: 0 auto;
+	padding: 24px;
+}
+
+.nimblings-logo {
+	display: block;
+	flex: none;
+	object-fit: contain;
+}
+
+.panel-header.workspace-header {
+	flex-wrap: wrap;
+	gap: 6px 10px;
+}
+
+.workspace-brand {
+	display: flex;
+	flex: 1 1 140px;
+	align-items: center;
+	gap: 8px;
+}
+
+.workspace-brand > div { flex: 1; min-width: 0; }
+.workspace-header > .panel-actions { margin-inline-start: auto; }
+
+.session-browser-header,
+.session-browser-toolbar {
+	flex-wrap: wrap;
+}
+
+.session-choice-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	align-items: center;
+}
+
+.session-rename-form {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 10px;
+}
+
+.session-rename-form label {
+	display: flex;
+	flex: 1 1 240px;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.session-rename-form .command-error {
+	flex-basis: 100%;
+}

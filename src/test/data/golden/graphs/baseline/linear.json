@@ -1,0 +1,69 @@
+{
+  "description": "StartNode -> AINode(fake complete) -> EndNode.",
+  "expected": {
+    "fake_ai_completion_fixture_id": "linear.ai_complete.fake_completion",
+    "graph_edge_order": [
+      "e_start_ai_complete",
+      "e_ai_complete_end"
+    ],
+    "graph_node_order": [
+      "start",
+      "ai_complete",
+      "end"
+    ]
+  },
+  "fixture_id": "linear",
+  "fixture_kind": "baseline",
+  "fixture_schema_version": 1,
+  "graph": {
+    "contract": {
+      "teammate_refs": [],
+      "variables": []
+    },
+    "edges": [
+      {
+        "edge_id": "e_start_ai_complete",
+        "from": {
+          "graph_node_id": "start"
+        },
+        "kind": "execution",
+        "to": {
+          "graph_node_id": "ai_complete"
+        }
+      },
+      {
+        "edge_id": "e_ai_complete_end",
+        "from": {
+          "graph_node_id": "ai_complete"
+        },
+        "kind": "execution",
+        "to": {
+          "graph_node_id": "end"
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "config": {},
+        "graph_node_id": "start",
+        "kind": "StartNode",
+        "label": "Start"
+      },
+      {
+        "config": {
+          "context_mode": "fresh",
+          "initial_prompt": "Return the deterministic testing completion."
+        },
+        "graph_node_id": "ai_complete",
+        "kind": "AINode",
+        "label": "Fake complete"
+      },
+      {
+        "config": {},
+        "graph_node_id": "end",
+        "kind": "EndNode",
+        "label": "End"
+      }
+    ]
+  }
+}

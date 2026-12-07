@@ -1,0 +1,80 @@
+/* Edges leave and enter anywhere on a node's outline (the layout routes them), so the
+   anchor points React Flow needs stay invisible. */
+.graph-flow-handle.react-flow__handle {
+	width: 10px;
+	height: 10px;
+	border: 0;
+	background: transparent;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.graph-edge {
+	stroke: var(--graph-edge-execution);
+	filter: none;
+}
+
+.graph-edge.execution {
+	stroke-width: 2.4;
+}
+
+/* Only a loop's return is dashed, so the way back reads apart from the way forward. */
+.graph-edge.palette-back {
+	stroke: var(--graph-edge-back);
+	stroke-dasharray: 8 6;
+}
+
+.graph-edge.palette-execution {
+	stroke: var(--graph-edge-execution);
+}
+
+
+.graph-edge.selected {
+	stroke-width: 3.4;
+}
+
+.graph-edge.focus-related {
+	stroke-width: 3;
+}
+
+.graph-edge.focus-dimmed {
+	opacity: .18;
+}
+
+/* Direction marks (graph-edge.tsx) are styled in graph-canvas.css. */
+.graph-edge-direction {
+	pointer-events: none;
+}
+
+.variable-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+
+.graph-edge-label {
+	position: absolute;
+	border: 1px solid #c6d4e4;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.96);
+	padding: 3px 8px;
+	color: var(--color-ink-soft);
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.25;
+	pointer-events: all;
+	white-space: nowrap;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+
+.graph-edge-label.palette-back {
+	border-color: #a5cdf3;
+	background: #eef6ff;
+	color: #1864ab;
+}
+
+.graph-edge-label.palette-execution,
+.state-chip.execution {
+	border-color: var(--status-neutral-line);
+	background: var(--status-neutral-bg);
+	color: var(--edge-execution-text);
+}
+

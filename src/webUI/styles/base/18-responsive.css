@@ -1,0 +1,165 @@
+@media (max-width: 1100px) {
+	.app-shell {
+		grid-template-columns: 260px minmax(0, 1fr);
+	}
+
+	.left-panel,
+	.top-bar {
+		background: var(--color-surface);
+	}
+
+	.content-surface {
+		padding: 12px;
+	}
+
+	.page-header,
+	.graph-runtime-strip {
+		align-items: flex-start;
+		flex-wrap: wrap;
+	}
+
+	.inline-command-form {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.teammate-layout {
+		grid-template-columns: 210px minmax(0, 1fr);
+		gap: 12px;
+	}
+
+	.graph-inspector {
+		width: auto;
+		max-height: calc(100% - 20px);
+		margin: 10px 10px 10px 0;
+	}
+
+	.graph-stage.has-inspector {
+		grid-template-columns: minmax(0, 1fr) 310px;
+	}
+}
+
+@media (max-width: 760px) {
+	.app-shell {
+		grid-template-columns: 190px minmax(0, 1fr);
+	}
+
+	.panel-header {
+		min-height: 58px;
+		padding: 9px;
+	}
+
+	.session-title {
+		max-width: 104px;
+	}
+
+	.tree-nav {
+		padding: 5px;
+	}
+
+	.tree-row {
+		min-height: 32px;
+	}
+
+	.top-bar {
+		min-width: 0;
+		padding: 6px 8px;
+	}
+
+	.tab {
+		min-width: 104px;
+		max-width: 210px;
+	}
+
+	.content-surface {
+		padding: 8px;
+	}
+
+	.page-stack {
+		gap: 10px;
+	}
+
+	.page-header h2 {
+		font-size: 20px;
+	}
+
+	.detail-grid,
+	.detail-grid.compact,
+	.teammate-editor-row,
+	.teammate-audit-grid,
+	.session-choice {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.agent-profile-summary,
+	.graph-variables-heading {
+		align-items: flex-start;
+		flex-wrap: wrap;
+	}
+
+	.agent-profile-detail,
+	.flow-variable-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.agent-profile-detail > .technical-metadata {
+		grid-column: 1;
+	}
+
+	.typescript-source-page .operation-meta-grid,
+	.typescript-source-page .operation-meta-grid > div {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.typescript-source-page .operation-meta-grid > div {
+		gap: 3px;
+	}
+
+	.session-browser {
+		padding: 14px;
+	}
+
+	.session-browser-header,
+	.session-browser-toolbar {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.session-choice-meta {
+		justify-content: flex-start;
+	}
+
+	.graph-page {
+		height: 100%;
+		min-height: 0;
+	}
+
+	.graph-runtime-meta {
+		width: 100%;
+		justify-content: flex-start;
+	}
+
+	.graph-runtime-meta > span:not(.state-chip) {
+		max-width: 100%;
+	}
+
+	.graph-stage.has-inspector {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(360px, 1fr) auto;
+		overflow: auto;
+	}
+
+	.graph-stage > .react-flow {
+		min-height: 360px;
+	}
+
+	.graph-inspector {
+		width: auto;
+		max-height: none;
+		margin: 0 8px 8px;
+	}
+
+	.teammate-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+

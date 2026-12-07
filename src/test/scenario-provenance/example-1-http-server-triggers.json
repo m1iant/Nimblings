@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "input_sha256": "cbc1830b95225e07ce462bad1e3ffc03a77615b130342632c1f1f362d8ab487f",
+  "captain_user_turns": [
+    {
+      "source_action_id": "captain-turn-01",
+      "message_entry_id": "msg-captain-user-01",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "captain-turn-02",
+      "message_entry_id": "msg-captain-user-02",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "captain-turn-03",
+      "message_entry_id": "msg-captain-user-03",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "captain-turn-04",
+      "message_entry_id": "msg-captain-user-04",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "captain-turn-05",
+      "message_entry_id": "msg-captain-user-05",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-begin",
+      "message_entry_id": "message-http-p2-begin",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-build-load-graph",
+      "message_entry_id": "message-http-p2-build-load-graph",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-captain-run-load",
+      "message_entry_id": "message-http-p2-captain-run-load",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-captain-run-load-retry",
+      "message_entry_id": "message-http-p2-captain-run-load-retry",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-delayed-entry",
+      "message_entry_id": "message-http-p2-delayed-entry",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-start-checkpoint-client",
+      "message_entry_id": "message-http-p2-start-checkpoint-client",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-build-dataset-graph",
+      "message_entry_id": "message-http-p2-build-dataset-graph",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-captain-run-dataset",
+      "message_entry_id": "message-http-p2-captain-run-dataset",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-captain-run-dataset-retry",
+      "message_entry_id": "message-http-p2-captain-run-dataset-retry",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    },
+    {
+      "source_action_id": "http-p2-signal-watch",
+      "message_entry_id": "message-http-p2-signal-watch",
+      "conversation_channel": "captain",
+      "turn_kind": "user"
+    }
+  ],
+  "inserted_turns": [
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 1,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 3
+    },
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 2,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 5
+    },
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 3,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 7
+    },
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 4,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 9
+    },
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 5,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 10
+    },
+    {
+      "source": "flow_terminal",
+      "graph_binding_id": "graph-http-service",
+      "run_ordinal": 6,
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 11
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 12,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-server-1"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 13
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "loadtester-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-load-shell"
+        }
+      ],
+      "conversation_channel": "loadtester-direct",
+      "turn_kind": "notification",
+      "handling": "requires_real_response",
+      "turn_ordinal": 3
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 17,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-bad-entry-delayed"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 18,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 19,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-spawn-client-1"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 20,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "dataset-owner-direct",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-spawn-dataset-worker"
+        }
+      ],
+      "conversation_channel": "dataset-owner-direct",
+      "turn_ordinal": 3,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 13,
+          "call_ordinal": 1,
+          "tool_call_id": "http-p2-server-2"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 25,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 24,
+          "call_ordinal": 2,
+          "tool_call_id": "http-p2-spawn-client-2"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 26,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 27,
+          "call_ordinal": 6,
+          "tool_call_id": "http-p2-spawn-client-4"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 28,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    },
+    {
+      "source": "runtime_notices",
+      "sources": [
+        {
+          "channel_id": "captain",
+          "turn_ordinal": 27,
+          "call_ordinal": 4,
+          "tool_call_id": "http-p2-server-4"
+        }
+      ],
+      "conversation_channel": "captain",
+      "turn_ordinal": 29,
+      "turn_kind": "notification",
+      "handling": "requires_real_response"
+    }
+  ],
+  "conversation_turns": [
+    {
+      "source_action_id": "http-p2-load-start",
+      "conversation_channel": "loadtester-direct",
+      "turn_ordinal": 1
+    },
+    {
+      "source_action_id": "http-p2-load-stop",
+      "conversation_channel": "loadtester-direct",
+      "turn_ordinal": 2
+    },
+    {
+      "source_action_id": "http-p2-dataset-start",
+      "conversation_channel": "dataset-owner-direct",
+      "turn_ordinal": 1
+    },
+    {
+      "source_action_id": "http-p2-dataset-wait",
+      "conversation_channel": "dataset-owner-direct",
+      "turn_ordinal": 2
+    },
+    {
+      "source_action_id": "http-p2-report-send-to-captain",
+      "conversation_channel": "captain",
+      "turn_ordinal": 27
+    }
+  ]
+}

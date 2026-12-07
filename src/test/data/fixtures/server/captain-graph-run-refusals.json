@@ -1,0 +1,142 @@
+{
+	"active_background": {
+		"error": {
+			"code": "flow_teammates_busy",
+			"detail_json": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+			"retryable": true
+		},
+		"ok": false,
+		"payload": {
+			"model_text": "{\n  \"kind\": \"graph.input_failed\",\n  \"diagnostics\": [\n    {\n      \"code\": \"flow_teammates_busy\",\n      \"path\": \"$\",\n      \"message\": \"The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.\"\n    }\n  ]\n}",
+			"structured": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"summary": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder."
+		},
+		"payload_kind": "tool_result",
+		"render_profile": "toolResult",
+		"tool_invocation_id": "tool_invocation_a165db32c5eb"
+	},
+	"active_foreground": {
+		"error": {
+			"code": "flow_teammates_busy",
+			"detail_json": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+			"retryable": true
+		},
+		"ok": false,
+		"payload": {
+			"model_text": "{\n  \"kind\": \"graph.input_failed\",\n  \"diagnostics\": [\n    {\n      \"code\": \"flow_teammates_busy\",\n      \"path\": \"$\",\n      \"message\": \"The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.\"\n    }\n  ]\n}",
+			"structured": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"summary": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder."
+		},
+		"payload_kind": "tool_result",
+		"render_profile": "toolResult",
+		"tool_invocation_id": "tool_invocation_308058bd4fe7"
+	},
+	"held_background": {
+		"error": {
+			"code": "flow_teammates_busy",
+			"detail_json": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+			"retryable": true
+		},
+		"ok": false,
+		"payload": {
+			"model_text": "{\n  \"kind\": \"graph.input_failed\",\n  \"diagnostics\": [\n    {\n      \"code\": \"flow_teammates_busy\",\n      \"path\": \"$\",\n      \"message\": \"The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.\"\n    }\n  ]\n}",
+			"structured": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"summary": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder."
+		},
+		"payload_kind": "tool_result",
+		"render_profile": "toolResult",
+		"tool_invocation_id": "tool_invocation_d670d3464c4e"
+	},
+	"held_foreground": {
+		"error": {
+			"code": "flow_teammates_busy",
+			"detail_json": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+			"retryable": true
+		},
+		"ok": false,
+		"payload": {
+			"model_text": "{\n  \"kind\": \"graph.input_failed\",\n  \"diagnostics\": [\n    {\n      \"code\": \"flow_teammates_busy\",\n      \"path\": \"$\",\n      \"message\": \"The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.\"\n    }\n  ]\n}",
+			"structured": {
+				"diagnostics": [
+					{
+						"code": "flow_teammates_busy",
+						"message": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder.",
+						"path": "$"
+					}
+				],
+				"kind": "graph.input_failed"
+			},
+			"summary": "The Run was not started: 1 Teammate this Graph binds is not idle (tester). No FlowRun was created.\n- Teammate tester | turn_running | turn_outside | Turn turn_outside (conversation conversation_tester) is running. To clear it: wait for that Turn to finish, or Stop it.\nWait until they are idle or clear the listed objects, then Run again. To retry later without polling, set a reminder."
+		},
+		"payload_kind": "tool_result",
+		"render_profile": "toolResult",
+		"tool_invocation_id": "tool_invocation_442002a78d56"
+	}
+}

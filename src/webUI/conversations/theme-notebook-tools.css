@@ -1,0 +1,305 @@
+/* Notebook theme: tool rows in the conversation. The tool name sits once in the left margin
+   (the same gutter as "You"), the target in bold mono beside it, then status, Open detail and
+   time; an expanded result opens under the target column. Tokens come from theme-notebook.css.
+   Classic keeps styles.css as it is. */
+
+:root[data-theme="notebook"] .message-list .transcript-tool-row {
+	position: relative;
+	margin: 0;
+	padding-left: var(--nb-gutter);
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	overflow: visible;
+	font-family: var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row + .transcript-tool-row {
+	margin-top: 0;
+	border-top: 0;
+}
+
+/* One line: toggle, action and target from the body column; the status, Open detail and the
+   time sit right-aligned at the data column's edge, so they line up from row to row. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row :is(.tool-line, .tool-row-toggle) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	min-height: 32px;
+	padding: 0;
+	border-radius: 0;
+	background: transparent;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row > :is(.tool-line, .agent-tool-summary) {
+	max-width: var(--nb-data);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-row-toggle {
+	flex: 0 1 auto;
+	width: auto;
+	gap: 4px;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .agent-tool-summary {
+	flex-wrap: nowrap;
+	gap: 8px;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .agent-tool-summary > .tool-line {
+	flex: 1 1 auto;
+}
+/* A row with no time yet (still running) keeps the time's slot, so its Open detail stays in line. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row > :is(.tool-line, .agent-tool-summary):not(:has(.tool-duration))::after {
+	content: "";
+	flex: none;
+	order: 4;
+	width: var(--nb-time-slot);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row button.tool-line:hover:not(:disabled) {
+	background: transparent;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-toggle {
+	/* In the margin, between the tool's name and the body column, so the target starts on it. */
+	position: absolute;
+	top: 6px;
+	left: calc(var(--nb-gutter) - 18px);
+	width: 16px;
+	color: var(--nb-quiet);
+}
+
+/* The model's own web search draws its chevron bare, not in a .tool-toggle; it goes to the same
+   place in the margin. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row.hosted-search-row .hosted-search-chevron {
+	position: absolute;
+	top: 10px;
+	left: calc(var(--nb-gutter) - 17px);
+	color: var(--nb-quiet);
+}
+
+/* The tool's kind ("File", "Graph"), once, on one line, right-aligned in the margin and centred on
+   the row's line, in the margin's label face. A name too long for the margin runs further left,
+   never into the toggle. It stays inside its row's toggle button, so clicking it still expands the row. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-kind {
+	position: absolute;
+	top: 0;
+	left: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	box-sizing: border-box;
+	width: var(--nb-gutter);
+	height: 32px;
+	padding: 0 var(--nb-margin-end) 0 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--nb-label);
+	font: 400 11px/1 var(--nb-label-face);
+	white-space: nowrap;
+	overflow: visible;
+}
+
+/* A family's action, then what it acted on: the Teammate with its portrait, or the Graph
+   and its version. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .notebook-family-target {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-verb {
+	flex: none;
+	color: #4a525c;
+	font: 400 13px/1.55 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-object {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-object-name {
+	overflow: hidden;
+	color: var(--nb-ink);
+	font: 500 14px/1.4 var(--nb-text);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-object-meta {
+	flex: none;
+	color: var(--nb-meta);
+	font: 400 12.5px/1.4 var(--nb-code);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-primary > .identity-avatar {
+	width: 16px;
+	height: 16px;
+	margin-right: 6px;
+	vertical-align: -3px;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-object-text {
+	overflow: hidden;
+	color: #454b53;
+	font: 400 13px/1.55 var(--nb-code);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-object-avatar {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+/* The target: bold mono; a target that only repeats the tool name is not shown again. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-main {
+	flex: 0 1 auto;
+	min-width: 0;
+	gap: 8px;
+	color: #454b53;
+	font: 400 13px/1.55 var(--nb-code);
+}
+/* The target in plain mono: it says where the work happened, the prose says what came of it. It
+   takes the room up to the status and is cut short there. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-primary {
+	overflow: hidden;
+	color: inherit;
+	font: inherit;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-primary[data-repeats-tool-name="true"] {
+	display: none;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-secondary {
+	color: var(--nb-quiet);
+	font: 400 12px/1.55 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-main .text-button {
+	padding: 0;
+	color: var(--nb-accent);
+	font: inherit;
+}
+
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result {
+	flex: none;
+	order: 1;
+	min-width: 0;
+	margin-left: auto;
+	padding: 0 0 0 12px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--nb-quiet);
+	font: 400 12px var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result.ok { color: var(--nb-ok); }
+/* Routine success is the check mark alone, as in Classic; the status word stays in the DOM. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result.ok { font-size: 0; }
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result.ok::before { font-size: 12px; }
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result.fail { color: var(--nb-fail); }
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-result.run { color: var(--nb-ok); }
+
+/* Open detail: a link, no box. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-open-detail {
+	flex: none;
+	order: 2;
+	padding: 6px 2px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: #486487;
+	font: 400 12px/1.4 var(--nb-text);
+	text-decoration: underline 1px #bcc8d6;
+	text-underline-offset: 3px;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-open-detail:is(:hover, :focus-visible):not(:disabled) {
+	background: transparent;
+	color: var(--nb-accent-hover);
+	text-decoration-color: currentColor;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-open-detail:disabled {
+	color: var(--nb-meta);
+	text-decoration: none;
+}
+
+:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-duration {
+	flex: none;
+	order: 3;
+	min-width: var(--nb-time-slot);
+	text-align: right;
+	color: var(--nb-quiet);
+	font: 400 12px var(--nb-text);
+	font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="notebook"] .message-list .transcript-tool-row :is(button, summary):focus-visible {
+	outline: 2px solid var(--nb-accent);
+	outline-offset: 2px;
+}
+
+/* The expanded result opens under the target, set off by a thin rule. */
+:root[data-theme="notebook"] .message-list .transcript-tool-row :is(.transcript-tool-detail, .conversation-tool-detail) {
+	margin: 6px 0 10px;
+	padding: 10px 16px;
+	border: 0;
+	border-left: 2px solid var(--nb-rule);
+	border-radius: 0;
+	background: transparent;
+}
+:root[data-theme="notebook"] .message-list .transcript-tool-row .graph-run-inline-inputs {
+	padding: 4px 0 12px;
+	border-top: 0;
+}
+
+/* Narrow panes have no room for a margin: the name returns to the start of its line. */
+@media (max-width: 760px) {
+	:root[data-theme="notebook"] .message-list .transcript-tool-row {
+		padding-left: 0;
+	}
+	:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-kind {
+		position: static;
+		width: auto;
+		height: auto;
+		padding: 0;
+		flex: none;
+	}
+	:root[data-theme="notebook"] .message-list .transcript-tool-row .tool-toggle {
+		position: static;
+	}
+}
+
+/* Ask: the question, its options, and the answer chosen, in the notebook's faces and colours. */
+:root[data-theme="notebook"] .message-list .answered-questionnaire {
+	padding: 0;
+	color: var(--nb-ink);
+	font: 400 15px/1.6 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-prompt {
+	font: 600 16px/1.5 var(--nb-text);
+	margin-bottom: 8px;
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-option {
+	padding: 6px 10px;
+	border-left: 3px solid var(--nb-rule);
+	border-radius: 0;
+	background: transparent;
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-option[data-chosen="true"] {
+	border-left-color: var(--nb-you-rule);
+	background: var(--nb-you-bg);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-option[data-chosen="unresolved"] {
+	border-left-color: var(--nb-you-rule);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-label {
+	font: 600 15px var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-pick {
+	color: var(--nb-you-ink);
+	font: 600 12px var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-description {
+	color: var(--nb-ink-soft);
+	font: 14px/1.55 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .answered-questionnaire-text {
+	color: var(--nb-you-ink);
+	font: 400 15px/1.6 var(--nb-text);
+}

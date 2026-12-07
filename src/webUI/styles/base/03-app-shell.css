@@ -1,0 +1,142 @@
+.app-shell {
+	display: grid;
+	grid-template-columns: minmax(184px, min(var(--sidebar-width), 50vw)) minmax(0, 1fr);
+	height: 100dvh;
+	background: var(--color-page);
+}
+
+.app-shell.has-sidebar-resizer {
+	grid-template-columns: minmax(184px, min(var(--sidebar-width), 50vw)) 6px minmax(0, 1fr);
+}
+
+.left-panel {
+	display: flex;
+	min-width: 0;
+	min-height: 0;
+	flex-direction: column;
+	border-right: 1px solid var(--color-line);
+	background: var(--color-panel);
+}
+
+.sidebar-resizer {
+	position: relative;
+	z-index: 5;
+	cursor: col-resize;
+	background: var(--color-line);
+	touch-action: none;
+}
+
+.sidebar-resizer::after {
+	position: absolute;
+	top: 50%;
+	left: 1px;
+	width: 4px;
+	height: 44px;
+	transform: translateY(-50%);
+	border-radius: 4px;
+	background: var(--color-line-strong);
+	content: "";
+}
+
+.sidebar-resizer:is(:hover, :focus-visible) { background: var(--accent-line); }
+.sidebar-resizer:is(:hover, :focus-visible)::after { background: var(--accent); }
+
+.panel-header,
+.top-bar,
+.page-header,
+.teammate-editor-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+:where(
+	.section-block,
+	.tool-row,
+	.link-row,
+	.file-change-detail,
+	.command-card,
+	.composer,
+	.diagnostic-row,
+	.inline-command-form,
+	.session-browser-toolbar,
+	.session-choice,
+	.graph-inspector,
+	.teammate-editor,
+	.file-diff-viewer
+) {
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-md);
+	background: var(--color-surface);
+}
+
+:where(
+	.section-block,
+	.tool-row,
+	.command-card,
+	.composer,
+	.session-browser-toolbar,
+	.session-choice
+) {
+	box-shadow: var(--shadow-row);
+}
+
+:where(
+	.composer textarea,
+	.inline-command-form input,
+	.teammate-editor input,
+	.teammate-editor textarea
+) {
+	border: 1px solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	color: var(--color-ink);
+	font: inherit;
+	outline: none;
+}
+
+:where(
+	.composer textarea,
+	.inline-command-form input,
+	.teammate-editor input,
+	.teammate-editor textarea
+):focus {
+	border-color: var(--accent-line);
+	box-shadow: 0 0 0 3px rgba(34, 103, 180, 0.12);
+}
+
+.panel-header {
+	min-height: 56px;
+	padding: 10px 13px;
+	border-bottom: 1px solid var(--color-line);
+}
+
+.panel-header > div:first-child {
+	min-width: 0;
+}
+
+.panel-actions {
+	display: flex;
+	flex: 0 0 auto;
+	gap: 2px;
+}
+
+.eyebrow {
+	color: var(--color-muted);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0;
+	text-transform: uppercase;
+}
+
+.session-title {
+	overflow: hidden;
+	max-width: 150px;
+	color: var(--color-ink);
+	font-size: 15px;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+

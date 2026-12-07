@@ -1,0 +1,456 @@
+.conversation-page {
+	width: 100%;
+}
+
+/* Floats over the top of the history at its own place in the flow, so showing it moves no row. */
+.conversation-history-loading {
+	position: absolute;
+	z-index: 2;
+	margin: 4px 0 0 var(--space-panel);
+	padding: 2px var(--space-inline);
+	border: 1px solid var(--color-line);
+	border-radius: 4px;
+	background: var(--color-surface);
+}
+
+.conversation-history-viewport {
+	flex: 1 1 0;
+	max-height: none;
+	min-height: 180px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	overflow-anchor: none;
+	padding: 4px 6px 14px 2px;
+}
+
+.conversation-history-viewport > * {
+	flex-shrink: 0;
+}
+
+.conversation-return-latest {
+	align-self: flex-end;
+}
+
+.conversation-header {
+	margin-bottom: 2px;
+}
+
+.conversation-header h2 {
+	font-size: 20px;
+}
+
+.conversation-link {
+	border-color: #c8d8ea;
+	background: rgba(255, 255, 255, 0.96);
+	box-shadow: var(--shadow-row);
+}
+
+.agent-profile {
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-md);
+	background: var(--color-surface);
+	box-shadow: var(--shadow-row);
+}
+
+.agent-profile-summary {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 12px 14px;
+	cursor: pointer;
+	list-style-position: inside;
+}
+
+.agent-profile-identity {
+	display: grid;
+	min-width: 180px;
+	margin-right: auto;
+	gap: 2px;
+}
+
+.agent-profile-detail {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	border-top: 1px solid var(--color-line);
+	padding: 14px;
+}
+
+.agent-profile-detail > section {
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm);
+	padding: 12px;
+}
+
+.agent-profile-detail h3,
+.agent-profile-detail p {
+	margin: 0 0 9px;
+}
+
+.technical-metadata {
+	border-top: 1px solid var(--color-line);
+	padding-top: 10px;
+}
+
+.agent-profile-detail > .technical-metadata {
+	grid-column: 1 / -1;
+}
+
+.agent-capability-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 7px;
+}
+
+.conversation-turn {
+	display: flex;
+	min-width: 0;
+	align-items: start;
+}
+
+/* The person's message is a bubble on the right; a long one widens to 85% of the row and keeps
+   the rest of the row on its left empty, so the person's turns stay easy to tell apart. */
+.conversation-turn.user {
+	justify-content: flex-end;
+}
+
+.conversation-turn-ended {
+	padding-inline: 11px;
+	color: var(--color-muted);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.message-bubble {
+	width: 100%;
+	overflow: hidden;
+}
+
+.conversation-turn.user .message-bubble {
+	width: fit-content;
+	max-width: 85%;
+	border: 0;
+	border-radius: 16px 6px 16px 16px;
+	background: #edf6ff;
+}
+
+.conversation-turn.assistant .message-bubble {
+	background: transparent;
+}
+
+.conversation-failure .message-bubble {
+	display: grid;
+	width: min(880px, 100%);
+	gap: 3px;
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--status-danger-bg) 54%, white);
+	padding: 11px 13px;
+	color: var(--status-danger-fg);
+}
+
+.conversation-failure .message-bubble span {
+	color: var(--color-ink-soft);
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+/* Captain was told about events of a Flow it waits on: what happened, on which node (opens on the canvas). */
+.conversation-flow-attention .message-bubble {
+	display: grid;
+	width: min(680px, 100%);
+	gap: 6px;
+	border: 1px solid var(--status-warning-line);
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--status-warning-bg) 40%, white);
+	padding: 11px 13px;
+}
+
+.flow-attention-events {
+	display: grid;
+	gap: 6px;
+	margin: 6px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.flow-attention-event .flow-attention-detail {
+	margin: 2px 0 0;
+	color: var(--color-ink-soft);
+	font-size: 13px;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+/* Sources share columns; subordinate facts and the original sit one level deeper. */
+.message-list [data-runtime-notice] .message-bubble { display: grid; gap: 5px; }
+.message-list [data-runtime-notice] .message-content { padding-inline: 0; }
+.conversation-notice-sources { display: grid; gap: 8px; min-width: 0; }
+.conversation-notice-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 16px; }
+.conversation-notice-source > .eyebrow { min-width: 0; overflow-wrap: anywhere; }
+.conversation-notice-source > button { padding: 0; font-size: 12px; white-space: nowrap; }
+.conversation-reminder-line { margin-inline-start: 16px; overflow-wrap: anywhere; }
+.message-list [data-runtime-notice] .conversation-notice-details { min-width: 0; margin: 0 0 0 16px; font-size: 12px; }
+.conversation-notice-details > summary { width: fit-content; cursor: pointer; color: var(--color-ink-soft); }
+.conversation-notice-details > pre { margin: 5px 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--font-mono); }
+
+.conversation-guard-repair .message-bubble {
+	display: grid;
+	width: min(880px, 100%);
+	gap: 4px;
+	border: 1px solid var(--status-warning-line);
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--status-warning-bg) 46%, white);
+	padding: 11px 13px;
+	color: var(--color-ink);
+}
+
+.conversation-guard-repair .eyebrow {
+	color: var(--status-warning-fg);
+}
+
+.guard-repair-headline,
+.guard-repair-reason,
+.guard-repair-attempt {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.guard-repair-reason {
+	color: var(--color-ink-soft);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.guard-repair-value {
+	display: flex;
+	min-width: 0;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.guard-repair-value span {
+	flex: 0 0 auto;
+	color: var(--color-muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.guard-repair-value code {
+	min-width: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.guard-repair-prompt > summary {
+	width: fit-content;
+	color: var(--color-muted);
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.guard-repair-prompt-body {
+	margin-top: 6px;
+}
+
+.message-agent-name {
+	display: block;
+	margin: 0 14px -5px;
+	color: var(--color-muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.tool-row {
+	overflow: hidden;
+}
+
+.tool-line {
+	display: grid;
+	width: 100%;
+	min-height: 32px;
+	grid-template-columns: 22px auto minmax(0, 1fr) auto 64px;
+	align-items: center;
+	gap: 8px;
+	border: 0;
+	background: transparent;
+	padding: 3px 7px;
+	color: var(--color-ink-soft);
+	text-align: left;
+}
+.tool-line:has(> .text-button) { grid-template-columns: 22px auto minmax(0, 1fr) auto auto 64px; }
+.tool-line > .text-button { font-size: 12px; white-space: nowrap; }
+
+button.tool-line {
+	cursor: pointer;
+}
+
+button.tool-line:hover:not(:disabled) {
+	background: #f8fbfe;
+}
+
+button.tool-line:disabled {
+	cursor: default;
+}
+
+.tool-toggle {
+	display: inline-grid;
+	width: 22px;
+	height: 22px;
+	place-items: center;
+	color: var(--color-muted);
+}
+
+.tool-kind {
+	min-width: 0;
+	height: 22px;
+	justify-content: center;
+	font-weight: 500;
+	white-space: nowrap;
+	padding: 2px 6px;
+	background: transparent;
+	border-color: transparent;
+}
+
+.tool-main {
+	display: flex;
+	min-width: 0;
+	gap: 8px;
+	overflow: hidden;
+}
+
+.shell-command-code {
+	min-width: 0;
+	max-width: 100%;
+	margin: 0;
+	overflow: auto;
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	padding: 8px 10px;
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre;
+}
+
+.tool-primary,
+.tool-secondary {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tool-primary {
+	color: var(--color-ink);
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.tool-secondary {
+	color: var(--color-muted);
+	font-size: 13px;
+}
+
+.tool-result {
+	display: inline-flex;
+	min-width: 70px;
+	justify-content: center;
+	border: 1px solid var(--status-neutral-line);
+	border-radius: 999px;
+	background: var(--status-neutral-bg);
+	padding: 3px 9px;
+	color: var(--status-neutral-fg);
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.tool-result.ok {
+	border-color: var(--status-success-line);
+	background: var(--status-success-bg);
+	color: var(--status-success-fg);
+}
+
+.tool-result.fail {
+	border-color: var(--status-danger-line);
+	background: var(--status-danger-bg);
+	color: var(--status-danger-fg);
+}
+
+.tool-result.warn {
+	border-color: var(--status-warning-line);
+	background: var(--status-warning-bg);
+	color: var(--status-warning-fg);
+}
+
+.tool-result.run {
+	border-color: var(--status-success-line);
+	background: var(--status-success-bg);
+	color: var(--status-success-fg);
+}
+
+.tool-duration {
+	color: var(--color-muted);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.tool-duration-label {
+	display: block;
+}
+
+.transcript-tool-row {
+	width: 100%;
+	margin-left: 0;
+}
+
+.transcript-tool-row > summary {
+	list-style: none;
+}
+
+.transcript-tool-row > summary::-webkit-details-marker {
+	display: none;
+}
+
+.transcript-tool-row[open] .tool-toggle {
+	transform: rotate(90deg);
+}
+
+.conversation-tool-detail {
+	display: grid;
+	gap: 10px;
+	border-top: 1px solid var(--color-line);
+	padding: 10px;
+}
+
+.conversation-tool-detail section {
+	min-width: 0;
+}
+
+.conversation-tool-detail .conversation-json-body {
+	max-height: 240px;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.message-list .transcript-tool-row:has(+ .transcript-tool-row) {
+	border-bottom-right-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+.message-list .transcript-tool-row + .transcript-tool-row {
+	margin-top: -14px;
+	border-top: 0;
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+	box-shadow: none;
+}
+

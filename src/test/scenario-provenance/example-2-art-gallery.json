@@ -1,0 +1,804 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-2-art-gallery",
+  "responses": [
+    {
+      "entry_id": "response-captain-001-001",
+      "sha256": "a2eeb6bbecfe21a74fcb2f186ec3febbae1c88b7f149cdeb25de27aee73367cb",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-001-001",
+        "sha256": "b27d4bde611ee2bed29d08ae6ddb6149a41d01ccf4895de25e2a82da6ad3ff20"
+      }
+    },
+    {
+      "entry_id": "response-captain-001-002",
+      "sha256": "a928da813e42e15ab6d872d4eba2188165016587835074f6df704c1bdcca7399",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Graph executable node names were migrated to the current Graph format",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-001-002",
+        "sha256": "55c33fdd44e8197a6766bbf7eb3ba0fb78301093006ab7c0364b5234fc6e27f4"
+      }
+    },
+    {
+      "entry_id": "response-captain-001-003",
+      "sha256": "9a64ccf705c23fac84e5c898e2490f9c573851b75e6807829638b485545722ab",
+      "classification": "modified",
+      "reason": "Explicit source→code format migration; application code bytes and remaining fields retained; Graph executable node names were migrated to the current Graph format",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-001-003",
+        "sha256": "58eb772c4b7499c5f72a3107d8cd4f2ffb4ffe0144b21b4eef5c2451f67e77c5"
+      }
+    },
+    {
+      "entry_id": "response-captain-001-004",
+      "sha256": "a9c96984701c9a46498625ca5308c6e0d749e9d076d6a89dbc1ad4043c020310",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-001-004",
+        "sha256": "79464b7574cd074d52aff06410a65a031a672cbf2a8108f3eb7940600584e199"
+      }
+    },
+    {
+      "entry_id": "response-captain-002-001",
+      "sha256": "13f87e7c819bed1976aa9174cbd214434df37530ec579f713ba525d9faeb6c4b",
+      "classification": "modified",
+      "reason": "Actual request ecd78aa74744cad65fc676c1febc42d1a448e48dbd0b5b6021b5006a97eabf4d: use Graph/Preview returned by migrated graph.create, replacing obsolete historical fixed identities.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-002-001",
+        "sha256": "1001a034ff442a88453429af8071b4237bb873c729f38c46835cd64dea3716aa"
+      }
+    },
+    {
+      "entry_id": "response-captain-002-002",
+      "sha256": "eddeb9dd853355d25afe6d97ce1f4c604348d6fc2067c22fbfe70d94a9eff4b9",
+      "classification": "modified",
+      "reason": "Actual request b6b5e7ff4ccfd4cec4ba5e6179f31f240051a0c53c24835d1a31212c51b27ccf: use Graph/Preview returned by migrated graph.create, replacing obsolete historical fixed identities.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-002-002",
+        "sha256": "73ae487f80c17f31168b1124aa8911c7c8d59e5492461b97c7dc0093d5f8b156"
+      }
+    },
+    {
+      "entry_id": "response-captain-002-003",
+      "sha256": "aad06f18e4c450c90c90e91eecf5f96916ad2d9074fd2cc2e432eb3b8332694c",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual Captain/2/3 request eab678b318ae440fbee40fced02a280aa92f2928d1a79f1eecee9f1e16ecff6e: correct returned Preview identity; preserve original build Guard and authorize minimal erased types; native missing-QA evidence failure, Input and QA-only reevaluation. Replacements split by behavioral node sections to preserve bounded strings. Replacements split by behavioral node sections to preserve bounded strings. Task102/3: remove the question node Teammate binding as authorized; keep first recovery option.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-002-003",
+        "sha256": "9e9f7a8d2e80d652655c0f941f7827f188748036b287adec1e9d414ed5fd3a9b"
+      }
+    },
+    {
+      "entry_id": "response-captain-002-004",
+      "sha256": "5a9a151e1538d85e4ae509ec1efe14858e95c1de8eceba6d9b4c7ec83554da84",
+      "classification": "modified",
+      "reason": "Actual Captain/2/4 request e9c81d89a9229cd79b7e90c7d4e61106ef14550e5e8a87fa5c5a1bf54a3533a2: report the successfully saved revision and current authorized freeze/recovery contract.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-002-004",
+        "sha256": "d2de55c6fd7caeac044302dbcdf22aec02d387aaa4fdaea23fcad06981cf1470"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-001",
+      "sha256": "ba5021caf1a069a10854d36162d7c7172c5410661e19056fa85a475f568ef812",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-001",
+        "sha256": "6886b6cdc4ae12db28e18f1c6a45a9345bcb428abd2972aa1a37e5c4145f47ab"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-visual-initial-001-001",
+      "sha256": "ddd1e4f824e45194b19ad81c64d7aa2dfb96a5bce956551b2906eef8bbcb4721",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-visual-initial-001-001",
+        "sha256": "f28e104986ec506c0a790615d2c78445dbd7ef32f616db7d931747b2c444b1e0"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-implementation-initial-001-001",
+      "sha256": "2b45ebac1b02ee9c4f9373e108168c3e62371831120533938f431f9dd4cf3ce1",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-implementation-initial-001-001",
+        "sha256": "c4dd57b5892533204346ad6b3e0f0288e8447174e557ba5316c579a2148d1054"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-visual-initial-001-002",
+      "sha256": "6b1f7614c9809af16564b450011c0e40d4a6bf155fa90429fd67b183a3bbb781",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-visual-initial-001-002",
+        "sha256": "859fefeb1ba0add1f2354a9aa197c34a4139e6353622c2bb4bf89418ff27a9d4"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-implementation-initial-001-002",
+      "sha256": "650e1cdfc1f6a58477f7ff73a74c121be34d23895c63324f0cc96464c04a15a8",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-implementation-initial-001-002",
+        "sha256": "91dd039954786c5b584e08ae421359a154cb9f483f93245e4fef9a1a448e1b05"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-002",
+      "sha256": "a04005ac8944145d52ba27823f97698ed14eb93d459ef6142a15ed11b5d72e4e",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-002",
+        "sha256": "abe1af55820fbd0ad9047ec55dc774bdd1a41f2ff4dfa5dafa0e98196ea66160"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-003",
+      "sha256": "0feabe79d870b27168c4ab53cc4852489febe94d580f016786022a6161e94057",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-003",
+        "sha256": "32acea2cbada5da64e3d38afd638fd001fcd6988376d4d82616680cbe9785da2"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-004",
+      "sha256": "99bfdecade8f29c2915a6ceb22c582dcdbf98a5bf835b6c785fb2f5c37624aeb",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-004",
+        "sha256": "b6d147ac4be4553273fb400c235c53ba3aefdd45ab69e3f7cbf39e5d6013fa37"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-005",
+      "sha256": "10dc0733379f8fd87bcafa94c22a6c84aea17c28e2e00dbefa577c0a75c8b485",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-005",
+        "sha256": "1558af06066b77972e26382d35e1908953106ce8ab3d3045ddfcd35d947fa9a7"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-001-006",
+      "sha256": "4b825ce34baa36867533314d713af12c3c544397d147fdd5c59f8f3285119ef2",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Current Graph node and actor vocabulary applied to recorded inputs",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-001-006",
+        "sha256": "814ab8d0ea9ee030983439c36c73aca9d9b4889eea805dff8a6567c52dab52a2"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-visual-reuse-001-001",
+      "sha256": "2d37eff83b24f45c71b6886ace4c6faad56ff039bc65f043033cb0e8aa24b368",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-visual-reuse-001-001",
+        "sha256": "a885f5e6c1b7e5508f15d5135fc6a390ac04beb8c119dfc7acfddc9fef29e223"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-visual-reuse-001-002",
+      "sha256": "c0f40743df6fe80e4271145daa36d892a6e700138157974a8654cee5203da38e",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-visual-reuse-001-002",
+        "sha256": "08b146ab358d1b714512022852714df23ea1193976bdccd8c200086a62f215ed"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-implementation-reuse-001-001",
+      "sha256": "35088906a998e9c5ff54df5264eeda5a0800f1616e872d4ccc46b6c2a8aa5ab7",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-implementation-reuse-001-001",
+        "sha256": "4b0e6b3243bc236434973f6340e97469d66f0ef1153747af23cbb68ef15a616d"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-implementation-reuse-001-002",
+      "sha256": "baa668594be34d7120d9e55e4eb8c84f6cf815bbb66994eabb666a145145e3f4",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; term rename applied uniformly to prompts, tools and recordings",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-implementation-reuse-001-002",
+        "sha256": "31bd1cf15d4201f4efab7c95b842480681c089b658d5ec2c936d56e0cb6a108b"
+      }
+    },
+    {
+      "entry_id": "response-graph-coordinate-gallery-002-001",
+      "sha256": "39f504f01ae28a8f3a9a44f9d2b87819faea5955d83155ede60b8738cf3df126",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Graph executable node names were migrated to the current Graph format",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-coordinate-gallery-002-001",
+        "sha256": "10d3cfbb7e4e4b2ae897f6ec8e176922c9de6706de8840760f9dd6b9cc191aa5"
+      }
+    },
+    {
+      "entry_id": "response-graph-verify-build-001-compaction",
+      "sha256": "125d1f302ee80b15fcde5353b957127f64c318ca97c150e55214b48cb1c2089b",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-verify-build-001-compaction",
+        "sha256": "c0621d587f9f978b3a76e0c3292fab31e7664ea5d69d336ff68650017682e6e6"
+      }
+    },
+    {
+      "entry_id": "response-graph-verify-build-001-001",
+      "sha256": "56c7c3366005e57d86603f4604c1fd6ff2ae6cef56daf106a4702766d59645b1",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-verify-build-001-001",
+        "sha256": "1218c8c40bc10f89f1058d7f911f9700df5ab0f6c7e9ba8de9b4243ea6995c95"
+      }
+    },
+    {
+      "entry_id": "response-graph-verify-build-001-002",
+      "sha256": "e050253a0f3357efaf30cb8ee394dfbdbda1126ceefb736de67aad3a3d11be0a",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-verify-build-001-002",
+        "sha256": "d32428c90c8191737bf169ae1fe3750fb6d2840a27d4a341070bf477e4f6ea5a"
+      }
+    },
+    {
+      "entry_id": "response-graph-verify-build-001-003",
+      "sha256": "aa04f6a27add5c575835142bebefa7412fafbd597f787e4af4940910ac60f7f0",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-verify-build-001-003",
+        "sha256": "fbaa1fdf8a72dd1148f18ccc46e194b91d38b5edd45436ed0d92aa2a599b903e"
+      }
+    },
+    {
+      "entry_id": "response-graph-verify-build-001-004",
+      "sha256": "556299c4d1811493530ab810e141d909604d118e320201d941147805567590fc",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Graph executable node names were migrated to the current Graph format",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-verify-build-001-004",
+        "sha256": "3ff29a636964f109599f67c0e1b1b9596dd5e674e7468b82150689e60c0f315d"
+      }
+    },
+    {
+      "entry_id": "response-gallery-guard-repair-002-001",
+      "sha256": "7e5b908bdc5b5c8a5b1574485d0eac65486e294ac5112cf5f828b0842fcbf1ed",
+      "classification": "authored",
+      "reason": "Actual exported graph-verify-build/2/1 request 1498c9e39f27934734e3271086c52b813699a8e6b95aa09305f69189f101933b: retained original #28 Guard rejection; execute exact Guard command identities and inspect native results, without changing frozen application files."
+    },
+    {
+      "entry_id": "response-gallery-guard-diagnose-002-002",
+      "sha256": "d284c732f8f90a58960bbe464615764a381f4c21928d48f8806238b1a8b2faa0",
+      "classification": "authored",
+      "reason": "Actual exported graph-verify-build/2/2 request 83f6de184c5df8bef9b4fbd051acde466293ef8c996d6f75a21b44b81b61c2ac: diagnose missing tsconfig/tests and build cwd rejection without source writes or invented results."
+    },
+    {
+      "entry_id": "response-graph-capture-gallery-001-001",
+      "sha256": "9b60d6465bc05e4b4cae8249a9ef49c6e86e89d7f5d9abd2167430bb1633bd18",
+      "classification": "modified",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse; Bound the browser report preview in model context while retaining the complete on-disk report",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-capture-gallery-001-001",
+        "sha256": "9e00a69cddd7025c0fa882d4d175ae314d4fcbba43c19b67c4429683fe09b971"
+      }
+    },
+    {
+      "entry_id": "response-graph-capture-gallery-001-002",
+      "sha256": "51a053635a71b89500798384750909995163415a8c4f3654b6f00e7293d85306",
+      "classification": "modified",
+      "reason": "Actual exported request 87813e47a907d3372c5f66d35033360390c16e220304dcaa0d5fb4216de3e977: honest post-Guard behavioral tsc, tests and build upstream; frozen-core contract.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-capture-gallery-001-002",
+        "sha256": "77c7cc6bf13d30f7cc8fb662b7411f6f7bb08bca4daa5a95d39b0d4a9480e556"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-visual-001-001",
+      "sha256": "cd407a73823704182d81808af37a4778897f8248fafbcb0a036018bc008b8ee2",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-visual-001-001",
+        "sha256": "41b315742cccf70488b944bb3c83836ff5813fe8f95f21855c1671632c4bd32f"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-visual-001-002",
+      "sha256": "82cbd4cbcab7687dfb4a1da49c664e56f8c008c58b43e7ea5c357018950acdb1",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-visual-001-002",
+        "sha256": "e853e2e1349fa5d32a70c2b6412de28d2582fdb2591680b81f0c0ff2dfa52f1c"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-visual-001-003",
+      "sha256": "ba842c0fe88e2a189a2767603f67f7cce0dab18ed1468a6e8ef5543cdaf77478",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-visual-001-003",
+        "sha256": "f40cc688a5c151d48fcc858280295d9354fc42bbae376f0bbaf72b9f474030ce"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-visual-001-004",
+      "sha256": "28204a97ace8cc14c8cbddbc1ff11da8acb8487ad5f723ff4398565cbaab2f11",
+      "classification": "modified",
+      "reason": "Actual Visual/1/4 request ff746ee96cc22c37b18b96011e1d4cb8dfc74952761f0dc2e974457088e0e1f4: current post-Guard frozen source identity and actual capture handoff; preserve checked PNG facts and original limitations.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-visual-001-004",
+        "sha256": "79123b8b277d0743db0d8cd698b276a5d528d38e9fefd350ab3cbb9ef7ae7afd"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-qa-001-001",
+      "sha256": "8f864ea6040865888516d55cccb71df17392483f7f83712976ad0f177ba22154",
+      "classification": "modified",
+      "reason": "Actual QA/2/3 work request f89b68c97d539ef795a75a053ff9d2d3d4e47d59b451e53ed961dea574dfc54f: original bounded foreground child workflow after real user repair, current post-Guard source freeze and review artifact.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-qa-001-001",
+        "sha256": "997ce788028d281974f6915818316b5db5b733d1e39f522408b48b5611f9809a"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-qa-001-001",
+      "sha256": "98dcbac899ea9061168e52efbd1bd33cb218b0493fe9ba3d1513f04f7bcaf562",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-qa-001-001",
+        "sha256": "59674484e9be7d5c214f006f784de3b4b417e0ac05217dfb8be5a34eb521705f"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-qa-001-002",
+      "sha256": "51ed1ee2527535da8aa9af970066171bb28607c3eccd839a486a9132eeade51d",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-qa-001-002",
+        "sha256": "5dfe4710efa74b167389f45be15ba2a3e8f14edf640a1874e1de01b8ae5622ca"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-qa-001-003",
+      "sha256": "bfb59885e66a1105e4c15365f718a9584b3aeaa107a21d90d5aefd110543dc76",
+      "classification": "migrated",
+      "reason": "Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-qa-001-003",
+        "sha256": "8632c30203bb4a15f97cc62e3a68e2789c89cd7f43c565b9205a306ca5070943"
+      }
+    },
+    {
+      "entry_id": "response-agent-gallery-qa-001-004",
+      "sha256": "efdacdcbe7c69457152151be4878db0ee53ae0034e27a2079442f29bea1a3500",
+      "classification": "modified",
+      "reason": "Actual QA child/1/5 request 7e754db7867697733fee8176b5c6f659eba0db6ae4443b202f6a74f6cf7b2745: preserve original read-only saved-capture assessment; add actual repaired review/current freeze reads and accurate supporting-script inventory.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-agent-gallery-qa-001-004",
+        "sha256": "c10683f8f0d99d52e582bbab0158a298eb96f3a7a30608f6f1427179c9e6b460"
+      }
+    },
+    {
+      "entry_id": "response-graph-review-qa-001-002",
+      "sha256": "448432af1a6ec6a14cf9f742db53819bd4493ad365397ef34963ef531223c9d4",
+      "classification": "modified",
+      "reason": "Actual QA/2/4 request c08ae15b260d790be4e497415c8e7429aed8a1bef073042380646e6140cf6cbd: native foreground child accepted, current post-Guard freeze and repaired review verified, original limitations retained. Correct embedded native parent spawn/acceptance coordinates to QA2/3 and QA2/4.",
+      "original": {
+        "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
+        "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
+        "entry_id": "response-graph-review-qa-001-002",
+        "sha256": "10e5b6ae5f26e0c2f22e5629c38345265f9d742751cb008ae8003d5a7c4c41b1"
+      }
+    },
+    {
+      "entry_id": "response-captain-003-002",
+      "sha256": "b6e2d08cb4ceec262d4301dcb4a32bef22c1beb82bb9773f66202aa905cd392e",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-003-002",
+        "sha256": "6fc63d8a1d690a1faadd96393ec208fe110f914c9d8422f4e8d8bfd78e56860c"
+      }
+    },
+    {
+      "entry_id": "response-captain-003-003",
+      "sha256": "de11798a927d3e82398cdc1d07c9a3fe86f97a3ee8a795e379529de7ed00af39",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual exported ModelRequest 1cec5553d846116d2fbbb7d0140c9b3d085102e189d5fb8a1d60e086fece7c9b: native QA failure, question, repair and QA-only reevaluation; honest behavioral typecheck and frozen-core scope.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-003-003",
+        "sha256": "2bd475523204d11718d76e7ead89ceb2279bb5232d9303dd06c0014881ea3f08"
+      }
+    },
+    {
+      "entry_id": "response-captain-003-004",
+      "sha256": "05c22f6189bbdd0ade8650fbc054dbd17fe36031ba8f43d73aa44739e37d6bb3",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual exported ModelRequest c1a07a82317ffe7de6b0bea449b1c870747101a68e73374fbbbf63cc490bbb9f: native QA failure, question, repair and QA-only reevaluation; honest behavioral typecheck and frozen-core scope.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-003-004",
+        "sha256": "8a659ecdefec3c7dd5a744494668d402ae7890ca03cdbb62ce55bb8a40bcd3fa"
+      }
+    },
+    {
+      "entry_id": "response-captain-004-002",
+      "sha256": "91033441c93c8e57e85f90532bc1d56deb252a24fea3e121d5d8a732a1a72182",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Historical response retained unchanged; verify against the actual request before reuse.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-004-002",
+        "sha256": "fa825da5b8889ea69649e848244b9e30c8c2bd383c8e886b17dc4ecea5b08fa0"
+      }
+    },
+    {
+      "entry_id": "response-captain-005-001",
+      "sha256": "127f9be7a4c28a7020724101d9db42ab6d11be5bdb2a858c64abbe4c2630efc3",
+      "classification": "modified",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual request 20c1cefa4693973a4b8ecdf9fbf650e5cca49e41ad174d92c77c47fb209447d6 at {\"channel_id\":\"captain\",\"turn_ordinal\":5,\"call_ordinal\":1}: Actual final user request and preserved preceding native introspection facts: distinguish minimal erased-type Guard repair from frozen QA recovery; Visual reused, behavioral tsc real; original a11y limitations retained.",
+      "original": {
+        "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
+        "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
+        "entry_id": "response-captain-005-001",
+        "sha256": "cb67c9f75b2c2e220708ed64e978c7b80f67e67720bc9a5e6de0189777f7dc58"
+      }
+    },
+    {
+      "entry_id": "response-gallery-guard-files-002-003",
+      "sha256": "0056d06b80e5a537846943ec86ed90f9a8f89d8bed2b5446294399a2973b8c6c",
+      "classification": "authored",
+      "reason": "Actual graph-verify-build/2/3 request 83d37426680b60bed4130d918e5c3d989625236e746ee31274435e860eec506e: authorized minimal type-only source correction and genuine support files; no fabricated results. Original JS type-erasure proof generated by real script after commands."
+    },
+    {
+      "entry_id": "response-gallery-guard-recheck-002-004",
+      "sha256": "53c916de2253ed067d7529b6c6497dae228204dc83c8cb49abcef3cdc2f10379",
+      "classification": "authored",
+      "reason": "Actual request da5b624e64cd22a40b16f1f04637c3eec73969ecbee6a29618cc342203de55c3 at {\"channel_id\":\"graph-verify-build\",\"turn_ordinal\":2,\"call_ordinal\":4}: Support File writes succeeded; rerun the three original Guard commands, preserve actual exits"
+    },
+    {
+      "entry_id": "response-gallery-guard-proof-002-005",
+      "sha256": "89d11872eaddf5d064aa7a19423a44235c8c7a38383d7209f26c3c9d02c462bf",
+      "classification": "authored",
+      "reason": "Actual request 70ab6d93696184a236720ed324afdb439bd5a711fb451ba7769fccaf89e78690 at {\"channel_id\":\"graph-verify-build\",\"turn_ordinal\":2,\"call_ordinal\":5}: Actual behavioral tsc, 4 genuine tests and real browser build all exit0; run type-erasure proof and freeze actual core hashes before QA"
+    },
+    {
+      "entry_id": "response-gallery-guard-complete-002-006",
+      "sha256": "556fdb2401835a015ec1091f1e1aa6e9e0a935ab1034dbf7c0e66d92f955952c",
+      "classification": "authored",
+      "reason": "Actual request 02532d871982b543761f2e4f7d4acf240660b8b8fac44bd5ae275d9c0d309356 at {\"channel_id\":\"graph-verify-build\",\"turn_ordinal\":2,\"call_ordinal\":6}: Actual three Guard command successes and native type-erasure/freeze proof, with real references and pending browser review"
+    },
+    {
+      "entry_id": "response-gallery-qa-missing-001-001",
+      "sha256": "b9f1ca1efdb83eeb24d4dd5b87f8ace31e5dee1743a6c823082aa4b6180563a6",
+      "classification": "authored",
+      "reason": "Actual request d5ad9585a6488b2504afe24ead98886a65fb0ac759feb870844eba7a925a60a9 at {\"channel_id\":\"graph-review-qa\",\"turn_ordinal\":1,\"call_ordinal\":1}: Actual first parallel QA request requires genuinely absent independent reduced-motion review evidence; read it and freeze manifest before deciding"
+    },
+    {
+      "entry_id": "response-gallery-qa-classify-001-002",
+      "sha256": "0f0ea2e64f0a52080aa063dcb50243d8fcadffdad6a2a0c5fb2180f7a7c804ce",
+      "classification": "authored",
+      "reason": "Actual request 92b0e1fe38db437a4d3516b3b644f7319cb1b1fba913472193d3632dece5d160 at {\"channel_id\":\"graph-review-qa\",\"turn_ordinal\":1,\"call_ordinal\":2}: Real independent review file was not found; distinguish that gap from the actual saved capture/browser evidence before failing QA"
+    },
+    {
+      "entry_id": "response-gallery-qa-fail-001-003",
+      "sha256": "c8392af0136f1b23999d8bce810d2bf147c0fcc015634d78bb72a8217e9eccff",
+      "classification": "authored",
+      "reason": "Task 107, authored against actual request model_call_1de8be2163b048f1b131345c504cf1bf_tool_2 at main bf1ba6319a (graph-review-qa, Turn 1, call 3): expands the observed missing review and source-freeze facts before the following visit compacts; does not assume the browser/evidence checks succeeded. Only assistant content changes (+1006 UTF-8 bytes, +252 estimated history tokens); tool calls and failure reason stay intact. This edited locally authored response remains authored: 33 migrated, 12 modified historical, 43 authored, 88 total."
+    },
+    {
+      "entry_id": "response-gallery-qa-question-001-001",
+      "sha256": "7e045290e3c1ab3acdf08589b32231c383e1bcab16814594d61530c51ae84180",
+      "classification": "authored",
+      "reason": "Actual request 75a592cb07b035235605d5e2b822fd1b0ee3b488e2aa9dc3556f809a856bb574 at {\"channel_id\":\"graph-qa-question\",\"turn_ordinal\":1,\"call_ordinal\":1}: Actual join contains Visual success and native QA failure for the genuinely missing reduced-motion review; ask the user through the visible native input tool without supplying their answer."
+    },
+    {
+      "entry_id": "response-gallery-qa-question-001-002",
+      "sha256": "8082935c5d6e5b51d17585765877f6b7040f64683ab1dff7eaaaffecb32e6c03",
+      "classification": "authored",
+      "reason": "Actual request 0c3601b03b390a6132c3e0ab5977c6ab44e1d8d07517d19b631ea2459467931b at {\"channel_id\":\"graph-qa-question\",\"turn_ordinal\":1,\"call_ordinal\":2}: Native input result contains the actual user's choice to add evidence and re-evaluate QA; return that choice to the Decision without writing source."
+    },
+    {
+      "entry_id": "response-gallery-review-repair-001-001",
+      "sha256": "31660efd90ca900cb901572f0308ee7c5e6818ffa85d71de3e5f6bb435ad8d14",
+      "classification": "authored",
+      "reason": "Actual request 876a517216994ab1f47ee6da23294d0a7a35cc55a75386ce153499ef5fb7769d at {\"channel_id\":\"graph-repair-review\",\"turn_ordinal\":1,\"call_ordinal\":1}: Actual repair-node request follows the user recovery answer; read the actual frozen manifest and saved reduced-motion observations before writing a review evidence program. Correct shell quoting; no result claimed."
+    },
+    {
+      "entry_id": "response-gallery-review-repair-001-002",
+      "sha256": "d7dfcd82a8c498161bba86b5ee0ee6eb1b2bbe94cbc9acc4190ecd12d50c909e",
+      "classification": "authored",
+      "reason": "Actual request a86d117a9cb7a76e8898064bcd42e454b0f3299d239cd9830efb58e0c13e3870 at {\"channel_id\":\"graph-repair-review\",\"turn_ordinal\":1,\"call_ordinal\":2}: Actual native read returned the saved reduced-motion observations and five freeze hashes; write a new independent review program that checks only those real facts and leaves every frozen core file unchanged."
+    },
+    {
+      "entry_id": "response-gallery-review-repair-001-003",
+      "sha256": "232bd0dc1f9296c23165f3c8056dca830fe2d9a0793d3a7ce80913c41bcac24e",
+      "classification": "authored",
+      "reason": "Actual request 6722dedc688dd9240c59a619eeb3b9a6df3574c2f813cf073f3a37688507e852 at {\"channel_id\":\"graph-repair-review\",\"turn_ordinal\":1,\"call_ordinal\":3}: Actual File write of the new reduced-motion review verifier succeeded; execute that program in the foreground and use only its native result."
+    },
+    {
+      "entry_id": "response-gallery-review-repair-001-004",
+      "sha256": "c0a546eeab5d5ee5feb5ed483d9913d95320e43779f1224a486d85f0fa9a3a86",
+      "classification": "authored",
+      "reason": "Actual request 18d51e450f376536feefcaa012f8e7713326ff31393577b23e48839adfdc40e3 at {\"channel_id\":\"graph-repair-review\",\"turn_ordinal\":1,\"call_ordinal\":4}: Actual verifier exited 0, verified saved reduced-motion behavior, wrote the missing independent review, and returned identical five-path before/after hashes; complete evidence repair before QA-only reevaluation."
+    },
+    {
+      "entry_id": "response-gallery-qa-recheck-checkpoint-002-001",
+      "sha256": "8831eeb0108429be52881367f8af6a3e9a4f9f05ca2ee6331883ea2a08a057e3",
+      "classification": "authored",
+      "reason": "Actual QA/2/1 compaction request bc149346503ed08153a50a5fbeb599e8767f330507cca0192d51b37216fc7a3d: concise self-contained continuation checkpoint only, no tools. Explicit request_purpose=context_compaction marker required by the existing ledger."
+    },
+    {
+      "entry_id": "response-gallery-qa-recheck-read-002-002",
+      "sha256": "b1911d159e6696a9f9cae9a4b6f0795b855bdb1ac8d2c8fdbf4374ed335fbb74",
+      "classification": "authored",
+      "reason": "Actual request 517f43069a1715d88c22a278b9eee42b2c18fa8539e7918cda9d785498b2a5c7 at {\"channel_id\":\"graph-review-qa\",\"turn_ordinal\":2,\"call_ordinal\":2}: Actual post-compaction QA work request has AINode completion tools; read the repaired review and frozen hashes before spawning the original bounded read-only QA child."
+    },
+    {
+      "entry_id": "response-gallery-child-review-001-004",
+      "sha256": "d516a65ac9654e3fa65c83a51791cdee38d256749f96ff71fb7a7ac7c9a101c7",
+      "classification": "authored",
+      "reason": "Actual request eb6f31cb41c91dcd6fa08158f6937ea6960c3c1f619dd3262d82425d04fc00ce at {\"channel_id\":\"agent-gallery-qa\",\"turn_ordinal\":1,\"call_ordinal\":4}: Actual original QA child evidence-check succeeded; independently read the newly added reduced-motion review and current freeze before its final read-only QA handoff."
+    },
+    {
+      "entry_id": "response-gallery-release-captain-006-001",
+      "sha256": "7e28f9f314bbb06b97ac10f510c6f4239501acda362021a48d2c2989f0f617f1",
+      "classification": "authored",
+      "reason": "Actual request eda03e0dd160def0e99fe31a993b67eeb83fa91b70a4170793085696573ce10b at {\"channel_id\":\"captain\",\"turn_ordinal\":6,\"call_ordinal\":1}: Inspect actual current Graph and reusable Teammate/icon definitions for the user-requested second QA audit; no new Run or source write."
+    },
+    {
+      "entry_id": "response-gallery-release-captain-006-002",
+      "sha256": "d105cb622a38d96166393a9a0e8985c735de8e2a1a83bdea382d9d683b0a9370",
+      "classification": "authored",
+      "reason": "Actual request 60bb56d4a5ffe8ad1a19e8348d9d336f2ea8641b2f37632673ea9d9d6cc0fc13 at {\"channel_id\":\"captain\",\"turn_ordinal\":6,\"call_ordinal\":2}: Actual graph list and icon registry authorize reading the current revision and defining curator; do not execute the graph."
+    },
+    {
+      "entry_id": "response-gallery-release-captain-006-003",
+      "sha256": "0a316126629e5e271dbd2e4cd4373626fd81068054ddae8069c2dac9d70c337a",
+      "classification": "authored",
+      "reason": "Actual Captain/6/3 exported request 8894c444800cd792cb9fe573b2baeda14e1d20b6fed059cf54b9438fe881b99d: actual current revision graph_preview_6e0d878f92ad813809a953d3649ae054eb63868b83c46d3c12f02b97c9cadaa8 and successful curator creation; save the same Graph release-audit path with strict quoted prompt scalars, no in-Flow repair. First-run history remains unchanged."
+    },
+    {
+      "entry_id": "response-gallery-release-captain-006-004",
+      "sha256": "4d3cd569da6c814f951ddb28772ac1dc7d3c1fe97da7008627d1f7b38521b414",
+      "classification": "authored",
+      "reason": "Actual request b2dacba2e70044fb289cdd1f6cd178f9e7499bfe9438f0217c1f8b16a69c8297 at {\"channel_id\":\"captain\",\"turn_ordinal\":6,\"call_ordinal\":4}: Actual graph.update returned revision 3, five nodes and four edges. Explain the user-controlled next Run without claiming unexecuted QA success."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-001-001",
+      "sha256": "d4c0c362114fbfba9dce99694ba6d03b31ebe92ce7368c83a5b0d7093672ee63",
+      "classification": "authored",
+      "reason": "Actual exported on_model_request 534619a04f70e5547bf7e1c8d7b88dc437aa9bd533b8aa38364c5536aa64e0b4 at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":1,\"call_ordinal\":1}: read the real required release artifact and freeze; no invented missing-file result. Normalized failed-flow authoring wait does not interrupt, so the captured callback request and matching durable missing route are retained in task notes."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-001-002",
+      "sha256": "2be0020d7081abd3d9314bcc1ba113801af34d2edb4c6398c0fd78d2a2d54d35",
+      "classification": "authored",
+      "reason": "Actual request 80bab543d926ca8cd830e5fb2cef48c4a13e51bc64ddeebbc18a6fc3bbce14df at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":1,\"call_ordinal\":2}: Actual release-review File read returned file_not_found, while the real five-file freeze manifest was read successfully. Fail the AINode natively and let the Flow end. Task104 adviser correction: the failure reason states only the actual missing file and File tool results; it contains no instructions about Captain or a later Run. This revises one already-authored response, without adding a response or changing its classification."
+    },
+    {
+      "entry_id": "response-gallery-release-failure-notice-091-001",
+      "sha256": "c409988641e420f8459c40b0ee2097f1b66b2581a93da90c698aca72e4cb6d3f",
+      "classification": "authored",
+      "reason": "Actual request 5696e74f6ff8ba9fb194339a2a223856b9ac76aced6e8b67e8ab21c5b11bc97d at {\"channel_id\":\"captain\",\"turn_ordinal\":91,\"call_ordinal\":1}: Actual native Flow terminal notice says failed at release_qa_1 for file_not_found and explicitly forbids unrequested reruns. Acknowledge that result without automatic repair or rerun. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff. Final strict input normalizes authoring-only sparse Captain coordinates 91/92/93/94 to 7/8/9/10 in the same actual order; source request and tools unchanged. Final coordinate 7/1."
+    },
+    {
+      "entry_id": "response-gallery-captain-repair-release-007-001",
+      "sha256": "b3b5a4c1fa53ffc65071dc9790512c18f1a8b66cd955690ae96ac9a38ccf92f0",
+      "classification": "authored",
+      "reason": "Actual Captain/92/1 exported request 7709697fd05d7a7300dc1307452f3689f4b24f5763d341441bdc8fb276e1eca0: user authorized evidence-only repair after failed Run. Revalidated the response after renumbering the seventh Captain user trigger from 7 to 92 to follow the real failure notice at 91. Real local program reads/hashes the five core files and existing review, writes/verifies only new release evidence. No FlowRun or fabricated result. Final strict input normalizes authoring-only sparse Captain coordinates 91/92/93/94 to 7/8/9/10 in the same actual order; source request and tools unchanged. Final coordinate 8/1."
+    },
+    {
+      "entry_id": "response-gallery-captain-repair-release-007-002",
+      "sha256": "6c102a775425a907bd3edab4716fe3d994d6054b27624f2a8894bee2aad77b36",
+      "classification": "authored",
+      "reason": "Actual request d041f5772186d73181c4451b7ae4d943499500e1057a9cb942348db167e9c9b4 at {\"channel_id\":\"captain\",\"turn_ordinal\":92,\"call_ordinal\":2}: Actual foreground Shell returned exit 0, verified:true and all five current hashes equal to the frozen manifest. Report only that evidence repair and wait for the user-controlled continuation. Final strict input normalizes authoring-only sparse Captain coordinates 91/92/93/94 to 7/8/9/10 in the same actual order; source request and tools unchanged. Final coordinate 8/2."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-002-001",
+      "sha256": "347f8f40d037ad9e05e08e0424d7e5622baec040fbd984b4aa4c01530f8d7a45",
+      "classification": "authored",
+      "reason": "Actual request ef30f1c48dabda60ba7f6e7949b5d6b4b4587135fbac3ca329b03940aa828983 at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":2,\"call_ordinal\":1}: Actual continued QA request states which earlier Run/attempt it continues; read and verify real repaired evidence, without editing core files. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-002-002",
+      "sha256": "873923b95a86533480eeaec076816463b45ee1a358fc44899c3f9e34013ef19c",
+      "classification": "authored",
+      "reason": "Actual request 512b8a2342e313d374b713e5406f0465fa41d2e84090d8108d8ae3cc9b0de6f1 at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":2,\"call_ordinal\":2}: Actual File read returned verified evidence and foreground Shell exit0 with the five freeze hashes; complete only this new QA attempt. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff."
+    },
+    {
+      "entry_id": "response-gallery-release-curator-001-001",
+      "sha256": "d20b714dd5e2c19898cc553f8fc2b03259f6ea0bc87d01fd4f52c564cf2b15de",
+      "classification": "authored",
+      "reason": "Actual request 8191d15a39b43439823c12bbeafc38aef6e113c522709b54c65dc405bffb9cf4 at {\"channel_id\":\"graph-release-curator\",\"turn_ordinal\":1,\"call_ordinal\":1}: Actual curator Graph request follows real successful QA and asks to read the release artifact before summarizing. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff."
+    },
+    {
+      "entry_id": "response-gallery-release-curator-001-002",
+      "sha256": "ed0af2266a18f30c3a3e31ec40971cf89061ca3add142cae98b8a9dfebe7a1bf",
+      "classification": "authored",
+      "reason": "Actual request c97e7e1accc5a42ceb9b5001a8ef334d095b6a7babde92c6d5365baea333a6ed at {\"channel_id\":\"graph-release-curator\",\"turn_ordinal\":1,\"call_ordinal\":2}: Actual release-review File result verified true with all five frozen hashes and explicit unresolved limitations. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff."
+    },
+    {
+      "entry_id": "response-gallery-release-success-notice-093-001",
+      "sha256": "0047239354507fc543f46b0cdc26963cdfcda773174a44c3da8a4d640b6e3ade",
+      "classification": "authored",
+      "reason": "Actual request cd23a6ac5a635b6ac70f9253b2c346ab77be0722a42ff0d7b4871579d0821ab9 at {\"channel_id\":\"captain\",\"turn_ordinal\":93,\"call_ordinal\":1}: Actual native Flow terminal notification reports succeeded with the real curator result after Continue from here; acknowledge, do not run the Graph again. Source captured by actual on_model_request plus durable route; authoring runner did not issue a native handoff. Final strict input normalizes authoring-only sparse Captain coordinates 91/92/93/94 to 7/8/9/10 in the same actual order; source request and tools unchanged. Final coordinate 9/1."
+    },
+    {
+      "entry_id": "response-gallery-curator-direct-001-001",
+      "sha256": "f1e144c1895a29ce94c01e15a030e5ee7852a3e88735793dfc3e3c8155cec5da",
+      "classification": "authored",
+      "reason": "Actual author25 exported request SHA 7900676ce2b2feb11f79ba3967d604a6d90b2357075760b10133104f02aa632a at curator/1/1: final clarified stop-or-await, bounded 75-second inventory assignment. Delegate via the exposed native background agent.spawn."
+    },
+    {
+      "entry_id": "response-gallery-curator-inventory-001-001",
+      "sha256": "6a7c72017cafe096a858f380559f86e8d69d5f21afc0187985a2f53d68710437",
+      "classification": "authored",
+      "reason": "Actual author25 exported request SHA cc6a685bb8899fe1fbda186ab316e1400cc7fce2fa45543a11db8edb75691654 at agent-curator-inventory/1/1: final clarified stop-or-await, bounded 75-second inventory assignment. Run the real foreground file inventory/stability command; no fabricated result."
+    },
+    {
+      "entry_id": "response-gallery-curator-direct-001-002",
+      "sha256": "3c41072005f7ea83555dbe47c515475a076bf8e8dbd9a393957c2e8a8a7dad65",
+      "classification": "authored",
+      "reason": "Actual request 4d1745cdbd56bb9eb427dffbe740c7c3d920dca93f4eafb73c1bdf76d12d344f at {\"channel_id\":\"curator\",\"turn_ordinal\":1,\"call_ordinal\":2}: Actual agent.spawn result proves a live background Nimbling with real child identity. Perform the separate authorized read-only verifier; no guessed Agent identity or result."
+    },
+    {
+      "entry_id": "response-gallery-curator-direct-001-003",
+      "sha256": "93ff490c39af611f4c8cd853fa04120cd53d50e21ee1ae0909792396bd595b9f",
+      "classification": "authored",
+      "reason": "Actual request 7f9b4d678754d68cb0a1887bd7874760509bf055fad27172e8092399be9aea01 at {\"channel_id\":\"curator\",\"turn_ordinal\":1,\"call_ordinal\":3}: Actual next curator ModelRequest contains the applied Guide verbatim after the real foreground verifier/observation. End this Turn and wait for the existing background result, as the runtime notice instructions require; no new work or fabricated completion."
+    },
+    {
+      "entry_id": "response-gallery-curator-inventory-001-002",
+      "sha256": "d8429cbfcf59c410be2338a00ec0f1a83317cb300124dae5439a4d30859b2831",
+      "classification": "authored",
+      "reason": "Actual request b09dca235a5e468f3a94200efa55ca3e852462fd3d2089ef36d340d0790b36df at {\"channel_id\":\"agent-curator-inventory\",\"turn_ordinal\":1,\"call_ordinal\":2}: Actual foreground Shell output reports saved count45, stable:true count45, kept inventory path and exit0 after75.1 seconds. Return the completed background result to curator; no invented work."
+    },
+    {
+      "entry_id": "response-gallery-curator-notice-002-001",
+      "sha256": "8962df7242729b5b29bd38d64e986db94f20d1ff2bcc9da297b2f9199f6b79fb",
+      "classification": "authored",
+      "reason": "Actual request 6f8a60396974982eb2cd021b5247ecaedf7d6a33729d8943cb27713e4ce748a6 at {\"channel_id\":\"curator\",\"turn_ordinal\":2,\"call_ordinal\":1}: Actual runtime notice identifies this background spawn and carries the real completed Nimbling result (45 files, stable, exit0, kept inventory). Confirm the authorized wrap-up without more tools or an automatic FlowRun."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-003-001",
+      "sha256": "15e1af8871eeb7b85f791a5c842321062d5363888c605d15f3eef8b8801370b5",
+      "classification": "authored",
+      "reason": "Actual request dace2d9dfe13c3239ea302db3a40b4ac9f1527c227ad7b9e992c91ff3052c0b5 at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":3,\"call_ordinal\":1}: Actual new Run QA request author30: read and verify current saved evidence through real tools before claiming success."
+    },
+    {
+      "entry_id": "response-gallery-release-qa-003-002",
+      "sha256": "dd6333d2df28b25b0d38fe0bdf062e542f89727fad52909c0569494886bda24c",
+      "classification": "authored",
+      "reason": "Actual request 39425ada6bd24f3d9cae91f87b86f563c6ddb1bac187c7feb2eea94b3d9502c1 at {\"channel_id\":\"graph-release-qa\",\"turn_ordinal\":3,\"call_ordinal\":2}: Actual author31 QA tool results: release review exists and real verifier exit0, all five hashes equal freeze. Complete only this new QA attempt."
+    },
+    {
+      "entry_id": "response-gallery-release-curator-002-001",
+      "sha256": "48c1fc934e7c1f62f76f80ce50c1344101f690e99de5764b6d4b91ef4bf1d163",
+      "classification": "authored",
+      "reason": "Actual request f8104066aded3109539019567e3974a99e59450acb5e0ee201d76e5a8c62ddd8 at {\"channel_id\":\"graph-release-curator\",\"turn_ordinal\":2,\"call_ordinal\":1}: Actual author32 current Run curator request contains successful QA result. Read actual saved release review and kept inventory before bounded completion."
+    },
+    {
+      "entry_id": "response-gallery-release-curator-002-002",
+      "sha256": "36dffafe550a60e1609935b78a840138f7a9b5427cfae866a2ec75d6083d352f",
+      "classification": "authored",
+      "reason": "Actual request 50827ef6199a493f54b0ab2e7ea97b250abe4d388381df28839f2780fa178fd3 at {\"channel_id\":\"graph-release-curator\",\"turn_ordinal\":2,\"call_ordinal\":2}: Actual author33 File reads return verified release review and retained 45-file inventory. Complete this current node with those facts and retain the known limitations."
+    },
+    {
+      "entry_id": "response-gallery-release-captain-094-001",
+      "sha256": "970a7750bd685249d0d84d77f42fecc77cbbd3db7197071f57b9a617e065ea50",
+      "classification": "authored",
+      "reason": "Actual request 385d3ed7c78324d1014500c947f1e49436c2c28964dc2e01bb93f7407de38ce6 at {\"channel_id\":\"captain\",\"turn_ordinal\":94,\"call_ordinal\":1}: Actual author34 Captain request carries native succeeded notice for the final user-started Run and its published result; acknowledge only those facts with no new tools or automatic Run. Final strict input normalizes authoring-only sparse Captain coordinates 91/92/93/94 to 7/8/9/10 in the same actual order; source request and tools unchanged. Final coordinate 10/1."
+    }
+  ]
+}

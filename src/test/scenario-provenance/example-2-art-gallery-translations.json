@@ -1,0 +1,60 @@
+{
+  "scenario_id": "example-2-art-gallery",
+  "purpose": "English translation ledger; no new execution evidence is claimed.",
+  "entries": [
+    {
+      "entry_id": "response-captain-002-003",
+      "line": 9,
+      "change": "Encoded the existing non-English routing character as a JavaScript Unicode escape; predicate behavior unchanged",
+      "kind": "model_response"
+    },
+    {
+      "entry_id": "msg-captain-user-03",
+      "line": 47,
+      "change": "Translated into English",
+      "kind": "message"
+    },
+    {
+      "entry_id": "response-captain-003-002",
+      "line": 48,
+      "change": "Translated into English",
+      "kind": "model_response"
+    },
+    {
+      "entry_id": "response-captain-003-003",
+      "line": 49,
+      "change": "Translated into English",
+      "kind": "model_response"
+    },
+    {
+      "entry_id": "response-captain-003-004",
+      "line": 50,
+      "change": "Translated into English",
+      "kind": "model_response"
+    },
+    {
+      "entry_id": "msg-captain-user-04",
+      "line": 51,
+      "change": "Translated into English",
+      "kind": "message"
+    },
+    {
+      "entry_id": "response-captain-004-002",
+      "line": 52,
+      "change": "Translated into English",
+      "kind": "model_response"
+    },
+    {
+      "entry_id": "msg-captain-user-05",
+      "line": 53,
+      "change": "Translated into English",
+      "kind": "message"
+    },
+    {
+      "entry_id": "response-captain-005-001",
+      "line": 54,
+      "change": "Translated into English",
+      "kind": "model_response"
+    }
+  ]
+}

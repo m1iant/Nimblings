@@ -1,0 +1,461 @@
+/* Notebook theme: tokens, the conversation frame, prose and the person's input.
+   Every rule is scoped to <html data-theme="notebook"> and the conversation, so
+   Classic and the rest of the product stay as they are. Tool rows and tool
+   details style themselves (theme-notebook-tools.css, theme-notebook-details.css)
+   from the same tokens. */
+
+:root {
+	--nb-paper: #ffffff;
+	--nb-ink: #17191c;
+	--nb-ink-soft: #3d434b;
+	--nb-meta: #59636e;
+	--nb-rule: #e3e7ec;
+	--nb-tool: #6b7480;
+	--nb-accent: #2552a3;
+	--nb-accent-hover: #193b78;
+	--nb-ok: #2f7d4f;
+	--nb-fail: #b42318;
+	--nb-h1: #a3271b;
+	--nb-h2: #b34c19;
+	--nb-h2-rule: #ecd9cf;
+	--nb-h3: #9c5a12;
+	--nb-h4: #6f5418;
+	--nb-you-bg: #f5f8fc;
+	--nb-you-ink: #1f3f6b;
+	--nb-you-rule: #7d9cc7;
+	/* Only fonts already on the reader's machine, one face for prose, headings, input and controls:
+	   the system sans with each platform's Chinese Hei face (PingFang on Apple, Microsoft YaHei on
+	   Windows, Noto Sans CJK on Linux, ChromeOS and Android). The mono face is for code, commands
+	   and paths only; its Chinese falls back to the same Hei faces. */
+	--nb-text: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei",
+		"Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif;
+	--nb-code: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono",
+		"Noto Sans Mono CJK SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
+	--nb-bullet: #cc0b02;
+	--nb-bullet-deep: #999999;
+	--nb-step: 24px;
+	--nb-gutter: 96px;
+	/* The margin's text ends this far left of the body column; the row toggle sits in between. */
+	--nb-margin-end: 22px;
+	--nb-quiet: #68717b;
+	/* Prose, tool rows and data all run to the conversation's right edge. */
+	--nb-prose: 100%;
+	--nb-data: 100%;
+	/* A tool row's time, right-aligned in a slot wide enough for `5h 23m 53s`. */
+	--nb-time-slot: 64px;
+	/* Margin labels (a tool's kind, a turn's time) as Mathematica's cell labels: Roboto in a light
+	   blue-grey, falling back to the platform's plain sans. */
+	--nb-label-face: Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+	--nb-label: #7f93a8;
+}
+
+/* The frame: white paper, square corners, serif prose, sans-serif controls, mono code. */
+:root[data-theme="notebook"] .conversation-page {
+	--font-mono: var(--nb-code);
+	background: var(--nb-paper);
+	color: var(--nb-ink);
+}
+:root[data-theme="notebook"] .conversation-page :is(*, *::before, *::after):not(.identity-avatar, .identity-avatar *) {
+	border-radius: 0;
+}
+:root[data-theme="notebook"] .message-list > .conversation-segment-row:first-child[data-segment-edge~="first"] {
+	margin-top: 0;
+}
+:root[data-theme="notebook"] .conversation-page .conversation-header-line > h2 {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--nb-ink);
+	font: 600 15px/1.4 var(--nb-text);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* The composer writes in the same face as the conversation. */
+:root[data-theme="notebook"] .conversation-page :is(textarea, input[type="text"]) {
+	font-family: var(--nb-text);
+}
+:root[data-theme="notebook"] .conversation-page .message-list {
+	--message-list-gap: 10px;
+	padding-right: 24px;
+	font-family: var(--nb-text);
+}
+:root[data-theme="notebook"] .conversation-page .message-list :is(button, input, select, textarea, label, .eyebrow, .state-chip) {
+	font-family: var(--nb-text);
+}
+:root[data-theme="notebook"] .conversation-page .message-list :is(code, kbd, samp, pre) {
+	font-family: var(--nb-code);
+}
+
+/* Prose and input share the body column; the margin to the left of it holds row names. */
+:root[data-theme="notebook"] .message-list .conversation-turn {
+	position: relative;
+	justify-content: flex-start;
+	padding-left: var(--nb-gutter);
+}
+
+/* The person's input: left, its own blue paper and rule, sans-serif, "You" in the margin. */
+:root[data-theme="notebook"] .message-list .conversation-turn.user {
+	margin: 10px 0 6px;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.user::before {
+	/* Who wrote it (conversation-inputs-navigator.tsx inputSource): You, Task or Notice. */
+	content: attr(data-margin-label);
+	box-sizing: border-box;
+	position: absolute;
+	top: 8px;
+	left: 0;
+	width: var(--nb-gutter);
+	padding-right: var(--nb-margin-end);
+	text-align: right;
+	color: #526b8d;
+	font: 500 12px/1.8 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.user .message-bubble {
+	/* As wide as what was written; the rule and padding hang left so the words start on the body column. */
+	width: fit-content;
+	max-width: min(calc(100% + 15px), calc(var(--nb-prose) + 15px));
+	margin-left: -15px;
+	border: 0;
+	border-left: 3px solid var(--nb-you-rule);
+	background: var(--nb-you-bg);
+	color: var(--nb-you-ink);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.user .message-content {
+	padding: 6px 14px 6px 12px;
+	color: inherit;
+	font: 400 15px/1.8 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.user .message-markdown {
+	gap: 8px;
+}
+
+/* A node's returned result: "Result" in the margin, like "You", and a pale green-grey paper whose
+   rule and padding hang left, so its text still starts on the body column. */
+:root[data-theme="notebook"] .message-list .conversation-turn.conversation-final-result {
+	margin: 8px 0;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.conversation-final-result::before {
+	content: "Result";
+	box-sizing: border-box;
+	position: absolute;
+	top: 10px;
+	left: 0;
+	width: var(--nb-gutter);
+	padding-right: var(--nb-margin-end);
+	text-align: right;
+	color: #5c7a68;
+	font: 500 12px/1.8 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.conversation-final-result .message-bubble {
+	max-width: calc(100% + 15px);
+	margin-left: -15px;
+	padding: 8px 16px 6px 12px;
+	border: 0;
+	border-left: 3px solid #9db5a6;
+	background: #f5f8f6;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.conversation-final-result .message-bubble::before {
+	content: none;
+}
+
+/* Assistant prose: every block starts at the body column; headings hang out into the margin. */
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-content {
+	padding: 0;
+	color: var(--nb-ink);
+	font: 400 15px/1.8 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown {
+	display: block;
+}
+/* A heading hangs left of the body column by its section depth: an outermost heading starts at
+   the page edge, each nested one a step further in, and from the fourth level on it sits on the
+   body column. The bubble lets it out into the margin. */
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-bubble {
+	overflow: visible;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(h1, h2, h3, h4, h5, h6) {
+	--nb-hang: var(--nb-gutter);
+	margin-left: calc(-1 * var(--nb-hang));
+	max-width: calc(var(--nb-prose) + var(--nb-hang));
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(h1, h2, h3, h4, h5, h6)[data-heading-depth="1"] {
+	--nb-hang: max(0px, calc(var(--nb-gutter) - var(--nb-step)));
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(h1, h2, h3, h4, h5, h6)[data-heading-depth="2"] {
+	--nb-hang: max(0px, calc(var(--nb-gutter) - var(--nb-step) * 2));
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(h1, h2, h3, h4, h5, h6):is([data-heading-depth="3"], [data-heading-depth="4"], [data-heading-depth="5"]) {
+	--nb-hang: 0px;
+}
+/* Streaming wraps each block in a display:contents div with its own direction, so
+   "top-level" means a child of the markdown root or of such a wrapper. */
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(p, h1, h2, h3, h4, h5, h6) {
+	max-width: var(--nb-prose);
+	padding-left: var(--nb-indent, 0px);
+}
+/* Classic caps paragraphs and items at 880px; Notebook lets them run to the right edge. */
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-content :is(p, li, blockquote) {
+	max-width: none;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > p {
+	margin: 0 0 12px;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(ul, ol) {
+	max-width: var(--nb-prose);
+	margin: 0 0 12px;
+	padding-left: calc(var(--nb-indent, 0px) + 22px);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown > :last-child,
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown > div[dir][style]:last-child > :last-child {
+	margin-bottom: 0;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown > :first-child,
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown > div[dir][style]:first-child > :first-child {
+	margin-top: 0;
+}
+/* Lists, after Mathematica's Item cells: a small red square for a bullet (grey from the third
+   level), bold ink numbers, and wrapped lines hanging on the item's text. */
+:root[data-theme="notebook"] .message-list .message-markdown :is(ul, ol) {
+	display: block;
+}
+:root[data-theme="notebook"] .message-list .message-markdown li {
+	margin: 2px 0;
+	padding-left: 3px;
+}
+:root[data-theme="notebook"] .message-list .message-markdown :is(ul, ol) :is(ul, ol) {
+	margin: 4px 0;
+	padding-left: 1.5em;
+}
+:root[data-theme="notebook"] .message-list .message-markdown ul > li {
+	list-style: none;
+	position: relative;
+}
+:root[data-theme="notebook"] .message-list .message-markdown ul > li::before {
+	content: "";
+	position: absolute;
+	top: calc(0.875em - 3px);
+	left: -1em;
+	width: 6px;
+	height: 6px;
+	background: var(--nb-bullet);
+}
+:root[data-theme="notebook"] .message-list .message-markdown :is(ul, ol) :is(ul, ol) ul > li::before {
+	background: var(--nb-bullet-deep);
+}
+:root[data-theme="notebook"] .message-list .message-markdown ol > li::marker {
+	color: #424850;
+	font-weight: 600;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown strong {
+	font-weight: 600;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown h1 {
+	margin: 28px 0 12px;
+	color: var(--nb-h1);
+	font: 600 24px/1.35 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown h2 {
+	margin: 24px 0 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--nb-h2-rule);
+	color: var(--nb-h2);
+	font: 600 20px/1.4 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown h3 {
+	margin: 20px 0 8px;
+	color: var(--nb-h3);
+	font: 600 17px/1.45 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown :is(h4, h5, h6) {
+	margin: 14px 0 6px;
+	color: var(--nb-h4);
+	font: 600 16px/1.5 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > [data-streamdown="blockquote"] {
+	max-width: calc(var(--nb-prose) - var(--nb-indent, 0px));
+	margin: 0 0 12px var(--nb-indent, 0px);
+	border-left: 3px solid var(--nb-rule);
+	padding: 2px 0 2px 14px;
+	color: var(--nb-ink-soft);
+	font-style: italic;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > [data-streamdown="horizontal-rule"] {
+	margin: 16px 0 16px var(--nb-indent, 0px);
+	border-top-color: var(--nb-rule);
+	width: auto;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown [data-streamdown="link"] {
+	color: var(--nb-accent);
+	font-weight: inherit;
+	text-underline-offset: 3px;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown [data-streamdown="link"]:hover {
+	color: var(--nb-accent-hover);
+}
+:root[data-theme="notebook"] .message-list .conversation-turn .message-markdown [data-streamdown="inline-code"] {
+	border: 0;
+	background: #f2f4f7;
+	padding: 1px 5px;
+	font: 0.85em var(--nb-code);
+}
+/* A code block and a table step in with the text around them. */
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > .source-code-viewer {
+	margin: 4px 0 14px var(--nb-indent, 0px);
+	max-width: calc(var(--nb-prose) - var(--nb-indent, 0px));
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown [data-streamdown="table-wrapper"] {
+	margin: 6px 0 14px;
+	border: 0;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown [data-streamdown="table"] {
+	width: auto;
+	margin-left: var(--nb-indent, 0px);
+	font-size: 15px;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown :is([data-streamdown="table-header-cell"], [data-streamdown="table-cell"]) {
+	border-bottom: 1px solid var(--nb-rule);
+	padding: 5px 16px 5px 0;
+}
+:root[data-theme="notebook"] .message-list .conversation-turn.assistant .message-markdown [data-streamdown="table-header-cell"] {
+	background: transparent;
+	color: var(--nb-ink-soft);
+	font-weight: 600;
+}
+
+/* The margin's time: the day over the clock, right-aligned against the body column. */
+:root[data-theme="notebook"] .message-list .conversation-turn-ended {
+	box-sizing: border-box;
+	width: var(--nb-gutter);
+	margin: 2px 0 14px;
+	padding: 0 var(--nb-margin-end) 0 0;
+	color: var(--nb-label);
+	font: 400 10.5px/1.4 var(--nb-label-face);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+:root[data-theme="notebook"] .message-list .notebook-time > span {
+	display: block;
+	white-space: nowrap;
+}
+
+/* AINode visits in a Teammate's conversation: no tint and no extra padding, so the content
+   lines up with Captain's. Instead a band at the left edge runs the whole visit, like the rule
+   beside the person's input, in the visit's colour and fading from left to right, so where a
+   visit starts and ends reads at a glance. Every row of the visit draws its piece of the band,
+   reaching over the gap to the next row. */
+:root[data-theme="notebook"] .message-list .conversation-segment-row {
+	position: relative;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	border-radius: 0;
+	background: transparent;
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-row::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: -10px;
+	left: 0;
+	width: 36px;
+	border-left: 3px solid var(--nb-visit);
+	background: linear-gradient(to right, color-mix(in srgb, var(--nb-visit) 16%, transparent), color-mix(in srgb, var(--nb-visit) 4%, transparent) 55%, transparent);
+	pointer-events: none;
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-edge~="first"] {
+	margin-top: 6px;
+	padding-top: 4px;
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-edge~="last"] {
+	margin-bottom: 6px;
+	padding-bottom: 4px;
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-edge~="last"]::before {
+	bottom: 0;
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="0"] { --nb-visit: #93a7ba; }
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="1"] { --nb-visit: #b9a58c; }
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="2"] { --nb-visit: #96ad99; }
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="3"] { --nb-visit: #8faeaa; }
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="4"] { --nb-visit: #aca0bc; }
+:root[data-theme="notebook"] .message-list .conversation-segment-row[data-segment-color="5"] { --nb-visit: #a1a8b1; }
+/* A runtime notice (a delegated task finished) is bookkeeping, not prose: quieter. */
+:root[data-theme="notebook"] .message-list .conversation-agent-notice .message-bubble {
+	max-width: var(--nb-prose);
+}
+:root[data-theme="notebook"] .message-list .conversation-agent-notice .eyebrow {
+	color: var(--nb-ink-soft);
+	font: 400 13.5px/1.7 var(--nb-text);
+}
+
+/* JSON results keep their toolbar beside their label, not at the far edge. */
+:root[data-theme="notebook"] .message-list .json-tree {
+	max-width: var(--nb-data);
+	margin-top: 8px;
+}
+:root[data-theme="notebook"] .message-list .json-tree-toolbar {
+	gap: 12px;
+}
+:root[data-theme="notebook"] .message-list .json-tree-toolbar > span {
+	margin-right: 4px;
+}
+
+/* A result's View source switch starts on the body column, as quiet as Open detail. */
+:root[data-theme="notebook"] .message-list .json-document-mode {
+	margin-left: 0;
+	padding-left: 0;
+	color: #486487;
+	font: 400 12px/1.4 var(--nb-text);
+}
+
+/* One clear focus ring on the composer. */
+:root[data-theme="notebook"] .conversation-page :is(.ordered-input-text, .agent-message-composer textarea):focus {
+	outline: 2px solid #6686b4;
+	outline-offset: 1px;
+	box-shadow: none;
+}
+
+/* The visit's name and attempt open the body column, in the margin's quiet face. */
+:root[data-theme="notebook"] .message-list .conversation-segment-label {
+	margin-left: var(--nb-gutter);
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--nb-meta);
+	font: 400 12.5px/1.5 var(--nb-text);
+}
+:root[data-theme="notebook"] .message-list .conversation-segment-label .conversation-segment-node {
+	color: var(--nb-ink-soft);
+	font-weight: 600;
+}
+
+/* Narrow panes have no room for a margin column: "You" sits above the input. The breakpoint is
+   the tool rows' (theme-notebook-tools.css), so prose and tools keep one column. */
+@media (max-width: 760px) {
+	:root[data-theme="notebook"] .message-list .conversation-turn {
+		padding-left: 0;
+	}
+	/* As specific as the depth rules above, so every heading stays inside the column. */
+	:root[data-theme="notebook"] .message-list .conversation-turn.assistant :is(.message-markdown, .message-markdown > div[dir][style]) > :is(h1, h2, h3, h4, h5, h6):is([data-heading-depth], :not([data-heading-depth])) {
+		--nb-hang: 0px;
+	}
+	:root[data-theme="notebook"] .message-list .conversation-segment-label {
+		margin-left: 10px;
+	}
+	:root[data-theme="notebook"] .message-list .conversation-turn.user {
+		flex-direction: column;
+	}
+	:root[data-theme="notebook"] .message-list .conversation-turn.conversation-final-result {
+		flex-direction: column;
+	}
+	:root[data-theme="notebook"] .message-list :is(.conversation-turn.user, .conversation-turn.conversation-final-result)::before {
+		position: static;
+		width: auto;
+		padding: 0 0 2px;
+		text-align: left;
+	}
+	:root[data-theme="notebook"] .conversation-page .message-list {
+		--nb-step: 14px;
+	}
+}

@@ -1,0 +1,67 @@
+id: count_loop
+title: >-
+  Count loop
+summary: >-
+  Repeat a [do] step and its [check] until the check passes, within a budget of attempts.
+use_when: >-
+  Work that a check can accept or send back (failing tests, a build, a reviewer's points), where the run must see each attempt and stop at a budget.
+avoid_when: >-
+  Extra visits that only organize one agent's internal work (such as a small fix and its focused self-tests); use one AINode inside that stage, while preserving the independent checks the deliverable needs under the user's request. Also not for "improve while it gets better" (best_value_loop), nor for a check that agents wrote for this task (new_check_loop).
+tags: [retry, fix, repair, until pass, tests, review, budget, attempts]
+cost: >-
+  Each attempt is one [do] visit plus one [check] run (check-first entry adds one initial [check]); a budget of N retries allows N + 1 attempts. Nested in a list of K items it can run [do] K × (N + 1) times.
+pros: >-
+  The run sees every attempt, the budget is enforced by code, a failure ends in one question to the user instead of a silent loop.
+cons: >-
+  Two skeleton nodes and a counter, in addition to the doer and check; splitting the work into visits can repeat context compared with one agent checking its own work.
+guide: |
+  Required: attempt (TypeScriptNode: counts this attempt and writes the [do] step's message from the last check output or review points) → [do] → [check] → DecisionNode: pass → out; fail with budget left → attempt; budget spent → stop path. Enter at check when the work may already be done (the tests run first, so a project whose tests pass needs no fix; check is then the loop's first node and carries loop_label); enter at attempt_<n> otherwise.
+  This skeleton connects one [do] node to one [check] node. [do] is an AINode; its task names the files it may change, and the files of its check are never among them. [check] is a ShellNode with nonzero_exit "result" running the project's checker, an AINode reviewer that is not the doer's Teammate (data {verdict: "pass" | "revise", points}), or the user (an AINode that asks, for "confirm before going on"). The Decision passes the check's result on, so attempt_<n> reads the failing output directly. For a multi-node [do] or [check], write an inline variant with separate entry and return endpoints; the skeleton's one ID per slot does not wire a whole component.
+  When the requested workflow includes independent validation and do/check/validate fits the user's requested flow, this can be the inner do/check loop: its pass exit leads to independent validation, not final acceptance. A validator starts from the user's request and examines both the result and whether the checks establish what was requested; it is not the doer or the AI checker's Teammate. Validation returns are still the same work item, so they do not reset this counter or enter attempt_<n> without first checking that budget remains. Use do_check_validate when that two-layer arrangement fits the request and its failure budgets; this skeleton counts attempts. Otherwise keep the user's roles and acceptance path without adding a validator merely because the template mentions one. Do not wrap a check or a research visit in its own retry graph when one agent can complete its internal work in one visit.
+  A check tests the user's done-criteria as stated, in the cheapest real way, and adds no proof the user did not ask for (usage traces, ablations, trigger fixtures, ledgers against faking). It runs after every attempt, so it checks only this item, reruns earlier items' checks only where the user asked, and runs the product as it is used. A case several times slower than in the last passing run is part of the result. When the user only orders the doer's steps, the item is checked once after both and the doer records the order.
+  The variable attempts_<n> counts every attempt at this work and nothing on the way back resets it; this skeleton's budget counts implementation attempts, not failed checks. The initial check in check-first mode uses no attempt. If the user budgets failed checks instead, write that counter in a custom version; do not silently treat it as an attempt budget. While it works the doer runs the tests that cover its change as often as it needs; the whole check is [check]'s job. A node that ends from the Graph's own limit or a platform error is not an attempt. "Up to N retries" allows N + 1 attempts. Count a reviewer's returns apart from the check's retries, unless the user gave one total. Reset attempts_<n> only for a new item or an explicitly separate per-round budget; returning for review or merge repairs never resets a shared total budget.
+  When the doer finds the project's or the user's check wrong, needs something outside this task, or finds the check far slower than the work needs, it does not edit the check: it asks the user in its own conversation and waits.
+  Optional, each only when the task needs it. When it changes internal routing or code, get include_source and write a custom inline variant; the fixed skeleton edges cannot be overridden by adding extra outgoing edges:
+  - New check: a check that agents wrote for this task (new tests, a new script, also one an earlier stage or run wrote) can be wrong; use new_check_loop instead, where the doer may dispute the check and the check's author settles the dispute without using the doer's attempts. When the user supplies a reference tool or expected outputs, the check derives its expected results from them rather than duplicating the reference implementation. The project's own checkers and the tools the user named are used as they are.
+  - Unsure: when the check can answer "unsure", an unsure edge that uses no attempt goes to a stronger check, or to the summary as undecided with the next experiment that would settle it.
+  - Fixed reference: base_ref is what the check compares against; before the check, a ShellNode confirms the check's own files did not change (git diff --quiet {{var.base_ref}} -- tests/) and a change goes back to the doer.
+  - Time limit: the attempt step stores started_at = Date.now() once, while it is still 0; the Decision also stops when Date.now() - started_at passes the limit.
+params:
+  do: {description: "ID of one [do] AINode that receives the attempt message by a execution edge."}
+  check: {description: "ID of the [check] node: a ShellNode with nonzero_exit result, or an AINode reviewer whose data has verdict pass or revise."}
+  out: {description: "ID of the node that runs after the check passes; it receives the passing check result."}
+  stop: {description: "ID of the first node of the stop path (a TypeScriptNode that writes why the run stopped); it receives the last failing check result."}
+  budget: {description: "Positive integer: implementation attempts allowed in total (retries + 1); not a failed-check budget."}
+variables:
+  attempts_<%_n_%>: {type: number, initial: 0}
+nodes:
+  passed_<%_n_%>:
+    kind: DecisionNode
+    label: Go on when the check passes, retry within the budget, or stop
+    code: |
+      const r = ctx.handoff as any;
+      const d = r && r.data ? r.data : {};
+      if (d.exit_code === 0 || d.verdict === "pass") return "pass";
+      return (ctx.variables.get("attempts_<%_n_%>") ?? 0) < <%_budget_%> ? "retry" : "stop";
+  attempt_<%_n_%>:
+    kind: TypeScriptNode
+    label: Count this attempt and write the doer's message from the last check
+    reads_variables: [attempts_<%_n_%>]
+    writes_variables: [attempts_<%_n_%>]
+    code: |
+      const n = (ctx.variables.get("attempts_<%_n_%>") ?? 0) + 1;
+      ctx.variables.set("attempts_<%_n_%>", n);
+      const r = ctx.handoff as any;
+      const givenPoints = r?.data?.points;
+      const points = givenPoints === undefined ? "" : "\nReviewer's points:\n" + (typeof givenPoints === "string" ? givenPoints : JSON.stringify(givenPoints));
+      const fromCheck = r && r.data && (r.data.exit_code !== undefined || r.data.verdict !== undefined);
+      const text = r && typeof r.text === "string" ? r.text : (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      const output = text ? (fromCheck ? "\nLast check output:\n" : "\n") + text : "";
+      return "Attempt " + n + " of <%_budget_%>." + output + points;
+edges:
+  <%_check_%> > passed_<%_n_%>:
+  passed_<%_n_%> > attempt_<%_n_%>: {case: retry}
+  attempt_<%_n_%> > <%_do_%>:
+  <%_do_%> > <%_check_%>:
+  passed_<%_n_%> > <%_out_%>: {case: pass}
+  passed_<%_n_%> > <%_stop_%>: {case: stop}

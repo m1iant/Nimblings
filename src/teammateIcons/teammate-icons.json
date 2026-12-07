@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "instructions": "Choose the meaning whose description fits the Teammate's role and pass its id as ui.icon_meaning to teammate.create or teammate.update. The program prefers an unused Teammate avatar of that meaning and saves it as ui.icon. Nimbling avatars come from a separate set and are assigned automatically.",
+  "meanings": [
+    {
+      "id": "implement",
+      "label": "Implement, write code",
+      "description": "Write and change code, build features, and make repairs."
+    },
+    {
+      "id": "test",
+      "label": "Test, find bugs, troubleshoot",
+      "description": "Find and reproduce bugs, diagnose failures, run regression checks, and exercise edge cases."
+    },
+    {
+      "id": "review",
+      "label": "Review, verify",
+      "description": "Independently review plans, code and deliverables, and verify acceptance criteria."
+    },
+    {
+      "id": "research",
+      "label": "Research, search, investigate",
+      "description": "Find sources and clues, investigate causes, and examine information and evidence in depth."
+    },
+    {
+      "id": "plan",
+      "label": "Lead, plan, coordinate",
+      "description": "Lead the work, plan the approach, choose direction, coordinate owners, and track delivery."
+    },
+    {
+      "id": "write",
+      "label": "Documents, presentations, visual design",
+      "description": "Draft and edit documents, lay out pages, build slides, and prepare visuals."
+    },
+    {
+      "id": "general",
+      "label": "General, collaboration",
+      "description": "Help with collaboration, operational work, automation, and repeatable tasks."
+    }
+  ],
+  "icons": [
+    {
+      "id": "lion",
+      "label": "Lion",
+      "meaning": "plan",
+      "priority": 3
+    },
+    {
+      "id": "elephant",
+      "label": "Elephant",
+      "meaning": "plan",
+      "priority": 3
+    },
+    {
+      "id": "ship-wheel",
+      "label": "Ship's Wheel",
+      "meaning": "plan",
+      "priority": 3
+    },
+    {
+      "id": "compass",
+      "label": "Navigation Compass",
+      "meaning": "plan",
+      "priority": 3
+    },
+    {
+      "id": "alarm-clock",
+      "label": "Alarm Clock",
+      "meaning": "plan",
+      "priority": 3
+    },
+    {
+      "id": "pencil",
+      "label": "Pencil",
+      "meaning": "write",
+      "priority": 3
+    },
+    {
+      "id": "set-square",
+      "label": "Set Square",
+      "meaning": "write",
+      "priority": 2
+    },
+    {
+      "id": "drawing-compass",
+      "label": "Drawing Compass",
+      "meaning": "write",
+      "priority": 2
+    },
+    {
+      "id": "caterpillar",
+      "label": "Caterpillar",
+      "meaning": "test",
+      "priority": 3
+    },
+    {
+      "id": "cockroach",
+      "label": "Cockroach",
+      "meaning": "test",
+      "priority": 3
+    },
+    {
+      "id": "ladybug",
+      "label": "Ladybug",
+      "meaning": "test",
+      "priority": 3
+    },
+    {
+      "id": "hedgehog",
+      "label": "Hedgehog",
+      "meaning": "test",
+      "priority": 2
+    },
+    {
+      "id": "wrench",
+      "label": "Wrench",
+      "meaning": "implement",
+      "priority": 3
+    },
+    {
+      "id": "bulldozer",
+      "label": "Bulldozer",
+      "meaning": "implement",
+      "priority": 2
+    },
+    {
+      "id": "robot",
+      "label": "Robot",
+      "meaning": "implement",
+      "priority": 3
+    },
+    {
+      "id": "bear",
+      "label": "Bear",
+      "meaning": "implement",
+      "priority": 3
+    },
+    {
+      "id": "ant",
+      "label": "Ant",
+      "meaning": "implement",
+      "priority": 3
+    },
+    {
+      "id": "owl",
+      "label": "Owl",
+      "meaning": "review",
+      "priority": 3
+    },
+    {
+      "id": "panda",
+      "label": "Panda",
+      "meaning": "review",
+      "priority": 3
+    },
+    {
+      "id": "turtle",
+      "label": "Turtle",
+      "meaning": "review",
+      "priority": 3
+    },
+    {
+      "id": "snail",
+      "label": "Snail",
+      "meaning": "review",
+      "priority": 2
+    },
+    {
+      "id": "magnifying-glass",
+      "label": "Magnifying Glass",
+      "meaning": "research",
+      "priority": 3
+    },
+    {
+      "id": "microscope",
+      "label": "Microscope",
+      "meaning": "research",
+      "priority": 3
+    },
+    {
+      "id": "groundhog",
+      "label": "Groundhog",
+      "meaning": "research",
+      "priority": 3
+    },
+    {
+      "id": "spider",
+      "label": "Spider",
+      "meaning": "research",
+      "priority": 2
+    },
+    {
+      "id": "frog",
+      "label": "Frog",
+      "meaning": "research",
+      "priority": 2
+    },
+    {
+      "id": "cat",
+      "label": "Cat",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "dog",
+      "label": "Dog",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "rabbit",
+      "label": "Rabbit",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "bee",
+      "label": "Bee",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "giraffe",
+      "label": "Giraffe",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "penguin",
+      "label": "Penguin",
+      "meaning": "general",
+      "priority": 3
+    },
+    {
+      "id": "crocodile",
+      "label": "Crocodile",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "duck",
+      "label": "Duck",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "parrot",
+      "label": "Parrot",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "capybara",
+      "label": "Capybara",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "rocket",
+      "label": "Rocket",
+      "meaning": "plan",
+      "priority": 2
+    },
+    {
+      "id": "satellite",
+      "label": "Satellite",
+      "meaning": "research",
+      "priority": 2
+    },
+    {
+      "id": "saturn",
+      "label": "Saturn",
+      "meaning": "research",
+      "priority": 1
+    },
+    {
+      "id": "jupiter",
+      "label": "Jupiter",
+      "meaning": "research",
+      "priority": 1
+    },
+    {
+      "id": "sports-car",
+      "label": "Sports Car",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "space-shuttle",
+      "label": "Space Shuttle",
+      "meaning": "plan",
+      "priority": 2
+    },
+    {
+      "id": "lunar-rover",
+      "label": "Lunar Rover",
+      "meaning": "research",
+      "priority": 2
+    },
+    {
+      "id": "moon",
+      "label": "Moon",
+      "meaning": "research",
+      "priority": 1
+    },
+    {
+      "id": "mars",
+      "label": "Mars",
+      "meaning": "research",
+      "priority": 1
+    },
+    {
+      "id": "submarine",
+      "label": "Submarine",
+      "meaning": "research",
+      "priority": 2
+    },
+    {
+      "id": "hot-air-balloon",
+      "label": "Hot-Air Balloon",
+      "meaning": "general",
+      "priority": 2
+    },
+    {
+      "id": "radio-telescope",
+      "label": "Radio Telescope",
+      "meaning": "research",
+      "priority": 2
+    }
+  ]
+}

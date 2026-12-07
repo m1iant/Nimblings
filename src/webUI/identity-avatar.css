@@ -1,0 +1,48 @@
+.identity-avatar {
+	display: inline-block;
+	position: relative;
+	width: 24px;
+	height: 24px;
+	flex: 0 0 auto;
+	overflow: hidden;
+	vertical-align: middle;
+	pointer-events: none;
+	user-select: none;
+}
+.identity-avatar-sheet {
+	position: absolute;
+	width: 400%;
+	height: 400%;
+	max-width: none;
+	pointer-events: none;
+}
+/* A named icon takes the pointer only to show its name on hover; clicks still reach the row or card. */
+.identity-avatar[title] { pointer-events: auto; }
+.tree-title > .identity-avatar { width: var(--tree-avatar-size, 30px); height: var(--tree-avatar-size, 30px); }
+.tab-trigger > .identity-avatar { width: 26px; height: 26px; }
+.agent-heading > .identity-avatar { width: 36px; height: 36px; }
+.tool-kind .identity-avatar, .ai-node-teammate .identity-avatar,
+.conversation-delegation-label .identity-avatar, .conversation-delegation-footer .identity-avatar,
+.blocked-ai-node-title .identity-avatar { width: 20px; height: 20px; margin-right: 5px; }
+.conversation-segment-label .identity-avatar { width: 22px; height: 22px; }
+
+.agent-avatar-picker > summary { cursor: pointer; }
+.agent-avatar-picker > summary > .identity-avatar { margin-inline: 4px; }
+.agent-avatar-options {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 42px));
+	gap: 4px;
+	margin-block: 6px;
+}
+.agent-avatar-options button {
+	padding: 2px;
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-xs, 4px);
+	background: var(--color-surface);
+}
+.agent-avatar-options button[aria-pressed="true"] { border-color: currentColor; background: var(--accent-soft); }
+.agent-avatar-options .identity-avatar { width: min(100%, 34px); height: auto; aspect-ratio: 1; }
+
+/* On a Graph card the portrait sits between the type icon and the title (graph-canvas.css); the card is
+   GRAPH_NODE_AVATAR_SPACE wider (never taller), so the title keeps its width beside it. */
+.graph-node.has-identity-avatar .graph-badge { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

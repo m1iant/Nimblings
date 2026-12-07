@@ -1,0 +1,157 @@
+/* Compact working surface approved in the upper-half HTML preview. */
+.conversation-task-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--color-muted); }
+.conversation-task-number { font-weight: 600; color: var(--color-ink); }
+.conversation-task-heading .text-button { font: inherit; }
+.top-bar { min-height: 36px; padding: 0 8px; gap: 6px; }
+.tab-strip { gap: 0; padding-block: 0; }
+.tab { height: 35px; min-width: 64px; max-width: 250px; border: 0; border-right: 1px solid var(--color-line); border-radius: 0; background: transparent; padding-left: 9px; isolation: isolate; }
+.tab:hover { background: var(--color-surface-soft); border-color: var(--color-line); }
+.tab.active { background: var(--color-surface); border-color: var(--color-line); box-shadow: inset 0 -2px var(--accent); }
+.tab-trigger { gap: 6px; font-size: 13px; }
+.tab .tab-execution { font-size: 10px; }
+.tab .shape-bang.is-animated { animation: none; }
+.tab:focus-within { outline-offset: -2px; }
+.tab[data-status-tone="success"] { --attention-color: #14824c; }
+.tab[data-status-tone="warning"] { --attention-color: #c48a15; }
+.tab[data-status-tone="danger"] { --attention-color: #cf4640; }
+.tab[data-status-tone="purple"] { --attention-color: #8d61c0; }
+.tab[data-attention="true"]::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--attention-color) 18%, transparent); animation: tab-attention 2.6s ease-in-out infinite; }
+@keyframes tab-attention { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+.top-bar .live-pill { font-size: 10px; padding: 2px 5px; white-space: nowrap; }
+.top-bar .tab-overflow-select { height: 27px; font-size: 12px; padding: 2px 6px; }
+
+/* The open conversation's status and Details sit in the top bar, right of the tabs (conversation-header.tsx); the tab names the conversation, so there is no title line. Details opens as a panel under the button. */
+.top-bar-page-actions { position: relative; flex: none; display: flex; align-items: center; }
+.top-bar-page-actions:empty { display: none; }
+.conversation-header { position: relative; flex: none; min-width: 0; min-height: 0; margin: 0; border: 0; }
+.conversation-header-line { display: flex; align-items: center; gap: 8px; min-height: 24px; min-width: 0; }
+.conversation-header-qualifier { font-size: 11px; color: var(--color-muted); white-space: nowrap; }
+.conversation-header-status { flex: none; }
+.conversation-header-status .state-chip { font-size: 11px; border: 0; background: transparent; padding: 0; }
+.conversation-header-toggle { flex: none; font-size: 12px; padding: 4px 0 4px 5px; }
+.conversation-header-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.conversation-header-details { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: auto; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: var(--radius-sm, 6px); background: var(--color-surface, #fff); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+.conversation-header-details .ai-node-briefing, .conversation-header-details .teammate-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.conversation-header-details .ai-node-task { padding-top: 0; }
+.teammate-conversation-page, .ai-node-harness-page { gap: 6px; }
+.conversation-room-notice { border: 0; border-radius: 0; background: transparent; padding: 4px 0; gap: 8px; font-size: 12px; }
+.conversation-room-notice[data-room-state="questionnaire"], .conversation-room-notice[data-room-state="waiting_reply"] { background: transparent; }
+
+/* A confirmed same-Turn Guide, distinct from the optimistic input and ordinary messages. */
+.conversation-guide-marker {
+	display: block;
+	width: fit-content;
+	margin: 8px 12px 0;
+	padding: 0 6px;
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm, 6px);
+	background: var(--color-surface);
+	color: var(--color-ink-soft);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+:root[data-theme="notebook"] .conversation-guide-marker {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--nb-you-ink);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.conversation-segment-row { padding-inline: 8px; }
+.conversation-segment-row[data-segment-edge~="first"] { border-radius: 0; padding-top: 6px; }
+.conversation-segment-row[data-segment-edge~="last"] { border-radius: 0; padding-bottom: 8px; }
+.conversation-segment-row[data-segment-color="0"] { --segment-tint: color-mix(in srgb, #7dd3fc 5%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="1"] { --segment-tint: color-mix(in srgb, #fcd34d 5%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="2"] { --segment-tint: color-mix(in srgb, #86efac 5%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="3"] { --segment-tint: color-mix(in srgb, #5eead4 5%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="4"] { --segment-tint: color-mix(in srgb, #c4b5fd 5%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="5"] { --segment-tint: color-mix(in srgb, #cbd5e1 10%, var(--color-surface, #fff)); }
+.conversation-segment-label { align-self: stretch; background: transparent; border: 0; border-radius: 0; padding: 0; flex-wrap: wrap; gap: 5px 8px; color: var(--color-ink-soft); }
+.conversation-segment-node { font-weight: 600; }
+.conversation-visit-number { font-size: 11px; color: var(--color-muted); white-space: nowrap; }
+.conversation-segment-label .identity-avatar { width: 20px; height: 20px; }
+
+/* A separate, non-interactive layer preserves selection and guard hit areas. */
+/* Running is shown by the green fill and the moving line; no extra frame. */
+.graph-node.current[data-running="true"] { outline: none; animation: none; }
+.graph-running-halo { position: absolute; inset: -5px; border-radius: inherit; pointer-events: none; z-index: -1; background: rgb(45 193 111 / var(--running-halo-fill, 0)); box-shadow: 0 0 var(--running-halo-blur, 18px) var(--running-halo-spread, 9px) rgb(35 197 110 / var(--running-halo-alpha, .65)); animation: graph-running-halo 2.2s ease-in-out infinite; }
+@keyframes graph-running-halo { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+.graph-motion-paused .graph-running-halo { animation-play-state: paused; }
+/* Waiting for the user: the same pulse in the warning yellow of the "!" marker; it replaces the green one. */
+.graph-node.current[data-needs-user="true"] { outline: 2px solid var(--status-warning-fg); outline-offset: 3px; animation: none; }
+.graph-running-halo[data-tone="input"] { background: rgb(242 207 109 / var(--running-halo-fill, 0)); box-shadow: 0 0 var(--running-halo-blur, 18px) var(--running-halo-spread, 9px) rgb(234 179 8 / calc(var(--running-halo-alpha, .65) + .05)); }
+.graph-node-running-label.graph-node-needs-user-label { border-color: var(--status-warning-line); background: var(--status-warning-bg); color: var(--status-warning-fg); }
+.flow-execution-details { margin-top: 12px; }
+.flow-execution-details > summary { cursor: pointer; font-size: 12px; color: var(--color-muted); }
+.flow-execution-details .detail-grid { margin-top: 8px; }
+.flow-execution-details .shell-command-code { margin-top: 8px; }
+.flow-output-stderr { color: var(--status-danger-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+	.top-bar .live-pill { max-width: 60px; overflow: hidden; text-overflow: ellipsis; }
+	.conversation-header-line { flex-wrap: wrap; gap: 2px 6px; padding: 5px 0; }
+	.conversation-header-line > h2 { flex: 1; }
+	.conversation-header-qualifier { order: 5; flex-basis: 100%; padding-left: 30px; }
+	.conversation-header-status { margin-left: 0; max-width: 42%; }
+	.conversation-header-status .state-chip { white-space: normal; }
+}
+
+.conversation-header-details[hidden] { display: none; }
+
+.graph-node:is(.diamond, .input, .output) > .graph-running-halo { transform: none; }
+
+/* A parallel branch that reached its join (graph-edge.tsx): a stopped dot and a bar at the door, until the join starts. */
+.graph-join-arrival { pointer-events: none; --arrival-color: #15803d; }
+.graph-join-arrival.outcome-failed { --arrival-color: #dc2626; }
+.graph-join-arrival-dot { fill: var(--arrival-color); stroke: #fff; stroke-width: 1.5px; pointer-events: visiblePainted; }
+.graph-join-arrival-bar { stroke: var(--arrival-color); stroke-width: 3px; stroke-linecap: round; }
+
+/* A node's returned result (its text, then its data as JSON) is set apart from the conversation's
+   prose: a tinted box with a green-grey rule, headed "Result". */
+.message-row.conversation-turn.conversation-final-result .message-bubble { border: 1px solid #d6e2da; border-left: 3px solid #7c9f8a; border-radius: var(--radius-sm, 6px); background: #f6f9f7; padding: 8px 14px 10px; }
+.message-row.conversation-turn.conversation-final-result .message-bubble::before { content: "Result"; display: block; margin-bottom: 4px; color: #4f7360; font-size: 11px; font-weight: 600; }
+
+
+/* The top bar's Messages list (conversation-inputs-navigator.tsx): every input of the open
+   conversation, oldest first; choosing one scrolls the conversation to it. Same in both themes. */
+.top-bar-page-actions { gap: 14px; }
+.conversation-inputs-navigator { position: relative; flex: none; }
+.conversation-inputs-toggle { flex: none; font-size: 12px; padding: 4px 0; }
+.conversation-inputs-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.conversation-inputs-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(520px, calc(100vw - 32px)); max-height: min(70vh, 640px); padding: 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm, 6px); background: var(--color-surface, #fff); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+.conversation-inputs-filter { box-sizing: border-box; width: 100%; padding: 5px 8px; border: 1px solid var(--color-line); border-radius: var(--radius-sm, 6px); font: inherit; font-size: 13px; }
+.conversation-inputs-panel > p { margin: 4px 2px; font-size: 13px; }
+.conversation-inputs-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.conversation-input-entry { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.conversation-input-entry:is(:hover, :focus-visible) { background: var(--color-surface-muted, #f2f5f8); }
+.conversation-input-entry:focus-visible { outline: 2px solid var(--accent, #2552a3); outline-offset: -2px; }
+.conversation-input-entry-source { flex: none; max-width: 30%; overflow: hidden; color: var(--color-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-input-entry-time { flex: none; margin-left: auto; color: var(--color-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.conversation-input-entry-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--color-ink, #17191c); font-size: 13px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-jump-status { padding: 2px 0; font-size: 12px; }
+/* The row a Messages entry led to, marked for a moment. */
+.conversation-jump-target { animation: conversation-jump-flash 1.5s ease-out; }
+@keyframes conversation-jump-flash { 0%, 40% { box-shadow: 0 0 0 3px rgba(37, 82, 163, 0.35); } 100% { box-shadow: 0 0 0 3px rgba(37, 82, 163, 0); } }
+@media (prefers-reduced-motion: reduce) { .conversation-jump-target { animation: none; outline: 2px solid rgba(37, 82, 163, 0.45); outline-offset: 2px; } }
+/* A narrow window keeps the tabs on the top bar's first line; the page's status, Details and
+   Messages move to a second line, right-aligned. */
+@media (max-width: 760px) {
+	.top-bar:has(> .top-bar-page-actions:not(:empty)) { flex-wrap: wrap; row-gap: 2px; }
+	.top-bar-page-actions { order: 10; flex: 1 0 100%; justify-content: flex-end; }
+}
+
+/* A Guard sent the work back and a repair attempt follows: a step of the node, in the warning yellow, not a failure. */
+.conversation-failure.conversation-guard-rejected .message-bubble {
+	border-color: var(--status-warning-line);
+	background: color-mix(in srgb, var(--status-warning-bg) 60%, white);
+	color: var(--status-warning-fg);
+}
+
+/* Reserve both fade edges even for the first and last active tabs. */
+.tab-strip { padding-inline: 14px; }
+.tab-strip::after { content: ""; flex: 0 0 14px; }
+.runtime-notice-correction pre { white-space: pre-wrap; overflow-wrap: anywhere; }

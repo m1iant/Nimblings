@@ -1,0 +1,41 @@
+id: stop_path
+title: >-
+  Stop path
+summary: >-
+  The one place where a spent budget or a blocker stops the run, asks the user and ends at Stopped.
+use_when: >-
+  Any Graph whose loops have budgets or whose checks can find a blocker the run cannot fix; every such exit leads here.
+avoid_when: >-
+  The user already said what happens when a budget runs out (for example list what did not pass in the summary), or the Graph has no budgets or blockers.
+tags: [stop, ask user, budget spent, blocker, question, stopped]
+cost: >-
+  Zero model calls while the run goes well; one AINode visit (the question) when it stops.
+pros: >-
+  One question path for the whole Graph; the user's decision is recorded and the run can continue from the stopped step.
+cons: >-
+  None for a Graph with budgets; unneeded when nothing can stop.
+guide: |
+  The budgets and blockers that Decisions detect all lead to note_<n>, which writes which stage stopped and why (from the result it received; read variables in your own version when the reason needs them), then to ask_<n>, an AINode that asks the user in plain text and waits, records the user's decision and ends the run at the Stopped EndNode. You then apply that decision and continue the run from the stopped step (graph.run continue_from_node_run_id), so each stop needs no question path of its own.
+  A stop inside a parallel branch does not leave the branch: the branch hands the join a result that says it stopped and why, and a Decision after the join sends it here. Only a question that belongs to a single loop may resume work in the run, and then it is that loop's own step. Do not give every AINode a ready-or-blocked verdict in case it gets stuck: an AINode that cannot go on asks the user itself and waits.
+  When the stop comes from a platform error (a failed model call, a node error, a timeout) rather than from the work, the note says so in plain words and that rerunning the step is likely enough; it does not present the error text as a defect in the work.
+  An AINode that needs the user for its own work asks in its own conversation and stays open; it does not need this path.
+params:
+  end: {description: "ID of the Stopped EndNode (write it yourself: {kind: EndNode, label: Stopped with the user's decision})."}
+nodes:
+  note_<%_n_%>:
+    kind: TypeScriptNode
+    label: Write which step stopped and why for the question to the user
+    code: |
+      const r = ctx.handoff as any;
+      const text = r && typeof r.text === "string" ? r.text : (typeof ctx.handoffText === "string" ? ctx.handoffText : "");
+      const points = r?.data?.points;
+      const detail = points === undefined ? "" : "\nReviewer's points:\n" + (typeof points === "string" ? points : JSON.stringify(points));
+      return "The run stopped before finishing. Last result:\n" + text + detail;
+  ask_<%_n_%>:
+    kind: AINode
+    label: Ask the user how to go on and record the decision
+    initial_prompt: |
+      Ask the user about the problem in the incoming message: write to them in plain text and end your reply without completing, so the task waits for their answer. Quote failing checks and reviewers' points exactly as given. Complete with text recording the user's decision.
+edges:
+  note_<%_n_%> > ask_<%_n_%>:
+  ask_<%_n_%> > <%_end_%>:

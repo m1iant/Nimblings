@@ -1,0 +1,81 @@
+id: board_lane
+title: >-
+  Task board lane
+summary: >-
+  One lane of a task board; use it once per lane, each copy takes items from the board until none is left.
+use_when: >-
+  Together with task_board, one copy per lane (uses with 2 to 4 entries).
+avoid_when: >-
+  Without task_board.
+tags: [lane, worker, task board, parallel]
+cost: >-
+  Claim and record are code; the model calls are those of the per-item work you put in each lane.
+pros: >-
+  Lanes stay identical; a lane that finishes early takes the next item.
+cons: >-
+  The per-item work must also be written once per lane: write it as your own template with <%_n_%> in its IDs and use it as many times as there are lanes, in the same order.
+guide: |
+  Each copy n: claim_<n> (TypeScriptNode, the lane loop's first node: moves the next item from todo to taken under lane_<n>, sets current[lane_<n>] = item, returns the item or "none") → has_<n> (DecisionNode): an item → your per-item work, whose first node is the param work and last node work_end (each lane's own copy); none → finished_<n> → the join by the named execution edge lane_<n>. After the work, record_<n> marks the item done with "passed" or "failed" (from the result it receives: exit_code 0 or verdict pass) and goes back to claim_<n>.
+  Write the per-item work as your own template (for example nodes msg_<%_n_%>, work_<%_n_%>, check_<%_n_%> ...) and use it once per lane in the same order, so copy n of your work belongs to lane n. A ShellNode in lane n reads the item as {{var.<current>.lane_<n>}}. A count_loop per lane can send out directly to record_<n> and stop to a TypeScriptNode that returns JSON.stringify(ctx.handoff ?? null); set work_end to that TypeScriptNode, whose automatic return edge reaches record_<n>. record_<n> accepts a check's {text, data} envelope directly or its JSON serialization from this return step. Reset the loop's attempts only when the message step starts a new item. Do not give count_loop's out and stop the same node: that writes a duplicate edge.
+  A lane holds no parallel section of its own and reaches no EndNode; a stop inside a lane goes to record_<n> as "failed", and the Decision after the join sends it to the stop path. The stock board stores statuses only; when the summary needs failure reasons, retain them in the per-item result files or extend the board with short reasons.
+params:
+  board: {description: "Name of the board variable of the task_board (board_1 for the first task_board)."}
+  current: {description: "Name of its current variable (current_1)."}
+  fork: {description: "ID of the task_board fork (fork_1)."}
+  join: {description: "ID of the task_board join (join_1)."}
+  work: {description: "ID of the first node of this lane's per-item work (for lane 2 of your own per-item template: msg_2)."}
+  work_end: {description: "ID of the last node of this lane's per-item work; it leads to record_<n>."}
+nodes:
+  claim_<%_n_%>:
+    kind: TypeScriptNode
+    label: Lane <%_n_%> takes the next item from the task board
+    loop_label: Take the next item
+    reads_variables: [<%_board_%>, <%_current_%>]
+    writes_variables: [<%_board_%>, <%_current_%>]
+    code: |
+      const b = ctx.variables.get("<%_board_%>") as any;
+      const todo = ((b.todo ?? []) as unknown[]).map(String);
+      const item = todo[0];
+      if (item === undefined) return "none";
+      ctx.variables.set("<%_board_%>", { todo: todo.slice(1), taken: { ...(b.taken ?? {}), [item]: "lane_<%_n_%>" }, done: b.done ?? {} });
+      const current = { ...((ctx.variables.get("<%_current_%>") ?? {}) as Record<string, string>) };
+      current["lane_<%_n_%>"] = item;
+      ctx.variables.set("<%_current_%>", current);
+      return item;
+  has_<%_n_%>:
+    kind: DecisionNode
+    label: Lane <%_n_%> works on its item or stops when none is left
+    code: |
+      const b = ctx.variables.get("<%_board_%>") as any;
+      return Object.values(b.taken ?? {}).includes("lane_<%_n_%>") ? "work" : "none";
+  record_<%_n_%>:
+    kind: TypeScriptNode
+    label: Mark the item of lane <%_n_%> done on the task board
+    reads_variables: [<%_board_%>]
+    writes_variables: [<%_board_%>]
+    code: |
+      const b = ctx.variables.get("<%_board_%>") as any;
+      const taken = { ...((b.taken ?? {}) as Record<string, string>) };
+      const item = Object.keys(taken).find((k: string) => taken[k] === "lane_<%_n_%>") ?? "";
+      delete taken[item];
+      let r = ctx.handoff as any;
+      if (typeof r === "string") {
+        try { r = JSON.parse(r); } catch { r = null; }
+      }
+      const d = r && r.data ? r.data : {};
+      const status = d.exit_code === 0 || d.verdict === "pass" ? "passed" : "failed";
+      ctx.variables.set("<%_board_%>", { todo: b.todo ?? [], taken, done: { ...(b.done ?? {}), [item]: status } });
+      return item;
+  finished_<%_n_%>:
+    kind: TypeScriptNode
+    label: Report that lane <%_n_%> found nothing left
+    code: |
+      return "lane_<%_n_%> finished";
+edges:
+  <%_fork_%> > claim_<%_n_%>:
+  claim_<%_n_%> > has_<%_n_%>:
+  has_<%_n_%> > <%_work_%>: {case: work}
+  has_<%_n_%> > finished_<%_n_%>: {case: none}
+  <%_work_end_%> > record_<%_n_%>:
+  record_<%_n_%> > claim_<%_n_%>:
+  finished_<%_n_%> > <%_join_%>: {input: lane_<%_n_%>}

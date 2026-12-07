@@ -1,0 +1,467 @@
+/* ===== Shared tokens, quiet success and button hierarchy ===== */
+:root {
+	--font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+	line-height: 1.55;
+	--color-page: #f6f8fb;
+	--color-line: #e3e8ef;
+	--ok-ink: #1f7a4d;
+}
+.eyebrow { text-transform: none; letter-spacing: 0; }
+
+/* Conversation body: a reply spans the conversation; only running prose keeps a reading measure,
+   left-aligned, while code, tables, tool rows and details use the whole width. */
+.conversation-turn.assistant .message-bubble { width: 100%; }
+.conversation-turn.assistant .message-content :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) { max-width: 880px; }
+.message-content { font-size: 15px; line-height: 1.6; }
+/* Inline code only: inside a code block the line spans are blocks, so a tinted inline <code> leaves empty grey slivers above and below. */
+.message-content :not(pre) > code { background: #eef2f6; border: 0; padding: 1px 5px; border-radius: var(--radius-xs); font-size: 0.92em; }
+.conversation-turn.assistant[data-message-phase="commentary"] .message-content { color: var(--color-muted); font-size: 14px; }
+
+/* Thinking is one current activity line, never a transcript disclosure. */
+.conversation-working[data-thinking] .working-bubble { width: min(880px, 100%); min-width: 0; overflow: hidden; align-items: center; }
+.turn-activity-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
+.turn-activity-text > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-activity-text:has(.turn-activity-summary) > span:first-child { flex-shrink: 0; }
+.turn-activity-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--color-ink-soft); }
+.turn-activity-summary::before { content: "·"; margin-inline-end: 6px; }
+.turn-activity-summary-title { font-weight: 600; color: var(--color-ink); }
+
+/* Refusal: the provider declined; the body is its own wording, marked plainly */
+.conversation-turn.assistant.conversation-refusal .message-bubble { border-left: 2px solid var(--status-danger-fg); padding-left: 12px; }
+.conversation-refusal-eyebrow { color: var(--status-danger-fg); }
+.conversation-compaction { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--color-muted); font-size: 12px; line-height: 1.4; }
+.conversation-compaction::before, .conversation-compaction::after { content: ""; flex: 1 1 24px; border-top: 1px dashed var(--color-line); }
+.conversation-compaction-label { font-weight: 600; color: var(--color-ink-soft); white-space: nowrap; }
+.conversation-compaction-sizes { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Tool rows: routine success is quiet; detail is a link, not a boxed button */
+.tool-line { min-height: 34px; gap: 10px; }
+.tool-line .tool-kind { font-size: 13px; font-weight: 500; color: var(--color-ink-soft); }
+.tool-duration { font-size: 11px; color: var(--color-faint); font-variant-numeric: tabular-nums; }
+/* The "Move to background" control (and its marker) under a running call's line, outside the line's grid. */
+.tool-row-actions { display: flex; align-items: center; gap: 8px; padding: 2px 8px 4px 28px; font-size: 12px; }
+.tool-result { min-width: 0; border: 0; background: transparent; padding: 0; border-radius: 0; font-size: 12px; font-weight: 500; color: var(--color-faint); }
+.tool-result.ok { color: var(--ok-ink); font-size: 0; }
+.tool-result.ok::before { content: "✓"; font-size: 13px; }
+.tool-result.fail { color: var(--status-danger-fg); }
+.tool-result.run { color: var(--status-success-fg); }
+.tool-result.fail::before { content: "✕\00a0"; }
+.tool-line > .text-button, .tool-line .text-button { border-color: transparent; background: transparent; padding: 0 2px; color: var(--color-muted); font-weight: 500; font-size: 12px; }
+.tool-line:hover .text-button, .tool-line .text-button:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.transcript-tool-detail { margin-left: 28px; padding: 8px 10px 10px; background: #f8fafc; border-radius: var(--radius-sm); }
+
+/* Button hierarchy: one filled primary per page, the rest are text buttons */
+.text-button:not(.danger) { border-color: transparent; background: transparent; }
+.text-button:not(.danger):hover:not(:disabled) { background: var(--accent-soft); }
+.composer-actions .text-button, .input-control-row .text-button { border-color: transparent; }
+
+/* Status words: success states are quiet, policy chips are plain text */
+.state-chip.success { background: transparent; border-color: transparent; color: var(--ok-ink); padding-left: 0; }
+.state-chip.success::before { content: "✓\00a0"; }
+.state-chip.profile, .state-chip.profile.success, .state-chip.profile.warning { background: transparent; border-color: transparent; color: var(--color-muted); padding-left: 0; font-weight: 500; }
+.state-chip.profile::before { content: none; }
+.state-chip, .live-pill { border-radius: var(--radius-xs); font-weight: 500; }
+
+/* Tabs: object first; category only where it disambiguates (Run N) */
+.tab.tab-kind-operation .tab-type, .tab.tab-kind-graph .tab-type, .tab.tab-kind-variable .tab-type, .tab.tab-kind-typescript-source .tab-type { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tab.tab-kind-flowrun .tab-type { order: 2; margin-left: 4px; color: var(--color-muted); font-size: 12px; }
+.tab.tab-kind-flowrun .tab-type::before { content: "· "; }
+.tab-trigger .tab-label { max-width: 150px; }
+.tab-kind-ai-node .tab-category { display: none; }
+.tab-kind-ai-node .tab-label { min-width: 64px; }
+.tab-kind-ai-node .tab-execution { color: var(--color-muted); font-size: 11px; }
+.tab-kind-ai-node .tab-close { flex-shrink: 0; }
+
+/* Sidebar: Flow run rows are tree rows, not buttons */
+.tree-title[data-tree-kind="flow"] { border-color: transparent; background: transparent; box-shadow: none; }
+.tree-title[data-tree-kind="flow"]:hover { background: var(--color-surface-soft); }
+
+/* Graph: one background system, calmer completed nodes */
+.graph-canvas { background: #fafbfd; }
+.graph-node.success { background: #eef7f1; border-color: #b9dcc6; }
+.graph-node.is-running { background: #eef7f1; border-color: #b9dcc6; color: #124c31; }
+
+/* Read-only JSON keeps the structure visible without a stack of nested cards. */
+.json-document-viewer { min-width: 0; }
+.json-document-mode { margin: 0 0 3px 8px; font-size: 11px; }
+.json-tree { min-width: 0; width: 100%; overflow: auto; background: transparent; padding: 4px 0; color: var(--color-ink); }
+.json-tree-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; color: var(--color-muted); font-size: 11px; }
+.json-tree-toolbar > span { margin-right: auto; font-weight: 600; }
+.json-tree-toolbar button { border: 0; background: transparent; padding: 2px 4px; color: var(--accent); font: inherit; cursor: pointer; }
+.json-tree-toolbar button:hover, .json-tree-toolbar button:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.json-tree-line { display: flex; align-items: flex-start; min-width: 0; min-height: 24px; gap: 5px; font: 12px/1.6 var(--font-mono); }
+.json-tree-toggle, .json-tree-toggle-spacer { display: inline-flex; flex: 0 0 18px; width: 18px; height: 20px; align-items: center; justify-content: center; }
+.json-tree-toggle { border: 0; background: transparent; padding: 0; color: var(--color-muted); cursor: pointer; }
+.json-tree-toggle:hover, .json-tree-toggle:focus-visible { color: var(--accent); }
+.json-tree-key { flex: 0 0 auto; color: #45546b; white-space: pre-wrap; overflow-wrap: anywhere; }
+.json-tree-colon { color: var(--color-muted); }
+.json-tree-summary { color: var(--color-muted); }
+.json-tree-value { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.json-tree-value.string { color: #0c6847; }
+.json-tree-value.number, .json-tree-value.boolean { color: #245ba5; }
+.json-tree-value.null { color: var(--color-muted); }
+.json-tree-children { margin-left: 10px; border-left: 1px solid #dbe4ed; padding-left: 8px; }
+
+/* FlowRun: single output shows its content clue beside the label */
+.flow-output > summary[data-clue]::after { content: attr(data-clue); margin-left: 8px; color: var(--color-muted); font-weight: 400; }
+.flow-run-time { color: var(--color-muted); }
+
+/* Shell detail: finished output scrolls with the page */
+.operation-output-block > .output-preview { max-height: none; }
+
+/* Teammates empty state */
+.teammates-empty { display: grid; gap: 12px; justify-items: start; max-width: 560px; }
+.teammates-empty p { margin: 0; color: var(--color-muted); }
+
+/* Execution tabs keep their context in a compact header above the transcript. */
+.ai-node-harness-page { gap: 8px; }
+.ai-node-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; }
+.ai-node-header h2 { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.ai-node-header .agent-heading { gap: 8px; flex-wrap: wrap; }
+.ai-node-header .ai-node-briefing { grid-column: 1 / -1; }
+.ai-node-task { padding-top: 3px; }
+.hosted-search-row .tool-line.transcript-runtime-line { grid-template-columns: minmax(0, 1fr) auto; }
+.hosted-search-detail { overflow-wrap: anywhere; }
+.hosted-search-detail p { margin: 4px 0; }
+.hosted-search-detail ul { margin: 4px 0; padding-left: 18px; }
+
+.hosted-search-row > summary { list-style: none; cursor: pointer; }
+.hosted-search-row > summary::-webkit-details-marker { display: none; }
+.hosted-search-row > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hosted-search-row[open] .hosted-search-chevron { transform: rotate(90deg); }
+
+
+/* Teammate conversation segments: each AINode visit gets one of six soft tints, none from the red family (a red or pink
+   background reads as an error); direct chat keeps the plain background.
+   Each row of a visit has its own tinted wrapper; a row after the first reaches up over the list gap so the visit reads as one block. */
+.conversation-segment-row {
+	--segment-tint: var(--segment-tint-0);
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	background: var(--segment-tint);
+	padding: 0 12px;
+	margin: 0 -4px;
+}
+.conversation-segment-row:not([data-segment-edge~="first"]) { margin-top: -14px; padding-top: 14px; }
+.conversation-segment-row[data-segment-edge~="first"] { border-top-left-radius: 12px; border-top-right-radius: 12px; padding-top: 10px; }
+.conversation-segment-row[data-segment-edge~="last"] { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; padding-bottom: 12px; }
+/* Consecutive tool rows of one visit stay joined, as they do in plain chat. */
+.conversation-segment-row:has(> .transcript-tool-row) + .conversation-segment-row:not([data-segment-edge~="first"]):has(> .transcript-tool-row:first-child) { padding-top: 0; }
+.conversation-segment-row[data-segment-color="0"] { --segment-tint: color-mix(in srgb, #7dd3fc 18%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="1"] { --segment-tint: color-mix(in srgb, #fcd34d 20%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="2"] { --segment-tint: color-mix(in srgb, #86efac 20%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="3"] { --segment-tint: color-mix(in srgb, #5eead4 22%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="4"] { --segment-tint: color-mix(in srgb, #c4b5fd 20%, var(--color-surface, #fff)); }
+.conversation-segment-row[data-segment-color="5"] { --segment-tint: color-mix(in srgb, #cbd5e1 45%, var(--color-surface, #fff)); }
+.conversation-segment-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	align-self: flex-start;
+	font-size: 12px;
+	color: var(--color-text-muted, #475569);
+	background: color-mix(in srgb, var(--segment-tint) 60%, #fff);
+	border: 1px solid color-mix(in srgb, var(--segment-tint) 80%, #94a3b8);
+	border-radius: 999px;
+	padding: 2px 10px;
+}
+.conversation-segment-label .text-button { padding: 0 2px; font-size: 12px; }
+.conversation-interrupt-control { display: inline-flex; align-items: center; gap: 8px; }
+.conversation-interrupt-button { color: var(--color-warning-text, #92400e); }
+.conversation-interrupt-button:disabled { color: var(--color-ink-soft); }
+.interrupt-unavailable-reason { font-size: 12px; }
+/* Resume of a cut-off Captain reply sits in the Send row, not as a boxed card. */
+.input-control-row .captain-resume-control { border: 0; background: none; padding: 0; }
+.failed-flow-restart { align-items: center; gap: 10px; }
+
+/* The Teammate working in a node right now: a small name pill on the node. */
+.graph-badge.teammate {
+	border-radius: 999px;
+	background: color-mix(in srgb, #7dd3fc 28%, #fff);
+	border: 1px solid color-mix(in srgb, #0ea5e9 45%, #fff);
+	color: #0c4a6e;
+	font-weight: 600;
+}
+
+/* A delegated Turn (agent.spawn into this Conversation): who assigned it on top, where the result went at the bottom. */
+.conversation-delegation-row { display: flex; flex-direction: column; gap: 8px; border-left: 3px solid var(--status-info-line, #9ec5f5); padding-left: 10px; margin-left: -13px; }
+/* Join the rows of one task while keeping the list's spacing between tasks. */
+.conversation-delegation-row:not([data-segment-edge~="first"]) { margin-block-start: calc(-1 * var(--message-list-gap)); }
+.conversation-delegation-label, .conversation-delegation-footer { font-size: 12px; color: var(--color-text-muted, #475569); }
+.conversation-delegation-label { align-self: flex-start; border: 1px solid var(--status-info-line, #9ec5f5); background: var(--status-info-bg, #eef5fd); border-radius: 999px; padding: 2px 10px; }
+.conversation-delegation-parent { font-weight: 600; color: var(--color-ink, #1f2937); }
+.conversation-delegation-footer { border-top: 1px dashed var(--color-line, #e2e8f0); padding-top: 6px; }
+.conversation-delegation-row[data-delegation-status="failed"] .conversation-delegation-footer { color: var(--status-danger-fg, #b42318); }
+.conversation-closed-note { border: 1px solid var(--color-line, #e2e8f0); border-radius: 8px; padding: 8px 12px; margin-top: 8px; }
+
+/* AINodes that wait for the person: one row each, answered in the node's conversation. */
+.blocked-ai-nodes {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: min(680px, 100%);
+	padding: 10px 12px;
+	border: 1px solid #f2d58a;
+	border-radius: 10px;
+	background: #fffbea;
+}
+.blocked-ai-node {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	padding-top: 6px;
+	border-top: 1px solid #f4e3b4;
+}
+.blocked-ai-node:first-of-type {
+	padding-top: 0;
+	border-top: 0;
+}
+.blocked-ai-node-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+}
+.blocked-ai-node-title time {
+	font-size: 12px;
+}
+.blocked-ai-node-preview {
+	display: -webkit-box;
+	overflow: hidden;
+	margin: 0;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	color: var(--color-ink-soft);
+	font-size: 13px;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* Above an agent's message box: the node room it is in, so a message's destination is plain. */
+.conversation-room-notice {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 6px 10px;
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	background: var(--color-surface-soft);
+	color: var(--color-ink-soft);
+	font-size: 13px;
+}
+.conversation-room-notice[data-room-state="questionnaire"],
+.conversation-room-notice[data-room-state="waiting_reply"] {
+	border-color: #f2d58a;
+	background: #fffbea;
+}
+
+/* An item can show its name together with a room or other secondary text. */
+.tree-item-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+.tree-item-room {
+	overflow: hidden;
+	color: var(--color-muted);
+	font-size: 11px;
+	line-height: 1.3;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Loops and parallel sections drawn behind the Graph (graph-regions.tsx). */
+.graph-regions {
+	position: absolute;
+	inset: 0 auto auto 0;
+	z-index: -1;
+	pointer-events: none;
+}
+
+.graph-region {
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	border-radius: 18px;
+}
+
+/* Loops are blue dashed boxes (their return edges are blue dashed too); parallel lanes are orange dashed. */
+.graph-region.loop {
+	border: 2px dashed #1c7ed6;
+	background: rgba(28, 126, 214, 0.05);
+}
+
+.graph-region.loop.depth-odd {
+	border-color: #1971c2;
+	background: rgba(28, 126, 214, 0.08);
+}
+
+.graph-region.parallel {
+	border: 2px dashed #e8590c;
+	background: rgba(232, 89, 12, 0.04);
+}
+
+.graph-region.branch {
+	border: 1.5px dashed rgba(14, 140, 150, 0.6);
+	border-radius: 14px;
+	background: rgba(255, 255, 255, 0.55);
+}
+
+.graph-region-titles {
+	position: absolute;
+	inset: 0 auto auto 0;
+	pointer-events: none;
+}
+
+.graph-region-title {
+	position: absolute;
+	left: 0;
+	top: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	box-sizing: border-box;
+	padding: 1px 8px;
+	border-radius: 8px;
+	background: rgba(243, 248, 255, 0.95);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 15px;
+	font-weight: 650;
+	line-height: 20px;
+	color: #1864ab;
+}
+
+.graph-region-title.parallel {
+	background: rgba(255, 245, 238, 0.95);
+	color: #c2410c;
+}
+
+.graph-region-title.branch {
+	background: rgba(240, 252, 253, 0.95);
+	color: #0b6f78;
+}
+
+.graph-region-title.branch {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.graph-region-title.unnamed {
+	font-style: italic;
+	font-weight: 600;
+}
+
+.graph-region-icon {
+	font-size: 17px;
+}
+
+/* Visit count beside a node: how many times the Run has reached it. */
+.graph-node-visit {
+	position: absolute;
+	top: -9px;
+	right: -9px;
+	z-index: 3;
+	min-width: 20px;
+	border: 1px solid var(--status-neutral-line);
+	border-radius: 999px;
+	background: var(--color-surface);
+	padding: 2px 5px;
+	color: var(--color-ink-soft);
+	font-size: 10px;
+	font-weight: 700;
+	line-height: 1;
+	text-align: center;
+	white-space: nowrap;
+}
+/* A diamond is a rotated square: the middle of its top-right side, clear of the handles at the corners. */
+.graph-node.diamond > .graph-node-visit { top: -10px; right: calc(50% - 10px); }
+.graph-focus-running.on { background: var(--accent-soft); color: var(--accent); }
+
+/* Visual playback of a Run: nothing is sent; live trails are hidden while it plays. */
+.graphPlaybackActive .graph-edge-direction { display: none; }
+.graph-node.graphPlaybackPending { opacity: .42; }
+.graph-edge[data-playback="idle"] { opacity: .45; }
+.graph-edge[data-playback="travelled"] { stroke-width: 2.2; }
+.graph-edge[data-playback="moving"] { stroke-width: 2.6; }
+.graphPlaybackInk { fill: none; stroke: #1f9d63; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(31, 157, 99, .45)); }
+.graphPlaybackRan {
+	position: absolute;
+	border: 1px solid #8fd1ab;
+	border-radius: 4px;
+	background: #effaf3;
+	padding: 3px 8px;
+	color: #0f6b3d;
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1.25;
+	white-space: nowrap;
+	pointer-events: none;
+}
+/* Sits above the bottom-left view actions so neither covers the other. */
+/* Clear of the view actions below it: their height (about 40px) plus a 12px gap (B6). */
+.react-flow__panel.graphPlaybackControls { margin-bottom: 64px; }
+.graphPlaybackControls { display: grid; gap: 4px; max-width: min(720px, calc(100% - 32px)); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 8px; padding: 6px 8px; box-shadow: var(--shadow-panel); }
+.graphPlaybackButtons { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
+.graphPlaybackSpeed { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12px; color: var(--color-ink-soft); }
+.graphPlaybackSpeed select { font: inherit; font-size: 12px; }
+.graphPlaybackCount { margin: 0 6px; min-width: 9ch; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.graphPlaybackInspector { margin: 4px 0 8px; font-size: 12px; }
+/* The step caption: one fixed line across the top of the canvas, apart from the controls; the finder moves below it. */
+.react-flow__panel.graphPlaybackTitle { top: 0; left: 0; right: 0; margin: 0; height: 30px; display: flex; align-items: center; padding: 0 12px; background: color-mix(in srgb, var(--color-surface) 92%, transparent); border-bottom: 1px solid var(--color-line); box-sizing: border-box; pointer-events: auto; }
+.graphPlaybackCaption { margin: 0; min-width: 0; font-size: 13px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graphPlaybackActive .react-flow__panel.graph-finder { margin-top: 40px; }
+
+/* Empty string, null and unset: one marker style, apart from ordinary text that says the same words. */
+.value-marker {
+	display: inline-block;
+	padding: 0 4px;
+	border: 1px dashed var(--color-line-strong);
+	border-radius: 4px;
+	color: var(--color-muted);
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	font-style: normal;
+	line-height: 1.35;
+}
+.value-string-json {
+	margin-left: 6px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--color-surface-soft);
+	color: var(--color-muted);
+	font-size: 0.85em;
+	font-style: normal;
+}
+
+.conversation-earlier-steps {
+	padding: 6px 0;
+	color: var(--color-muted);
+	font-size: 12px;
+	text-align: center;
+}
+
+.tree-flow-stop-control {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+	margin-inline: 2px;
+}
+
+.tree-flow-stop {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+}
+

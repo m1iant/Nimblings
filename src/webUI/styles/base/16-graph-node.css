@@ -1,0 +1,284 @@
+.graph-node {
+	position: relative;
+	display: flex;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	overflow: visible;
+	border: 2px solid #7891ac;
+	border-radius: var(--radius-md);
+	background: var(--color-surface);
+	padding: 4px 8px;
+	font-size: 12px;
+	text-align: center;
+	box-shadow: none;
+}
+
+.graph-node.success {
+	border-color: #167344;
+	background: #bfebcf;
+	color: #124c31;
+}
+
+.graph-node.visited {
+	border: 3px dashed #77ad89;
+	background: #f0f8f2;
+	color: #2d6544;
+}
+
+.graph-node.info {
+	border-color: #91b6df;
+	background: #f0f6fd;
+	color: #315a8b;
+}
+
+.graph-node.warning {
+	border-color: var(--status-warning-fg);
+	background: color-mix(in srgb, var(--status-warning-bg) 22%, white);
+	color: var(--status-warning-fg);
+}
+
+.graph-node.danger {
+	border-color: #ae302a;
+	background: #ffd4cf;
+	color: #84241f;
+}
+
+.graph-node.current {
+	z-index: 1;
+	outline: 2px dashed var(--accent);
+	outline-offset: 4px;
+	animation: none;
+}
+
+/* Running = green, like the sidebar and tab markers. The node keeps a steady green boundary
+   (conversation-presentation.css); the pulse is the separate .graph-running-halo layer. */
+
+.graph-node-running-label {
+	position: absolute;
+	left: 8px;
+	bottom: -8px;
+	z-index: 2;
+	border: 1px solid #8fd1ab;
+	border-radius: 999px;
+	background: #fff;
+	padding: 1px 6px;
+	font-size: 10px;
+	font-weight: 700;
+	line-height: 1;
+	color: #0f6b3d;
+	white-space: nowrap;
+}
+
+.graph-node.selected {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 4px var(--accent-line), 0 10px 24px rgba(20, 34, 50, .13);
+}
+
+.graph-node.focus-related {
+	box-shadow: 0 0 0 3px rgba(34, 103, 180, .18);
+}
+
+.graph-node.focus-dimmed {
+	opacity: .24;
+	filter: saturate(.45);
+}
+
+.graph-node.focus-dimmed:is(.visited, .success, .info, .danger) {
+	opacity: .72;
+	filter: none;
+}
+
+.graph-node.guard-selected {
+	border-color: var(--accent);
+}
+
+.graph-node.rectangle {
+	justify-content: flex-start;
+	padding: 0 6px 4px;
+}
+
+.graph-node.rounded {
+	border-radius: 999px;
+	padding: 2px 16px;
+}
+
+.graph-node.rounded .graph-node-heading {
+	min-height: 0;
+	border: 0;
+	background: transparent;
+	padding: 0;
+}
+
+.graph-node.rounded .graph-node-title {
+	-webkit-line-clamp: 1;
+	font-size: 12px;
+}
+
+/* A 220×80 diamond (layout.ts): a 60px square turned 45° and stretched to the box, so the
+   state borders, outlines and shadows keep their meaning. Children undo the turn and the
+   stretch and are laid out at their own width, centred on the diamond. */
+.graph-node.diamond {
+	position: absolute;
+	left: calc(50% - 30px);
+	top: calc(50% - 30px);
+	width: 60px;
+	height: 60px;
+	justify-content: center;
+	padding: 0;
+	transform: scale(2.59272486, 0.94280904) rotate(45deg);
+	border-radius: 2px;
+}
+
+.graph-node.diamond > :not(.graph-flow-handle) {
+	transform: rotate(-45deg) scale(0.38569460, 1.06066017);
+}
+
+.graph-node.diamond > .graph-node-content {
+	flex: none;
+	width: 124px;
+	max-width: none;
+	max-height: none;
+}
+
+.graph-node.diamond .graph-node-title {
+	-webkit-line-clamp: 2;
+	font-size: 11px;
+}
+
+.graph-node.input,
+.graph-node.output {
+	padding: 2px 18px;
+	transform: skew(-12deg);
+}
+
+.graph-node:is(.input, .output) .graph-node-heading {
+	min-height: 12px;
+}
+
+.graph-node:is(.input, .output) .graph-node-title {
+	font-size: 12px;
+}
+
+.graph-node.input > :not(.graph-flow-handle),
+.graph-node.output > :not(.graph-flow-handle) {
+	transform: skew(12deg);
+}
+
+.graph-node-content {
+	display: flex;
+	width: 100%;
+	max-width: 100%;
+	max-height: 100%;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+}
+
+.graph-node-kind {
+	padding: 0;
+	font-size: 10px;
+	font-weight: 700;
+	background: transparent;
+	border: 0;
+	min-height: 0;
+	color: var(--node-kind-fg, #344054);
+}
+
+.graph-node-heading {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	align-items: center;
+	width: 100%;
+	min-height: 16px;
+	gap: 2px;
+	border: 1px solid var(--node-kind-line, #bdccdb);
+	border-radius: 5px;
+	background: var(--node-kind-bg, #edf1f5);
+	padding: 0 3px;
+}
+
+/* The kind strip runs along the card's top edge. */
+.graph-node.rectangle .graph-node-heading {
+	width: calc(100% + 12px);
+	margin: 0 -6px;
+	border-width: 0 0 1px;
+	border-radius: 4px 4px 0 0;
+}
+
+.graph-node[data-node-kind="AINode"] { --node-kind-bg: #eee9fc; --node-kind-fg: #56348c; --node-kind-line: #c9b9ef; }
+.graph-node[data-node-kind="TypeScriptNode"] { --node-kind-bg: #e2f5f8; --node-kind-fg: #075b69; --node-kind-line: #a2dce4; }
+.graph-node[data-node-kind="ShellNode"] { --node-kind-bg: #fff0d7; --node-kind-fg: #795000; --node-kind-line: #e8c88d; }
+.graph-node[data-node-kind="ToolNode"] { --node-kind-bg: #e8f1ff; --node-kind-fg: #23529b; --node-kind-line: #abc8f2; }
+.graph-node[data-node-kind="InputNode"],
+.graph-node[data-node-kind="OutputNode"] { --node-kind-bg: transparent; --node-kind-fg: var(--color-muted); --node-kind-line: transparent; }
+.graph-node:is([data-node-kind="InputNode"], [data-node-kind="OutputNode"]) .graph-node-heading { border: 0; }
+.graph-node[data-node-kind="StartNode"] { --node-kind-bg: #e6f5ec; --node-kind-fg: #265d3e; --node-kind-line: #afd7be; }
+.graph-node[data-node-kind="EndNode"] { --node-kind-bg: #e9edf4; --node-kind-fg: #40516c; --node-kind-line: #b9c7d9; }
+
+.graph-node-title {
+	display: -webkit-box;
+	align-self: stretch;
+	max-width: 100%;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	color: var(--color-ink);
+	font-size: 13px;
+	font-weight: 600;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-height: 1.25;
+}
+
+.graph-port {
+	display: inline-flex;
+	min-height: 14px;
+	align-items: center;
+	justify-content: center;
+	border: 0;
+	border-radius: 3px;
+	padding: 0 3px;
+	background: transparent;
+	color: var(--node-kind-fg, #344054);
+	cursor: pointer;
+	font-size: 9px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.graph-port.in { justify-self: start; }
+.graph-port.out { justify-self: end; }
+
+.graph-port:hover,
+.graph-port.selected {
+	background: rgba(255, 255, 255, .85);
+	box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* Runtime badges and the Running label sit on the card's bottom edge, so the card keeps its height. */
+.graph-badges {
+	position: absolute;
+	right: 8px;
+	bottom: -9px;
+	z-index: 2;
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 3px;
+	max-width: calc(100% - 16px);
+	overflow: hidden;
+}
+
+.graph-badge {
+	min-height: 16px;
+	padding: 0 6px;
+	font-size: 10px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+

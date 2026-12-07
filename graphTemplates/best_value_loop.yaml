@@ -1,0 +1,23 @@
+id: best_value_loop
+title: >-
+  Best-value loop
+summary: >-
+  Improve a measured value (speed, size, score) round by round while it gets better, keeping the best version.
+use_when: >-
+  Performance or quality work with a number the project can measure (a benchmark, a size, a score) and a correctness check, where the user wants the best result within a budget of rounds.
+avoid_when: >-
+  Pass-or-fail work (count_loop); a single optimization one agent can make and measure in one visit (one AINode that runs the benchmark itself).
+tags: [optimize, performance, benchmark, faster, smaller, improve, tune, best]
+cost: >-
+  One [change] visit per round plus the measurement; rounds that fail correctness use a small separate limit.
+pros: >-
+  The best version is kept and restored; progress, stalls and invalid rounds are counted by code.
+cons: >-
+  Needs a reliable measurement; noisy numbers need repeated runs or an unsure outcome.
+guide: |
+  Write these nodes yourself. Required: measure (one ShellNode "result": the project's correctness check, then its benchmark only when the check passed, reports copied into this round's folder; round 0 measures the starting version through these same steps, so no separate baseline nodes) → record (TypeScriptNode: reads the metric once and counts the round; a round that failed the build or correctness check is invalid: it goes back through next to change with its error, uses none of the round budget (unless the user counts it) and none of the rounds without progress, and has its own small limit of fixes per round; otherwise it keeps the best value and best_ref, the commit or backup of the best version, and counts the rounds without progress) → DecisionNode: target met, progress stalled or budget spent → out, which first restores best_ref (it passed its check when it was kept, so it is not checked again); otherwise → next (TypeScriptNode: this round's numbers and folder; after a round that was not better, a ShellNode first restores best_ref, so every change starts from the best version) → [change] (an AINode bound to one Teammate, so it remembers its research and every attempt; a research step before the loop is the same Teammate) → measure.
+  Variables: progress (json: best, best_ref, last, stall, invalid), round. Per-round numbers stay in variables and the Teammate keeps its own notes; one summary is written at the end, not a record file after every step.
+  Optional:
+  - Fixed reference: correctness always compares with base_ref, the starting version, never with the last accepted one.
+  - Switch approach: when progress stalls and a switch is left (switches), change the approach before stopping: another Teammate set to another model, or a new direction from a research step; stall starts again at 0.
+  - Unsure: a measurement inside its noise is "unsure", not progress.

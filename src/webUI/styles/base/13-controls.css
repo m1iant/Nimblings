@@ -1,0 +1,329 @@
+.detail-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(175px, 1fr));
+	gap: 8px;
+}
+
+.section-heading-row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.section-heading-row h3 {
+	margin: 2px 0 0;
+}
+
+.detail-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.detail-item span {
+	color: var(--color-muted);
+	font-size: 12px;
+}
+
+.detail-item strong {
+	overflow-wrap: anywhere;
+	font-size: 14px;
+}
+
+.file-change-detail {
+	display: grid;
+	gap: 12px;
+	padding: 12px;
+}
+
+.file-change-section {
+	display: grid;
+	gap: 8px;
+}
+
+.file-change-section + .file-change-section {
+	border-top: 1px solid var(--color-line);
+	padding-top: 12px;
+}
+
+.file-change-section h3 {
+	margin: 0;
+	font-size: 15px;
+}
+
+.file-change-target h3 {
+	overflow-wrap: anywhere;
+	font-size: 17px;
+}
+
+.read-state {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 8px 0;
+	border: 1px solid var(--status-warning-line);
+	border-radius: var(--radius-sm);
+	background: var(--status-warning-bg);
+	padding: 8px 10px;
+	color: var(--status-warning-fg);
+	font-size: 13px;
+}
+
+.read-state.subtle {
+	border-color: var(--status-info-line);
+	background: var(--status-info-bg);
+	color: var(--status-info-fg);
+}
+
+.read-state.inline {
+	justify-content: space-between;
+}
+
+.text-button,
+.primary-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	border: 1px solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface);
+	color: var(--accent);
+	cursor: pointer;
+	font-weight: 730;
+}
+
+.text-button:hover,
+.primary-button:hover {
+	border-color: var(--accent-line);
+	background: var(--accent-soft);
+}
+
+.text-button {
+	padding: 5px 8px;
+}
+
+.agent-tool-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.agent-tool-summary > .tool-line {
+	flex: 1 1 260px;
+	min-width: 0;
+	width: auto;
+	grid-template-columns: 22px auto minmax(0, 1fr) auto;
+}
+
+.agent-tool-summary > .text-button {
+	flex-shrink: 0;
+	margin-right: 0;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.primary-button {
+	padding: 9px 12px;
+}
+
+.text-button:disabled,
+.primary-button:disabled,
+.icon-button:disabled {
+	cursor: not-allowed;
+	opacity: 0.5;
+}
+
+.text-button.danger {
+	border-color: var(--status-danger-line);
+	color: var(--status-danger-fg);
+}
+
+.text-button.danger:hover {
+	background: var(--status-danger-bg);
+}
+
+.command-error {
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+	background: var(--status-danger-bg);
+	padding: 8px 10px;
+	color: var(--status-danger-fg);
+	font-size: 13px;
+	line-height: 1.35;
+}
+
+.command-card {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 14px;
+	padding: 12px;
+}
+
+.command-card h3 {
+	margin: 2px 0 4px;
+	font-size: 16px;
+	line-height: 1.25;
+}
+
+.flow-run-result-card {
+	display: block;
+	padding: 0;
+}
+
+.flow-run-result-header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 14px;
+	border-bottom: 1px solid var(--color-line);
+	padding: 12px;
+}
+
+.flow-run-result-card > .message-content {
+	padding: 14px;
+}
+
+.command-card-actions,
+.composer-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.detail-grid.compact {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.composer {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px;
+}
+
+.composer textarea {
+	width: 100%;
+	min-height: 78px;
+	resize: vertical;
+	padding: 10px 11px;
+	line-height: 1.45;
+}
+
+.composer textarea:disabled {
+	background: var(--color-surface-soft);
+	color: var(--color-muted);
+}
+
+.composer-complete {
+	display: flex;
+	min-height: 54px;
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+	border-style: solid;
+	border-width: 1px;
+}
+
+.composer-complete.success {
+	border-color: var(--status-success-line);
+	background: color-mix(in srgb, var(--status-success-bg) 42%, white);
+	color: var(--status-success-fg);
+}
+
+.composer-complete.is-running {
+	border-color: var(--status-success-line);
+	background: color-mix(in srgb, var(--status-success-bg) 42%, white);
+	color: var(--status-success-fg);
+}
+
+.composer-complete.warning {
+	border-color: var(--status-warning-line);
+	background: color-mix(in srgb, var(--status-warning-bg) 42%, white);
+	color: var(--status-warning-fg);
+}
+
+.composer-complete.danger {
+	border-color: var(--status-danger-line);
+	background: color-mix(in srgb, var(--status-danger-bg) 42%, white);
+	color: var(--status-danger-fg);
+}
+
+.composer-complete > div {
+	display: grid;
+	gap: 2px;
+}
+
+.composer-complete strong {
+	font-size: 13px;
+}
+
+.composer-complete span {
+	color: var(--color-muted);
+	font-size: 12px;
+}
+
+.preview-summary-card,
+.graph-command-card,
+.flow-controls-card,
+.recovery-controls-card {
+	width: 100%;
+}
+
+.flow-controls-card,
+.recovery-controls-card {
+	grid-template-columns: minmax(0, 1fr);
+	align-items: start;
+}
+.flow-controls-card { padding: 4px 0; gap: 4px; }
+.flow-controls-card .command-card-actions { justify-content: flex-end; }
+
+.flow-controls-card .command-card-actions,
+.recovery-controls-card .command-card-actions {
+	justify-content: flex-start;
+}
+
+.session-create-button {
+	flex: 0 0 auto;
+}
+
+.diagnostics-section,
+.input-control-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.diagnostic-row,
+.inline-command-form {
+	display: grid;
+	align-items: center;
+	gap: 10px;
+	padding: 10px;
+}
+
+.diagnostic-row {
+	grid-template-columns: auto minmax(0, 1fr);
+}
+
+.inline-command-form {
+	grid-template-columns: minmax(230px, 1fr) minmax(240px, 1.2fr) auto;
+}
+
+.inline-command-form p {
+	margin: 3px 0 0;
+	color: var(--color-ink-soft);
+	line-height: 1.45;
+}
+
+.inline-command-form input {
+	min-width: 0;
+	height: 36px;
+	padding: 0 10px;
+}
+

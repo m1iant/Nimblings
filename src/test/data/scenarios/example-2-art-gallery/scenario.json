@@ -1,0 +1,782 @@
+{
+  "scenario_id": "example-2-art-gallery",
+  "title": "Generative Art Gallery",
+  "description": "Replay and verify the original Night Atlas generative-art Gallery through the current Nimblings runtime, preserving its application source and behavior. Historical recording restored from 844c4cd93d4f5efdc7b7d7f82770f5019d7364f5, explicit format/Continue migration, then locally authored extensions against actual exported requests. [response-provenance:src/test/scenario-provenance/example-2-art-gallery.json]",
+  "classification": "large_visual_scenario",
+  "input_state": "strict_ready",
+  "workspace": {
+    "seed_files": []
+  },
+  "actors": [
+    {
+      "actor_key": "captain",
+      "expected_kind": "captain"
+    },
+    {
+      "actor_key": "gallery-visual-actor",
+      "expected_kind": "teammate",
+      "teammate_id": "gallery-visual"
+    },
+    {
+      "actor_key": "gallery-implementation-actor",
+      "expected_kind": "teammate",
+      "teammate_id": "gallery-implementation"
+    },
+    {
+      "actor_key": "gallery-qa-actor",
+      "expected_kind": "teammate",
+      "teammate_id": "gallery-qa"
+    },
+    {
+      "actor_key": "gallery-curator-actor",
+      "expected_kind": "teammate",
+      "teammate_id": "curator"
+    },
+    {
+      "actor_key": "gallery-curator-nimbling",
+      "expected_kind": "nimbling"
+    }
+  ],
+  "channels": [
+    {
+      "channel_id": "captain",
+      "kind": "captain",
+      "actor_key": "captain"
+    },
+    {
+      "channel_id": "graph-coordinate-gallery",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "coordinate_gallery_1"
+    },
+    {
+      "channel_id": "graph-verify-build",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "verify_build_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "graph-capture-gallery",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "capture_gallery_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "graph-review-visual",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-visual-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "review_visual_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-visual"
+    },
+    {
+      "channel_id": "graph-review-qa",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "review_qa_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "graph-repair-source",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "repair_source_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "agent-gallery-visual-initial",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-visual-actor",
+      "parent_channel_id": "graph-coordinate-gallery",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 1,
+      "spawn_tool_call_id": "call_gallery_coordinate_001_001_visual",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-visual"
+    },
+    {
+      "channel_id": "agent-gallery-implementation-initial",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-implementation-actor",
+      "parent_channel_id": "graph-coordinate-gallery",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 1,
+      "spawn_tool_call_id": "call_gallery_coordinate_001_001_implementation",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "agent-gallery-visual-reuse",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-visual-actor",
+      "parent_channel_id": "graph-coordinate-gallery",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 4,
+      "spawn_tool_call_id": "call_gallery_coordinate_001_004_visual_reuse",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-visual",
+      "same_actor_as_channel_id": "agent-gallery-visual-initial"
+    },
+    {
+      "channel_id": "agent-gallery-implementation-reuse",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-implementation-actor",
+      "parent_channel_id": "graph-coordinate-gallery",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 5,
+      "spawn_tool_call_id": "call_gallery_coordinate_001_005_implementation_reuse",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation",
+      "same_actor_as_channel_id": "agent-gallery-implementation-initial"
+    },
+    {
+      "channel_id": "agent-gallery-qa",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-qa-actor",
+      "parent_channel_id": "graph-review-qa",
+      "parent_turn_ordinal": 2,
+      "parent_call_ordinal": 3,
+      "spawn_tool_call_id": "call_gallery_original_qa_001_001_spawn",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-qa"
+    },
+    {
+      "channel_id": "graph-qa-question",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "qa_question_1"
+    },
+    {
+      "channel_id": "graph-repair-review",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "repair_review_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "curator",
+      "kind": "teammate_direct",
+      "actor_key": "gallery-curator-actor",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "curator",
+      "created_by": {
+        "channel_id": "captain",
+        "turn_ordinal": 6,
+        "call_ordinal": 2,
+        "tool_call_id": "gallery_release_create_curator"
+      }
+    },
+    {
+      "channel_id": "graph-release-qa",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-implementation-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "release_qa_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "gallery-implementation"
+    },
+    {
+      "channel_id": "graph-release-curator",
+      "kind": "graph_ai_node",
+      "actor_key": "gallery-curator-actor",
+      "graph_binding_id": "graph-gallery",
+      "graph_node_id": "curate_release_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "curator"
+    },
+    {
+      "channel_id": "agent-curator-inventory",
+      "kind": "spawned_agent",
+      "actor_key": "gallery-curator-nimbling",
+      "parent_channel_id": "curator",
+      "parent_turn_ordinal": 1,
+      "parent_call_ordinal": 1,
+      "spawn_tool_call_id": "gallery_curator_background_inventory",
+      "expected_actor_kind": "nimbling"
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "session-create-01",
+      "kind": "session.create",
+      "target": {
+        "control": "new_session"
+      },
+      "payload": {
+        "title": "Generative Art Gallery"
+      },
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "captain-turn-01",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-01",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-02",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-02",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "graph-confirm-01",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-01",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "business_ref.available",
+        "reference": {
+          "type": "pending_input",
+          "scope": "for_node",
+          "node": {
+            "type": "graph_node",
+            "scope": "named",
+            "graph_binding_id": "graph-gallery",
+            "name": "coordinate_gallery_1"
+          }
+        }
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-input-answer-01",
+      "kind": "input.answer",
+      "message_entry_id": "message-gallery-reporting-answer-01",
+      "target": {
+        "ref": {
+          "type": "pending_input",
+          "scope": "for_node",
+          "node": {
+            "type": "graph_node",
+            "scope": "named",
+            "graph_binding_id": "graph-gallery",
+            "name": "coordinate_gallery_1"
+          }
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "completed"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-continue-after-reopen-01",
+      "kind": "flow.resume",
+      "target": {
+        "ref": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "waiting_input"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-queue-integration-guidance-01",
+      "kind": "conversation.message.submit",
+      "message_entry_id": "message-gallery-integration-guidance-01",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_actor",
+          "actor": {
+            "type": "actor",
+            "scope": "for_node",
+            "node": {
+              "type": "graph_node",
+              "scope": "named",
+              "graph_binding_id": "graph-gallery",
+              "name": "coordinate_gallery_1"
+            }
+          }
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "waiting_input"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-qa-repair-answer-01",
+      "kind": "input.answer",
+      "message_entry_id": "message-gallery-qa-repair-01",
+      "target": {
+        "ref": {
+          "type": "pending_input",
+          "scope": "for_node",
+          "node": {
+            "type": "graph_node",
+            "scope": "named",
+            "graph_binding_id": "graph-gallery",
+            "name": "qa_question_1"
+          }
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "captain-turn-03",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-03",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-04",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-04",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-05",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-05",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "gallery-release-audit-06",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "message-gallery-release-audit-06",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "gallery-release-confirm-02",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "gallery-release-run-fails-02",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "failed"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-captain-repair-release-07",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "message-gallery-captain-repair-release-07",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "gallery-release-continue-from-qa-03",
+      "kind": "flow.continue_from",
+      "target": {
+        "ref": {
+          "type": "graph_node",
+          "scope": "named",
+          "graph_binding_id": "graph-gallery",
+          "name": "release_qa_1"
+        }
+      },
+      "payload": {
+        "run_ordinal": 2,
+        "attempt_ordinal": 1
+      },
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 900000
+    },
+    {
+      "action_id": "gallery-curator-inventory-01",
+      "kind": "conversation.message.submit",
+      "message_entry_id": "message-gallery-curator-inventory-01",
+      "target": {
+        "ref": {
+          "type": "conversation",
+          "scope": "for_channel",
+          "channel_id": "curator"
+        }
+      },
+      "payload": {
+        "mode": "queue"
+      },
+      "wait_for": {
+        "kind": "tool.status",
+        "source": {
+          "channel_id": "curator",
+          "turn_ordinal": 1,
+          "call_ordinal": 2,
+          "tool_call_id": "gallery_curator_verify_while_inventory"
+        },
+        "status": "running"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "gallery-curator-run-denied-03",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "graph_version",
+          "scope": "current",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "command.result",
+        "status": "failed",
+        "code": "flow_teammates_busy"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "gallery-curator-guide-01",
+      "kind": "conversation.message.submit",
+      "message_entry_id": "message-gallery-curator-guide-01",
+      "target": {
+        "ref": {
+          "type": "turn",
+          "scope": "for_channel",
+          "channel_id": "curator",
+          "turn_ordinal": 1
+        }
+      },
+      "payload": {
+        "mode": "guide"
+      },
+      "wait_for": {
+        "kind": "notice.turn.completed",
+        "source": {
+          "channel_id": "curator",
+          "turn_ordinal": 1,
+          "call_ordinal": 1,
+          "tool_call_id": "gallery_curator_background_inventory"
+        }
+      },
+      "timeout_ms": 240000
+    },
+    {
+      "action_id": "gallery-curator-run-succeeds-04",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "graph_version",
+          "scope": "current",
+          "graph_binding_id": "graph-gallery"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "graph-gallery"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 240000
+    }
+  ],
+  "lifecycle_controls": [
+    {
+      "control_id": "gallery-reopen-at-persisted-input-01",
+      "kind": "server.restart",
+      "after_action_id": "graph-run-01",
+      "timeout_ms": 120000,
+      "wait_for": {
+        "kind": "business_ref.available",
+        "reference": {
+          "type": "pending_input",
+          "scope": "for_node",
+          "node": {
+            "type": "graph_node",
+            "scope": "named",
+            "graph_binding_id": "graph-gallery",
+            "name": "coordinate_gallery_1"
+          }
+        }
+      }
+    }
+  ],
+  "resource_policy": {
+    "require_replay_resource_scope": true,
+    "external_network": "deny",
+    "requested_loopback_ports": 1,
+    "cleanup_required": true,
+    "protected_worktree_unchanged": true,
+    "browser_runtime": "project_playwright"
+  },
+  "acceptance": {
+    "required_story": [
+      "preserve gallery/index.html, gallery/app.js, gallery/src/styles.css and gallery/styles.css byte-for-byte from the original final Night Atlas; gallery/src/app.ts adds erased TypeScript annotations and optional-parameter types only, with byte-identical JavaScript under the same transpiler/options; freeze all five core files after the authorized Guard repair and keep them unchanged throughout QA failure, evidence repair and reevaluation",
+      "complete buildable previewable interactive generative-art Gallery",
+      "four genuinely distinct functioning visual effects rather than placeholder screenshots",
+      "meaningful adjustable settings for every effect",
+      "accessible controls with keyboard or equivalent focus interaction and responsive behavior",
+      "four actual final effect screenshots plus responsive two-viewport browser acceptance",
+      "Captain-defined or selected Visual Implementation and QA Teammate roles resolved from current Teammate configuration at Agent start and process recovery",
+      "one actual parent response with multiple real child Agent spawns",
+      "distinct child Actors and channels progress independently without response crossover",
+      "later-round same-parent work reuses one existing child Actor after its previous Turn and spawn settle; Turns of one Teammate run one at a time in its single Conversation in turn_ordinal order",
+      "child Agent work obeys visible-tool and nested-spawn policy without bypass",
+      "real child ModelCalls visible tool work and accepted terminal handoffs",
+      "QA waits for four actual effect screenshots before its terminal handoff",
+      "normal-route running guidance is durably queued and consumed",
+      "one genuine Input wait accepted answer and same-Turn resume without a prewritten question or answer",
+      "real AppServer product-host close and reopen around genuinely in-flight managed work",
+      "startup reconstructs persisted pending dependencies; a genuine settled failure retains a failed FlowRun in history, and explicit Continue from here starts a distinct new FlowRun",
+      "completed side effects are not rerun after reopen and only incomplete work resumes",
+      "real final dependency join waits for its actual prerequisite handoffs",
+      "actual build behavioral or visual finding when present drives later repair without manufacturing failure",
+      "same-run browser DOM screenshot metrics and runtime action provenance",
+      "bounded redacted evidence with no sensitive-value disclosure",
+      "at least five meaningful Captain/user turns in the eventual Scenario",
+      "meaningful Graph revision before confirmation and Run",
+      "two fresh-workspace successful repetitions before final acceptance",
+      "anonymous question node has no Teammate binding and the user actually selects the first questionnaire option, not Other",
+      "a second QA actually fails on missing release evidence, Captain repairs only evidence with a real exit-0 verifier, and page Continue from here creates a distinct successful Run with the old failed Run retained",
+      "direct curator starts one bounded background Nimbling; page Run rejects that exact occupied Teammate with a remedy, Guide applies to its current Turn, actual child completion is delivered, and only then a fresh page Run succeeds"
+    ],
+    "required_surfaces": [
+      "Captain multi-turn conversation and pinned Captain tab",
+      "current Teammate definition editor selection and actual runtime participation detail",
+      "single Graph identity with preview revision and confirmed GraphVersion",
+      "Graph real parallel fan-out and final dependency-join topology without invented subgraphs",
+      "FlowRun event-sequenced orchestration log with Agent queue Input recovery and join history",
+      "parent and child Agent Conversations with Actor Teammate spawn Turn queue and handoff lineage",
+      "selected AINode conversation detail with queued guidance Input resume and actual visual feedback",
+      "typed build preview and interrupted-work Operation detail with browser screenshot evidence",
+      "File create and modify FileChange diff detail",
+      "visible persisted dependency reconstruction after real host reopen; a failed QA retains its old failed Run and exposes Continue from here for a distinct Run",
+      "final Output and actual interactive Gallery with four effect screenshots"
+    ],
+    "required_real_tools": [
+      "real supported Teammate create update or selection commands and current configuration resolution at execution/recovery",
+      "real parent tool:agent.spawn calls with distinct child Actors plus existing-Actor same-Teammate reuse",
+      "real child File creation and modification of Gallery application build and validation source",
+      "real Shell typecheck and build with unswallowed exit status",
+      "real managed background Shell preview on the dynamically granted loopback port",
+      "real tool:user.input_request wait followed by the supported answer route and resumed request",
+      "real browser interaction DOM screenshot layout accessibility and behavioral capture"
+    ],
+    "required_causal_links": [
+      "response_to_model_call",
+      "model_to_tool",
+      "tool_result_to_next_model_request",
+      "captain_to_graph",
+      "agent_spawn_to_handoff",
+      "input_wait_to_resume",
+      "recovery_no_rerun",
+      "output_provenance",
+      "expected_oracle_isolation",
+      "resource_cleanup"
+    ],
+    "required_viewports": [
+      "1200x800",
+      "1440x900"
+    ],
+    "required_cleanup": [
+      "fresh isolated workspace session home tmp database and artifact identity for each attempt",
+      "exactly one dynamically granted loopback preview port and no fixed authored port",
+      "task-owned preview and product-host process trees stopped before resource finalization",
+      "granted port released with zero unapproved listeners and zero external connections",
+      "scrubbed tool environment with no provider credentials",
+      "all task-owned paths databases sockets and temporary artifacts removed",
+      "protected worktree and historical evidence unchanged"
+    ]
+  },
+  "graph_bindings": [
+    {
+      "binding_id": "graph-gallery",
+      "source": {
+        "kind": "captain_graph_create_tool_result",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 3,
+        "tool_call_id": "gallery_captain_001_003_create_graph"
+      },
+      "later_revision_sources": [
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 2,
+          "call_ordinal": 3,
+          "tool_call_id": "captain_002_002_graph_update"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 6,
+          "call_ordinal": 3,
+          "tool_call_id": "gallery_release_update_graph"
+        }
+      ]
+    }
+  ]
+}

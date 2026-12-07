@@ -1,0 +1,47 @@
+.reopen-handback { margin-top: 16px; }
+.reopen-handback-dialog { display: flex; flex-direction: column; width: min(720px, calc(100vw - 32px)); top: 16px; max-height: calc(100dvh - 64px); padding: 0; overflow: hidden; }
+.reopen-handback-dialog h2, .reopen-handback-results h2 { font-size: 16px; margin: 0 0 8px; }
+.reopen-handback-counts { position: relative; padding-block: 10px; border-block: 1px solid var(--color-line); font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.reopen-handback-selection { margin: 18px 0; padding: 0; border: 0; min-width: 0; }
+.reopen-handback-selection legend { font-weight: 600; margin-bottom: 8px; }
+.reopen-handback-section + .reopen-handback-section { border-top: 1px solid var(--color-line); padding-top: 12px; margin-top: 12px; }
+.reopen-handback-conversation { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+.reopen-handback-conversation { font-weight: 600; font-size: 13px; }
+.reopen-handback-choice { min-width: 0; margin: 8px 0 8px 24px; font-size: 13px; }
+.reopen-handback input { accent-color: var(--color-accent); flex-shrink: 0; }
+.reopen-handback-choice small, .reopen-handback-note small { display: block; font-weight: 400; color: var(--color-muted); margin-top: 3px; }
+.reopen-handback-note { display: block; font-size: 13px; }
+.reopen-handback-note textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin-top: 6px; padding: 8px; font: inherit; color: inherit; background: var(--color-paper); border: 1px solid var(--color-line); border-radius: 4px; }
+.reopen-handback-results { padding-top: 16px; margin-top: 12px; border-top: 1px solid var(--color-line); }
+.reopen-handback-results ol { margin: 12px 0; padding-left: 22px; }
+.reopen-handback-results li { padding: 8px 0; font-size: 13px; }
+.reopen-handback-results li > span { display: inline-block; vertical-align: top; max-width: 65ch; margin-right: 16px; }
+.reopen-handback-results strong, .reopen-handback-results li span span { display: block; margin-top: 3px; }
+.reopen-handback-results li[data-step-result="done"], .reopen-handback-results li[data-step-result="already_resolved"] { color: var(--color-muted); }
+.reopen-handback :is(button, input, textarea):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.reopen-report-item[data-handed-back="true"] { color: var(--color-muted); }
+.reopen-report-item[data-handed-back="true"] :is(h4, h5) { color: inherit; font-weight: 500; }
+.reopen-report-handedback { margin: 8px 0; font-size: 13px; }
+:root[data-theme="notebook"] .reopen-handback-dialog { color: var(--nb-ink); background: var(--nb-paper); font-family: var(--nb-text); }
+:root[data-theme="notebook"] .reopen-handback { --color-ink: var(--nb-ink); --color-line: var(--nb-rule); --color-muted: var(--nb-meta); --color-accent: var(--nb-accent); --color-paper: var(--nb-paper); }
+@media (max-width: 480px) {
+ .reopen-handback-choice { margin-left: 12px; }
+}
+
+.reopen-handback-scroll { min-height: 0; overflow-y: auto; padding: 16px; }
+.reopen-handback-dialog .reopen-handback-footer { flex: none; align-items: center; margin: 0; padding: 12px 16px; border-top: 1px solid var(--color-line); }
+.reopen-handback-footer > span { flex: 1; font-size: 12px; }
+.reopen-handback-footer > button { flex: none; white-space: nowrap; }
+.reopen-handback-counts [role="tooltip"] { display: none; position: absolute; z-index: 2; top: 100%; left: 0; max-width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); font-size: 12px; }
+.reopen-handback-counts:is(:hover, :focus) [role="tooltip"] { display: block; }
+.reopen-handback-choice > label { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.reopen-handback-choice > label > span { flex: 1; min-width: 0; }
+.reopen-handback-choice .reopen-handback-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reopen-handback-choice > .reopen-report-reference { margin: 4px 0 0 22px; font-weight: 400; }
+.reopen-handback-results-summary { font-weight: 600; }
+.reopen-handback-completed > summary { cursor: pointer; font-size: 13px; }
+.reopen-handback-completed:focus-visible, .reopen-handback-completed > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+@media (max-width: 480px) {
+ .reopen-handback-dialog .reopen-handback-footer { flex-wrap: wrap; }
+ .reopen-handback-footer > span { flex-basis: 100%; }
+}
