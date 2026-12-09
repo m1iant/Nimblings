@@ -612,12 +612,14 @@ export class ReplayWatchController {
 		await submitButton.waitFor();
 		const submitEnabled = await submitButton.isEnabled();
 		const stagedText = textInput ? await textInput.inputValue() : undefined;
+		const expectedText = input.action.kind === "captain.prompt.submit" ? input.action.payload.text : undefined;
 		console.log(
 			`[replay-watch] browser submit ready ${input.action.action_id}` +
 				(stagedText === undefined ? "" : ` text=${stagedText.length}`) +
 				` enabled=${submitEnabled}`,
 		);
-		if ((textInput && !stagedText?.trim()) || !submitEnabled) {
+		if ((textInput && !stagedText?.trim()) || !submitEnabled ||
+			(typeof expectedText === "string" && stagedText !== expectedText)) {
 			throw new Error(
 				`Replay action ${input.action.action_id} visible composer is not ready to submit.`,
 			);
@@ -1130,8 +1132,6 @@ await new Promise(() => undefined);
 			);
 		}
 		await input.waitFor();
-		await input.fill("");
-		await input.focus();
 		const characters = [...text];
 		const frameCount = Math.min(
 			24,
@@ -1140,11 +1140,7 @@ await new Promise(() => undefined);
 		const frameSize = Math.ceil(characters.length / frameCount);
 		const frameDelay = Math.round(TYPING_DURATIONS_MS[this.speed] / frameCount);
 		for (let offset = 0; offset < characters.length; offset += frameSize) {
-			await input
-				.page()
-				.keyboard.insertText(
-					characters.slice(offset, offset + frameSize).join(""),
-				);
+			await input.fill(characters.slice(0, offset + frameSize).join(""));
 			if (offset + frameSize < characters.length) {
 				await input.page().waitForTimeout(frameDelay);
 			}

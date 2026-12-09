@@ -10,6 +10,7 @@ import { loadScenarioCaptainHistory, readScenarioFlow, readScenarioCaptainToolTa
 import { checkScenarioTeammates, checkScenarioPublishedResults, checkScenarioRunGraph } from "./scenarioProductChecks";
 import { assertParallelRunLive } from "./scenarioParallelChecks";
 import { checkGalleryAction, checkGalleryBefore } from "./scenarioGalleryBrowserChecks";
+import { assertConverterFlowRun } from "./scenarioConverterChecks";
 import { aiNodeConversationSelector, directAINodeGraphSelector } from "./replayWatch";
 import { attachReplayWatchLiveDiagnostics, replayWatchFailureDiagnostics } from "./replayWatchLiveDiagnostics";
 
@@ -229,6 +230,7 @@ export class ScenarioBrowserChecks {
       await page.locator(`.tree-title[data-tree-item-id=${JSON.stringify(`flow-run:${graph.flow_run_id}`)}]`).click();
       const flowRun = await readScenarioFlow(page, origin, sessionId, graph.flow_run_id);
       await assertScenarioFlowPresentation(page, flowRun);
+      if (this.scenarioId === "json-yaml-converter") assertConverterFlowRun(flowRun);
       await this.measure(page, "final-flow");
       await this.capture(page, "final-flow");
     }

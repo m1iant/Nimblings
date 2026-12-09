@@ -28,9 +28,11 @@ Press Ctrl+C in that terminal when you want to close Nimblings.
 3. The first accepted message creates a Session. Watch Captain's reply and
    expand a tool row to see what it read.
 
+![An open Session with Captain selected. The sidebar shows the Session picker and agent rows, and the center shows the conversation and its composer.](../images/workspace-tour.png)
+
 To return later, start Nimblings with the same Workspace and select the Session
-from the list at the top of the sidebar. Choose **New conversation** to start
-a fresh history in that Workspace.
+with **Choose session** at the top of the sidebar. Choose **New conversation**
+to start a fresh history in that Workspace.
 
 For a multi-step job, try “Build a Graph that checks the project and reports
 which tests failed. Let me review it before running.” Open the preview under

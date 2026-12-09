@@ -23,13 +23,12 @@ describe("registered normalized Scenario IDs", () => {
 	});
 
 	it("every registered ID has exactly one input directory and no input directory is unregistered", () => {
-		const directories = readdirSync(scenarioRoot, { withFileTypes: true }).filter(entry => entry.isDirectory() && entry.name.startsWith("example-")).map(entry => entry.name).sort();
-		expect(directories).toEqual(expect.arrayContaining([...DEFAULT_SCENARIO_IDS]));
-		expect(directories.every(id => (REGISTERED_SCENARIO_IDS as readonly string[]).includes(id))).toBe(true);
+		const directories = readdirSync(scenarioRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+		expect(directories).toEqual([...REGISTERED_SCENARIO_IDS].sort());
 	});
 
-	it("keeps HTTP/gallery extensions explicit and outside precommit/default selection", () => {
-		expect(EXTENDED_SCENARIO_IDS).toEqual(["example-1-http-server", "example-2-art-gallery"]);
+	it("keeps extended scenarios outside the default selection", () => {
+		expect(EXTENDED_SCENARIO_IDS).toEqual(["example-1-http-server", "example-2-art-gallery", "json-yaml-converter"]);
 		expect(selectScenarios(undefined, "extended")).toBe(EXTENDED_SCENARIO_IDS);
 		for (const id of EXTENDED_SCENARIO_IDS) {
 			expect(selectScenarios(id)).toEqual([id]);
@@ -147,7 +146,7 @@ describe("Scenario policy forwarding", () => {
 });
 
 describe("extension application acceptance", () => {
-  it.each(["example-1-http-server", "example-2-art-gallery"])("fails closed when %s lacks its application checks", scenarioId => {
+  it.each(EXTENDED_SCENARIO_IDS)("fails closed when %s lacks its application checks", scenarioId => {
     expect(() => assertScenarioApplicationChecks({ scenarioId, stage: "final-generated-build", status: "passed", ok: true, workspace: "/unused", viewport: { width: 1200, height: 800 }, checks: [], failures: [], limitations: [], captures: [], metrics: [], browserErrors: [], assets: [] })).toThrow("verification incomplete");
   });
 });

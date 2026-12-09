@@ -11,11 +11,13 @@ import {
 } from "@playwright/test";
 
 import { AUDIT_REPORT_CHECKS, AUDIT_REPORT_DIRECTORY, checkAuditReport } from "./scenarioAuditReportChecks";
+import { CONVERTER_CHECKS, checkConverterApplication } from "./scenarioConverterChecks";
 
 import { GALLERY_CHECKS, GALLERY_DIRECTORY, checkGallery } from "./scenarioGalleryApplicationChecks";
 import { HTTP_APPLICATION_CHECKS, checkHttpApplication } from "./scenarioHttpChecks";
 
 const applications = {
+	"json-yaml-converter": { output: "out", checks: CONVERTER_CHECKS },
 	"example-2-art-gallery": { output: GALLERY_DIRECTORY, checks: GALLERY_CHECKS },
 	"example-1-http-server": { output: ".", checks: HTTP_APPLICATION_CHECKS },
 	"example-3-parallel-audit": {
@@ -296,6 +298,8 @@ export async function runScenarioApplicationChecks(input: {
 		// Every mapped Scenario has its own explicit check; an unmapped ID never reaches here.
 		if (input.scenarioId === "example-3-parallel-audit")
 			await checkAuditReport(page, result.workspace, check, capture);
+		else if (input.scenarioId === "json-yaml-converter")
+			await checkConverterApplication(page, check, capture);
 		else if (input.scenarioId === "example-2-art-gallery") await checkGallery(page, check, capture, result);
 		else throw new Error(`No application check is implemented for ${input.scenarioId}.`);
 		await check("layout", async () => {

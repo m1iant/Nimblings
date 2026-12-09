@@ -235,6 +235,26 @@ describe("replay-watch Captain navigation boundary", () => {
 		page = await browser.newPage();
 		await page.route("**/*", (route) => route.abort());
 	});
+	it("stages the entire slow playback message when the composer loses focus between frames", async () => {
+		await page.setContent('<textarea id="draft"></textarea><textarea id="other"></textarea>');
+		await page.locator("#draft").evaluate(element => {
+			element.addEventListener("input", () => {
+				setTimeout(() => document.querySelector<HTMLTextAreaElement>("#other")!.focus(), 0);
+			}, { once: true });
+		});
+		const text = "Keep the final blank line.\n".repeat(25);
+		const controller = new ReplayWatchController("slow", process.cwd());
+		await controller["stageText"](page.locator("#draft"), {
+			action_id: "captain-prompt",
+			kind: "captain.prompt.submit",
+			payload: { text },
+			target: { ref: { type: "session", scope: "current" } },
+			wait_for: { kind: "none" },
+			timeout_ms: testTime(5000),
+		});
+		expect(await page.locator("#draft").inputValue()).toBe(text);
+		expect(await page.locator("#other").inputValue()).toBe("");
+	});
 	afterEach(async () => {
 		const cdp = await browser.newBrowserCDPSession();
 		const processes = await cdp.send("SystemInfo.getProcessInfo");

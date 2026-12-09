@@ -7,8 +7,12 @@ To try it on your project, [start your first Session](user/getting-started.md).
 | I want to… | Guide |
 |---|---|
 | Queue a follow-up, reorder messages or guide a busy agent | [Sending while an agent is busy](user/conversations.md#sending-while-an-agent-is-busy) |
+| Find Captain, a Teammate or a one-off Nimbling | [Conversations and agents](user/conversations.md) |
 | Answer a step that is waiting for me | [Questions from an agent](user/conversations.md#questions-from-an-agent) |
 | Build a workflow, inspect a result or retry one step | [Graphs and FlowRuns](user/graphs.md) |
+| Follow running nodes or play back an execution | [Follow the Graph canvas or play back a run](user/graphs.md#follow-the-graph-canvas-or-play-back-a-run) |
+| Find a variable and see which steps use it | [Find Graph variables](user/graphs.md#find-graph-variables) |
+| See a parallel build and follow a repair | [JSON and YAML converter example](user/converter-example.md) |
 | Hold one queue, pause a whole FlowRun or pause the Session | [Controls compared](user/background-work.md#controls-compared) |
 | Find or stop a background command | [Background work](user/background-work.md) |
 | Pick up work after closing or restarting Nimblings | [Recover a Session](user/reopen-report.md) |

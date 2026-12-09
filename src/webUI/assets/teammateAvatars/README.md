@@ -30,7 +30,7 @@ polished metal and glass. The transparent cells have no cast shadows.
 | [Hedgehog](ui/hedgehog.webp) | Test, find bugs, troubleshoot | Pointed muzzle and clustered short spines. | Felted spines |
 | [Wrench](ui/wrench.webp) | Implement, write code | Open-ended jaw and an angled handle. | Metal |
 | [Bulldozer](ui/bulldozer.webp) | Implement, write code | Wide yellow blade and black tracks. | Painted metal |
-| [Robot](ui/robot.webp) | Implement, write code | Cobalt shoulders, a brushed-steel shell and an amber-lit visor. | Metal and enamel |
+| [Robot](ui/robot.webp) | Implement, write code | A round yellow body with three chest buttons, small cream ear pads and a centered antenna. | Needle felt |
 | [Bear](ui/bear.webp) | Implement, write code | Round ears and a broad muzzle. | Needle felt |
 | [Ant](ui/ant.webp) | Implement, write code | Three body sections and bent antennae. | Needle felt |
 | [Owl](ui/owl.webp) | Review, verify | Large amber eye disks and layered wings. | Layered felt |
@@ -60,7 +60,7 @@ polished metal and glass. The transparent cells have no cast shadows.
 | [Space Shuttle](ui/space-shuttle.webp) | Lead, plan, coordinate | White orbiter with a black nose, delta wings and a high tail. | Felt and enamel |
 | [Lunar Rover](ui/lunar-rover.webp) | Research, search, investigate | Gold chassis, rugged tires and an elevated dish. | Metal and rubber |
 | [Moon](ui/moon.webp) | Research, search, investigate | Silvery sphere with prominent craters. | Matte felt |
-| [Mars](ui/mars.webp) | Research, search, investigate | Rust surface, dark canyon and a pale polar cap. | Matte felt |
+| [Black Hole](ui/mars.webp) | Research, search, investigate | A dark center, a lensed orange disk and a soft black halo. | Felt with luminous highlights |
 | [Submarine](ui/submarine.webp) | Research, search, investigate | Yellow hull, round blue portholes and a raised periscope. | Enamel and glass |
 | [Hot-Air Balloon](ui/hot-air-balloon.webp) | General, collaboration | Multicolored fabric panels and a small woven basket. | Felt and wicker |
 | [Radio Telescope](ui/radio-telescope.webp) | Research, search, investigate | Large silver dish on a blue open-frame pedestal. | Metal |

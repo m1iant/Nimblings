@@ -15,6 +15,7 @@ src/test/data/scenarios/
   example-2-art-gallery/{scenario.json,conversation.jsonl}     extended
   example-3-parallel-audit/{scenario.json,conversation.jsonl}  default
   example-4-async-desk/{scenario.json,conversation.jsonl}      default
+  json-yaml-converter/{scenario.json,conversation.jsonl}      extended
   <scenario-id>.runtime-references.json                        beside a directory, when needed
 src/test/scenario-provenance/<scenario-id>.json                response provenance
 ```

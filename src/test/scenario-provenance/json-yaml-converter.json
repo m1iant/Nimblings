@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "scenario_id": "json-yaml-converter",
+  "responses": [
+    {
+      "entry_id": "model-captain-1-1",
+      "sha256": "e038f324e0bed14790029bfc7c319b5cc9086ed09f6e0b1ea33d00d301986c26",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-1-2",
+      "sha256": "3e9d4d0bd80b17004fa88a344b6ad84767a6d2bbf90bc9a48d743506ea21a732",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-1-3",
+      "sha256": "be2bc26cba52f233e2d6676c81cfb48cbd0163aee702d30245eba191147e79a6",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-1-4",
+      "sha256": "dc83d6b130a866210d46f7b228cb492129805f7e42fc8fa6b27b0a75754f7b3c",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+    },
+    {
+      "entry_id": "model-captain-1-5",
+      "sha256": "782dd761886d64cf579b16d5305c770152e1416dd458fba98b70c1d003d2fd24",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-2-1",
+      "sha256": "d5f487c49a902e369d39a4bbc90b6b9c8b25882a28a3daf588676f7ede992d3b",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-2-2",
+      "sha256": "7cef94cc24b02de7307fa33e0c586e868cd567f3e3a27e1530287f1171651e69",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-2-3",
+      "sha256": "e636fdfbaf9f70294fafec6527065caff2ba4bbd7197e1d8ce8badb562d211f0",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+    },
+    {
+      "entry_id": "model-captain-2-4",
+      "sha256": "c4cdd87d46fbedb855fb6a6e12f074b603f7d9cc46b2ba34d1e6ba82fd958158",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+    },
+    {
+      "entry_id": "model-captain-2-5",
+      "sha256": "b6e5f824b2964fa71f2599e21c4d35b4c43b6ab46f14c027d0d5ba835be6b7dc",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "model-captain-3-1",
+      "sha256": "c97d22a04a0bca6814707a2189b3da55d9df2f371f3ffe90a2471b1944b998ba",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+    },
+    {
+      "entry_id": "preview-ack-3-2",
+      "sha256": "afca2fdeaccba91b088e9b94ab90f504e563b1940f4009fe25976a2e6adc5671",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-research_1-1-1",
+      "sha256": "0cde560bceef006ac76a96507b53e98015c5f432a7f17bb00cf5e39be4e880f6",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-research_1-1-2",
+      "sha256": "6b3ccf7a7f898285ae3e235f94e717c6db0a5cdf224bfdd116ef9f3fa67201ed",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-research_1-1-3",
+      "sha256": "372fe49597ffdc1f42786159aaa089df7e39e8003894371785a19400dc393ce4",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_2-1-1",
+      "sha256": "d61ebea872e7ffa6afdb04c54f39daf0a7a4b6b8d444fdd64a74d6a7680f5334",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-1-1",
+      "sha256": "4943e88fa74fc18eb63376b13b4491b3382fb060392039fdda33d416565f94f5",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_2-1-2",
+      "sha256": "ed83b2b82a894aa62d06697740cf52afb3346f922ccf01fc4391c92b2b96bb91",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-1-2",
+      "sha256": "8d26b31427d2a6cedf74623071889aaf0a95b4545f356c249a603eb25581739e",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_2-1-3",
+      "sha256": "5e1cdceaaf16a3c93c6f2a61f434bc5cc84f324ccbb03865e8ffde10de0e0128",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-1-3",
+      "sha256": "baab62da32febbc5d0212ae37c5ffb7a777d84db4a59f7238f177c852366d8c2",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_2-1-4",
+      "sha256": "5d80beffb359c24e22bcb688f9904d879751093132d751cb4f78075d92d8e262",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-1-4",
+      "sha256": "30a2f313e23861853945efef5f5bff5113bafb71a45957a07914b4508a3ebf7e",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-1-1",
+      "sha256": "1890a3e3aa699a76f69f600b5f40cce683888f56b7187b1969d69674a5567e35",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-1-2",
+      "sha256": "fd9014b03390447b83d459fcc38d7b687f07e01fe5e60162b2a83f0924375caa",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-1-3",
+      "sha256": "e93d9541db0bb9f434e7843c50bbb63ba0c7f2946d4d5edd35e88780a1a7232d",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-1-4",
+      "sha256": "3f0445d070bfadedf3e640ad87d65d8a038a1c0b498a7317a9960f3e4da6eb1d",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-1-5",
+      "sha256": "c83cda8a765d46af088eca206ac256c2bdac5d3ecc1ff8c8eacd0b68d3a1fe60",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-2-1",
+      "sha256": "42ecc3f2fa4b281f45563b9b68aa39b3784cbff4e9f1183cc8b37c2bd63d0dea",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-2-2",
+      "sha256": "75687b3cfc3d4d0658e390b19f3c6d81c77cf23934d78e2e4601311bdc0da8a2",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-2-3",
+      "sha256": "39f11844c2e24e584779c1b071d70eb56b8273c756f67d9bb6e99c5a4a892087",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-convert_1-2-4",
+      "sha256": "01a859c63fabfe522a3206612b560d80e5f35f55f3b724e9cd16f5d7426f31b8",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-2-1",
+      "sha256": "7b4d19b3be3428775c7ee3452ac359e56e1e962c661ad454e8c6cdd8ebec3b44",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-2-2",
+      "sha256": "8ff9c68359abf1ebca18823a63c70997004fac746973bd4620c469e7f91ce26d",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-2-3",
+      "sha256": "20a30f97a7d3ef37948213caf2536f45b9a4b19f35e77d792b9f10b89fe95414",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-2-4",
+      "sha256": "b0bf2286daaed50bddb6dce340dbbeb28a5b77f63be4aa6bc9b8305cf112c5f7",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-cases_1-1-1",
+      "sha256": "fd9412783bab2f19d9d7cf7be15d432b3c7a1f2b0bb5c0e08b15b5c5598241d9",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-cases_1-1-2",
+      "sha256": "8580292cc94f5da99c4d8f3ad0745602fcec19d30b6cbc0f5483279a14089913",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-cases_1-1-3",
+      "sha256": "63f22f7d1167954f21c2233abad5ac954ac82aa11b233f7e82b4089799fc39b9",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-3-1",
+      "sha256": "6d8009a418a60b395449b1783367d18a9627f7891e7b50d885c253563949f356",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-3-2",
+      "sha256": "80b392ffd6b1f3e3f81305a8a182c7c8b86fb1139922a70f8f28a0d0d72325f0",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-3-3",
+      "sha256": "44b30dc0bcf1a6044e295a5d7c589c20a0649350f272cd5abad3264b00bae9d6",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-review_1-3-4",
+      "sha256": "a88533def6ebdfbfea1eb897f53d46ed548054dd167d214ef2a89a450071be9a",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-html_1-1-1",
+      "sha256": "c557b96bf1160afdee7dd48e0bc63c409145617faa22a3d5187b45efed761a4a",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-html_1-1-2",
+      "sha256": "6e7370d7151efbdd9ab9edb9ad9db9ffc1350a7909748f475657187a0add79b2",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-html_1-1-3",
+      "sha256": "829eb18bd3c9119d34e3b37d56b11056292c023167024696cd94c55a613e4b51",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-html_1-1-4",
+      "sha256": "c4b9f409050762717910aeb21386e788b574c5b749d6e557101b371e69f14f87",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-html_1-1-5",
+      "sha256": "1652f091b9f993d809d0f54579246c605b4ff3e5cfab0c12556f3ebfd0684326",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    },
+    {
+      "entry_id": "v4-captain-4-1",
+      "sha256": "a1aaa9f13cf6811feb24ae832f96b1b19801fda83e8d1f7c11d0e68c141a0a23",
+      "classification": "migrated",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+    }
+  ]
+}

@@ -197,7 +197,11 @@ export const DEFAULT_SCENARIO_IDS = Object.freeze([
 ] as const);
 
 /** Extended recordings are opt-in; default admission never enumerates directories. */
-export const EXTENDED_SCENARIO_IDS = Object.freeze(["example-1-http-server", "example-2-art-gallery"] as const);
+export const EXTENDED_SCENARIO_IDS = Object.freeze([
+	"example-1-http-server",
+	"example-2-art-gallery",
+	"json-yaml-converter",
+] as const);
 export const REGISTERED_SCENARIO_IDS = Object.freeze([...DEFAULT_SCENARIO_IDS, ...EXTENDED_SCENARIO_IDS]);
 export type RegisteredScenarioId = (typeof REGISTERED_SCENARIO_IDS)[number];
 export type ScenarioInputKind = "registered" | "request-comparison";

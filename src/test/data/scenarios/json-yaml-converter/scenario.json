@@ -1,0 +1,284 @@
+{
+  "scenario_id": "json-yaml-converter",
+  "title": "JSON and YAML",
+  "description": "Revise the preview, repair a lost blank line, then build and test an offline page. [response-provenance:src/test/scenario-provenance/json-yaml-converter.json]",
+  "classification": "large_visual_scenario",
+  "input_state": "strict_ready",
+  "workspace": {
+    "seed_files": []
+  },
+  "actors": [
+    {
+      "actor_key": "captain",
+      "expected_kind": "captain"
+    },
+    {
+      "actor_key": "format_researcher",
+      "teammate_id": "format_researcher",
+      "expected_kind": "teammate"
+    },
+    {
+      "actor_key": "json2yml",
+      "teammate_id": "json2yml",
+      "expected_kind": "teammate"
+    },
+    {
+      "actor_key": "yml2json",
+      "teammate_id": "yml2json",
+      "expected_kind": "teammate"
+    },
+    {
+      "actor_key": "converter_reviewer",
+      "teammate_id": "converter_reviewer",
+      "expected_kind": "teammate"
+    }
+  ],
+  "graph_bindings": [
+    {
+      "binding_id": "converter",
+      "source": {
+        "kind": "captain_graph_create_tool_result",
+        "captain_channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 4,
+        "tool_call_id": "call_8d52e5f2758f484e8c58bbbb8f72afcb"
+      },
+      "later_revision_sources": [
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 2,
+          "call_ordinal": 3,
+          "tool_call_id": "call_c5614ce847fe44debad24d4be0cdc94b"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 2,
+          "call_ordinal": 4,
+          "tool_call_id": "call_0118c08e9d3044228209695aed1a5d3d"
+        },
+        {
+          "kind": "captain_graph_update_tool_call",
+          "captain_channel_id": "captain",
+          "turn_ordinal": 3,
+          "call_ordinal": 1,
+          "tool_call_id": "call_291da06924fb47129c672145c7bcc83b"
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "channel_id": "captain",
+      "kind": "captain",
+      "actor_key": "captain"
+    },
+    {
+      "channel_id": "research_1",
+      "kind": "graph_ai_node",
+      "actor_key": "format_researcher",
+      "graph_binding_id": "converter",
+      "graph_node_id": "research_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "format_researcher"
+    },
+    {
+      "channel_id": "convert_1",
+      "kind": "graph_ai_node",
+      "actor_key": "json2yml",
+      "graph_binding_id": "converter",
+      "graph_node_id": "convert_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "json2yml"
+    },
+    {
+      "channel_id": "convert_2",
+      "kind": "graph_ai_node",
+      "actor_key": "yml2json",
+      "graph_binding_id": "converter",
+      "graph_node_id": "convert_2",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "yml2json"
+    },
+    {
+      "channel_id": "review_1",
+      "kind": "graph_ai_node",
+      "actor_key": "converter_reviewer",
+      "graph_binding_id": "converter",
+      "graph_node_id": "review_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "converter_reviewer"
+    },
+    {
+      "channel_id": "cases_1",
+      "kind": "graph_ai_node",
+      "actor_key": "format_researcher",
+      "graph_binding_id": "converter",
+      "graph_node_id": "cases_1",
+      "expected_actor_kind": "teammate",
+      "expected_teammate_id": "format_researcher"
+    },
+    {
+      "channel_id": "html_1",
+      "kind": "graph_ai_node",
+      "actor_key": "captain",
+      "graph_binding_id": "converter",
+      "graph_node_id": "html_1"
+    }
+  ],
+  "actions": [
+    {
+      "action_id": "session-create-01",
+      "kind": "session.create",
+      "target": {
+        "control": "new_session"
+      },
+      "payload": {
+        "title": "JSON and YAML"
+      },
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "captain-turn-01",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-01",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "status": "completed"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-02",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-02",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "status": "completed"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "captain-turn-03",
+      "kind": "captain.prompt.submit",
+      "message_entry_id": "msg-captain-user-03",
+      "target": {
+        "ref": {
+          "type": "session",
+          "scope": "current"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "conversation.turn.status",
+        "channel_id": "captain",
+        "turn_ordinal": 3,
+        "status": "completed"
+      },
+      "timeout_ms": 120000
+    },
+    {
+      "action_id": "graph-confirm-01",
+      "kind": "graph.preview.confirm",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "converter"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "none"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "action_id": "graph-run-01",
+      "kind": "graph.run.start",
+      "target": {
+        "ref": {
+          "type": "preview",
+          "scope": "latest",
+          "graph_binding_id": "converter"
+        }
+      },
+      "payload": {},
+      "wait_for": {
+        "kind": "flow.status",
+        "flow_run": {
+          "type": "flow_run",
+          "scope": "last_started",
+          "graph_binding_id": "converter"
+        },
+        "status": "succeeded"
+      },
+      "timeout_ms": 300000
+    }
+  ],
+  "lifecycle_controls": [],
+  "resource_policy": {
+    "require_replay_resource_scope": true,
+    "external_network": "deny",
+    "requested_loopback_ports": 1,
+    "cleanup_required": true,
+    "protected_worktree_unchanged": true,
+    "browser_runtime": "project_playwright"
+  },
+  "acceptance": {
+    "required_story": [
+      "Captain revises the same preview before it is run.",
+      "Both authors read the same examples and build in parallel. Only the responsible author repairs the lost blank line.",
+      "The reviewer reruns all old cases, the researcher adds a different case, and the reviewer runs the whole suite again.",
+      "Build and publish the page only after all 20 examples pass.",
+      "Convert and copy a note offline; a bad input clears the old result."
+    ],
+    "required_surfaces": [
+      "Graph canvas",
+      "FlowRun timeline",
+      "Converter page"
+    ],
+    "required_real_tools": [
+      "Read and write project files and run conversion tests."
+    ],
+    "required_causal_links": [
+      "response_to_model_call",
+      "model_to_tool",
+      "tool_result_to_next_model_request",
+      "captain_to_graph",
+      "resource_cleanup"
+    ],
+    "required_viewports": [
+      "1200x800",
+      "1440x900"
+    ],
+    "required_cleanup": [
+      "fresh isolated workspace, session home, tmp, database and artifact identity for each attempt",
+      "one acceptance listener on a dynamically granted loopback port, released after the page checks",
+      "task-owned product-host process tree stopped before resource finalization",
+      "protected worktree unchanged"
+    ]
+  }
+}

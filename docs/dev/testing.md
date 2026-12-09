@@ -40,6 +40,7 @@ events, or write to the database to make a check pass.
 | `example-4-async-desk` | Default | Background command and reminder, direct Guide and Interrupt of a Teammate, a two-batch loop, pause and restart during review |
 | `example-1-http-server` | Extended | Six FlowRuns growing an HTTP service, then background failures, an external kill, a host kill with reopen report, and busy Teammates blocking FlowRuns |
 | `example-2-art-gallery` | Extended | Parallel reviews with one failure, handled once inside the FlowRun and once by continuing from the failed step |
+| `json-yaml-converter` | Extended | Revise a Graph preview, build in parallel, repair one conversion, and test the generated offline page |
 
 Each scenario and viewport runs in its own child process with its own working
 directory, database, page server cache, browser and port. The parent records

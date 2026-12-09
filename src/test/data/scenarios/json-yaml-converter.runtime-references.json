@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "scenario_id": "json-yaml-converter",
+  "bindings": [
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_c38f1fae72ff8060964689ea4f203610ac4b798cf1af921552b76e587be382d6",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 4,
+        "tool_call_id": "call_8d52e5f2758f484e8c58bbbb8f72afcb"
+      },
+      "result_path": [
+        "structured",
+        "graph_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_097ff1b99d78234e848f5923b3e0769245b24c1748345403457d9cbe97de8af9",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 1,
+        "call_ordinal": 4,
+        "tool_call_id": "call_8d52e5f2758f484e8c58bbbb8f72afcb"
+      },
+      "result_path": [
+        "structured",
+        "graph_preview_id"
+      ]
+    },
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_c38f1fae72ff8060964689ea4f203610ac4b798cf1af921552b76e587be382d6",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 1,
+        "tool_call_id": "call_8ab30fa7a6ed4232af8f0c1d593c9478"
+      },
+      "result_path": [
+        "structured",
+        "data",
+        "graph_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_097ff1b99d78234e848f5923b3e0769245b24c1748345403457d9cbe97de8af9",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 1,
+        "tool_call_id": "call_8ab30fa7a6ed4232af8f0c1d593c9478"
+      },
+      "result_path": [
+        "structured",
+        "data",
+        "graph_preview_id"
+      ]
+    },
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_c38f1fae72ff8060964689ea4f203610ac4b798cf1af921552b76e587be382d6",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 3,
+        "tool_call_id": "call_c5614ce847fe44debad24d4be0cdc94b"
+      },
+      "result_path": [
+        "structured",
+        "graph_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_d33ff6f29eae2262bb7d583e1859f8e515d6bb96d363879bc7faa1152f49b208",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 3,
+        "tool_call_id": "call_c5614ce847fe44debad24d4be0cdc94b"
+      },
+      "result_path": [
+        "structured",
+        "graph_preview_id"
+      ]
+    },
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_c38f1fae72ff8060964689ea4f203610ac4b798cf1af921552b76e587be382d6",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 4,
+        "tool_call_id": "call_0118c08e9d3044228209695aed1a5d3d"
+      },
+      "result_path": [
+        "structured",
+        "graph_id"
+      ]
+    },
+    {
+      "kind": "graph_preview_id",
+      "recorded_value": "graph_preview_a02bbfa4bc07891742702d474a782d5b2b04279a5dc4a4b46eb77daa571076ed",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 2,
+        "call_ordinal": 4,
+        "tool_call_id": "call_0118c08e9d3044228209695aed1a5d3d"
+      },
+      "result_path": [
+        "structured",
+        "graph_preview_id"
+      ]
+    },
+    {
+      "kind": "graph_id",
+      "recorded_value": "graph_c38f1fae72ff8060964689ea4f203610ac4b798cf1af921552b76e587be382d6",
+      "source": {
+        "channel_id": "captain",
+        "turn_ordinal": 3,
+        "call_ordinal": 1,
+        "tool_call_id": "call_291da06924fb47129c672145c7bcc83b"
+      },
+      "result_path": [
+        "structured",
+        "graph_id"
+      ]
+    }
+  ]
+}

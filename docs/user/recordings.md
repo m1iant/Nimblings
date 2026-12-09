@@ -1,6 +1,6 @@
 # Recordings
 
-Nimblings ships with four recorded scenarios. Each one is a complete session —
+Nimblings ships with recorded scenarios. Each one is a complete session —
 user messages, Graphs, questions, failures and recoveries — that can be played
 again in a real browser while you watch.
 
@@ -17,7 +17,7 @@ can watch at reduced speed, and they are the acceptance test for changes to
 the product and its pages: a change that breaks a real behaviour makes the
 replay fail.
 
-## The four scenarios
+## Scenarios
 
 | Scenario | What it shows |
 |---|---|
@@ -25,9 +25,12 @@ replay fail.
 | `example-2-art-gallery` | A generative art gallery site. Two reviews run in parallel; one fails. The failure is handled once inside the FlowRun by asking you, and once by continuing a failed FlowRun from the failing step. Includes restarting the program in the middle and a Teammate whose background agent blocks a FlowRun. |
 | `example-3-parallel-audit` | Three checks of a product catalogue run in parallel; one of them asks you a question while the other two keep working; the results join into one report page. |
 | `example-4-async-desk` | Background commands and a timer, guiding and interrupting a Teammate directly, a loop over two batches, and a FlowRun that is paused, survives a restart and is continued. |
+| `json-yaml-converter` | [A JSON and YAML converter](converter-example.md). Captain revises the preview, two Teammates build in parallel, and a lost blank line goes back to the author who can fix it. The reviewed converters become an offline page. |
 
-The first two are longer and run as an extended set; the last two are the
-default set.
+The parallel audit and async desk are the default set. The HTTP server, art
+gallery and converter are in the extended set.
+
+![The completed converter recording in Timeline, with both parallel authors, the repair and the final checks.](../images/converter-timeline.png)
 
 ## Watching one
 
