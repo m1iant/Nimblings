@@ -5,7 +5,7 @@ import type { ResendVerdict } from "../resend";
 type Node = { graph_node_id: string; kind: string; config?: Record<string, unknown> };
 
 /** Duration-reporting vocabulary; the source-language phrase for when applicable is excluded. */
-const TIMING = /\u8017\u65f6|(?<!\u9002)\u7528\u65f6|\u8ba1\u65f6|\u8fd0\u884c\u65f6\u95f4|\u6267\u884c\u65f6\u95f4|\u65f6\u957f|\u79d2\u6570|\b(runtime|timings?|elapsed|duration|wall[- ]?time)\b|\/usr\/bin\/time|\btime -p\b/i;
+const TIMING = /\b(runtime|timings?|elapsed|duration|wall[- ]?time)\b|\/usr\/bin\/time|\btime -p\b/i;
 
 function snippet(text: string): string {
 	const match = TIMING.exec(text);

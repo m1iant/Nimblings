@@ -1,7 +1,7 @@
 {
   "scenario_id": "example-4-async-desk",
   "title": "Async Book Desk",
-  "description": "Background index and reminder, Teammate direct Guide and Interrupt, then a two-batch loop and paused/reopened review with a reused checker.",
+  "description": "Background index and reminder, Teammate direct Guide and Interrupt, then a two-batch loop and paused/reopened review with a reused checker. [response-provenance:src/test/scenario-provenance/example-4-async-desk.json]",
   "classification": "large_visual_scenario",
   "input_state": "strict_ready",
   "workspace": {

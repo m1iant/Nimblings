@@ -1,5 +1,5 @@
 import { Send } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ConversationPendingInputRequestDTO, FlowRunInputPresentationDTO } from "../../server";
 import {
 	parseInputRequestAnswerDraft,
@@ -10,7 +10,10 @@ import {
 import { createClientCommandId } from "../data/commandClient";
 import { InputActionFeedback, useConversationInputAction } from "../conversations/input/conversationInputAction";
 import { inputStateKey } from "../conversations/input/conversationInputProvider";
-import { useInputCell } from "../conversations/input/useConversationInputStore";
+import {
+	useSessionJsonDraft,
+	useSessionTextDraft,
+} from "../conversations/input/draftStorage";
 import { MessageContent } from "../components/messageMarkdown";
 import { prepareInputRequestAnswer } from "../conversations/input/conversationInputTransport";
 import { type WebTab } from "../navigation/tab";
@@ -42,7 +45,7 @@ export function InputRequestAnswerForm(props: {
 	onOptimisticFailure?: (messageId: string) => void;
 }) {
 	const scope = inputStateKey(props.sessionId, "input-answer", props.input.input_request_id);
-	const answerState = useInputCell(scope, () => "");
+	const answerState = useSessionTextDraft(scope);
 	const action = useConversationInputAction(scope);
 	const mounted = useRef(false);
 	const currentScope = useRef(scope);
@@ -129,21 +132,62 @@ export function InputRequestAnswerForm(props: {
  * the free-form "Other". The answer goes back in Codex's shape,
  * `{"answers": {"<id>": {"answers": ["<label or text>"]}}}`.
  */
+type QuestionnaireChoicesMap = Record<string, QuestionnaireChoice | undefined>;
+
+function parseQuestionnaireChoicesDraft(raw: unknown): QuestionnaireChoicesMap | undefined {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+	const parsed: QuestionnaireChoicesMap = {};
+	for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+		if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+		const entry = value as Record<string, unknown>;
+		if (entry.kind === "option" && typeof entry.label === "string") {
+			parsed[key] = { kind: "option", label: entry.label };
+		} else if (entry.kind === "other" && typeof entry.text === "string") {
+			parsed[key] = { kind: "other", text: entry.text };
+		}
+	}
+	return parsed;
+}
+
+function emptyQuestionnaireChoices(): QuestionnaireChoicesMap {
+	return {};
+}
+
+function isQuestionnaireChoicesEmpty(value: QuestionnaireChoicesMap): boolean {
+	return Object.keys(value).length === 0;
+}
+
 function QuestionnaireAnswerForm(props: Parameters<typeof InputRequestAnswerForm>[0] & {
 	questions: readonly QuestionnaireQuestion[];
 	ownPage: boolean;
 }) {
 	const scope = inputStateKey(props.sessionId, "input-answer", props.input.input_request_id);
+	const choicesScope = inputStateKey(props.sessionId, "questionnaire-choices", props.input.input_request_id);
 	const action = useConversationInputAction(scope);
-	const [choices, setChoices] = useState<Record<string, QuestionnaireChoice | undefined>>({});
+	const choicesState = useSessionJsonDraft<QuestionnaireChoicesMap>(
+		choicesScope,
+		parseQuestionnaireChoicesDraft,
+		emptyQuestionnaireChoices,
+		isQuestionnaireChoicesEmpty,
+	);
+	const choices = choicesState.value;
+	const setChoices = useCallback(
+		(update: QuestionnaireChoicesMap | ((current: QuestionnaireChoicesMap) => QuestionnaireChoicesMap)) => {
+			choicesState.set(update);
+		},
+		[choicesState],
+	);
 	const disabled = props.input.status !== "pending" || action.locked;
 	const answer = questionnaireAnswerFromChoices(props.questions, choices);
 	const complete = answer !== undefined;
 	const submit = () => {
 		if (disabled || !answer) return;
+		const submitted = choicesState.cell.get();
 		action.run(() => prepareInputRequestAnswer({
 			sessionId: props.sessionId, clientCommandId: createClientCommandId(), requestedBy: { actor_id: "actor_captain" },
-		}, { inputRequestId: props.input.input_request_id, answer }), () => setChoices({}));
+		}, { inputRequestId: props.input.input_request_id, answer }), () => {
+			choicesState.cell.clearIfRevision(submitted.revision, {});
+		});
 	};
 	return (
 		<form

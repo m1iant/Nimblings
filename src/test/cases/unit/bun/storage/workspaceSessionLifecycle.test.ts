@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -111,7 +112,7 @@ function path(projectRoot: string, id = "draft") {
 	return resolveSessionDbRef({ project_root: projectRoot, session_id: id }).db_path;
 }
 function normalizedFiles(projectRoot: string) {
-	const directory = join(projectRoot, ".nimblings", "sessions");
+	const directory = ensureWorkspaceStoragePaths(projectRoot).sessionsDir;
 	return existsSync(directory)
 		? readdirSync(directory).filter((name) => name.endsWith(".sqlite"))
 		: [];
@@ -149,7 +150,7 @@ describe("Workspace draft admission and Session history", {
 		const accepted = drafts.submit({ session_id: "draft", request: request(), content: message() });
 		expect(accepted.result.kind).toBe("accepted");
 		drafts.dispose();
-		const directory = join(projectRoot, ".nimblings", "sessions", ".draft-admission");
+		const directory = join(ensureWorkspaceStoragePaths(projectRoot).sessionsDir, ".draft-admission");
 		const suffix = randomUUID();
 		const matching = join(directory, `draft-${suffix}`);
 		const different = join(directory, `draft-${randomUUID()}`);
@@ -187,6 +188,22 @@ describe("Workspace draft admission and Session history", {
 		trashFailure.match = /\.tmp$/;
 		expect(drafts.delivery("draft", "conversation_captain", "cancel-first", { cancel: true }).state.status).toBe("cancelled");
 		expect(drafts.delivery("draft", "conversation_captain", "cancel-first").state.status).toBe("cancelled");
+	});
+
+	it("rejects changes to staged bytes before publication", async () => {
+		const projectRoot = workspace();
+		const upload = await service(projectRoot).stageImage("draft", bytes());
+		const root = ensureWorkspaceStoragePaths(projectRoot).inputUploadsDir;
+		const staged = join(root, readdirSync(root)[0], `${upload.upload_token}.stage`);
+		const pin = pinStagedInputUpload(resolveSessionDbRef({ project_root: projectRoot, session_id: "draft" }),
+			upload.artifact_id, upload.upload_token);
+		try {
+			writeFileSync(staged, Buffer.alloc(upload.size_bytes));
+			expect(() => pin.readBytes()).toThrow(/checksum/);
+		} finally {
+			pin.release(false);
+		}
+		expect(() => pin.readBytes()).toThrow(/released/);
 	});
 
 	it("keeps committed image admission and rejects consumed tokens when upload cleanup fails", async () => {
@@ -227,7 +244,7 @@ describe("Workspace draft admission and Session history", {
 		const projectRoot = workspace(), drafts = service(projectRoot);
 		const accepted = drafts.submit({ session_id: "draft", request: request(), content: message() });
 		if (!accepted.db) throw new Error("Missing accepted Session");
-		const directory = join(projectRoot, ".nimblings", "artifacts");
+		const directory = ensureWorkspaceStoragePaths(projectRoot).sessionArtifactsDir("draft");
 		mkdirSync(directory, { recursive: true });
 		const orphan = join(directory, `fixture.artifact.1.${randomUUID()}.tmp`);
 		writeFileSync(orphan, "unreferenced temporary bytes");
@@ -281,7 +298,7 @@ describe("Workspace draft admission and Session history", {
 			now: () => Date.now() - INPUT_UPLOAD_LIMITS.ttlMs - 1000,
 		});
 		const live = await previous.stageImage("live", bytes());
-		const stagingRoot = join(projectRoot, ".nimblings", "input-uploads");
+		const stagingRoot = ensureWorkspaceStoragePaths(projectRoot).inputUploadsDir;
 		const stagedPaths = readdirSync(stagingRoot).flatMap((scope) =>
 			readdirSync(join(stagingRoot, scope)).map((name) =>
 				join(stagingRoot, scope, name),
@@ -331,7 +348,7 @@ describe("Workspace draft admission and Session history", {
 			}).result.kind,
 		).toBe("accepted");
 		previous.dispose();
-		const directory = join(projectRoot, ".nimblings", "sessions");
+		const directory = ensureWorkspaceStoragePaths(projectRoot).sessionsDir;
 		const alias = join(directory, "Draft.sqlite");
 		renameSync(path(projectRoot), alias);
 		const original = readFileSync(alias);
@@ -359,7 +376,7 @@ describe("Workspace draft admission and Session history", {
 		expect(normalizedFiles(projectRoot)).toEqual(["Draft.sqlite"]);
 		// Digest, not deep equality: comparing a whole database file byte by byte is slow.
 		expect(createHash("sha256").update(readFileSync(alias)).digest("hex")).toBe(createHash("sha256").update(original).digest("hex"));
-		expect(existsSync(join(projectRoot, ".nimblings", "input-uploads"))).toBe(
+		expect(existsSync(ensureWorkspaceStoragePaths(projectRoot).inputUploadsDir)).toBe(
 			false,
 		);
 	});
@@ -496,10 +513,7 @@ describe("Workspace draft admission and Session history", {
 		const recovered = service(projectRoot);
 		expect(
 			existsSync(
-				join(
-					projectRoot,
-					".nimblings",
-					"sessions",
+				join(ensureWorkspaceStoragePaths(projectRoot).sessionsDir,
 					".draft-admission",
 					"draft",
 					"accepted.sqlite",
@@ -511,7 +525,7 @@ describe("Workspace draft admission and Session history", {
 		expect(receipt.command_facts?.command_type).toBe("captain.send_message");
 		expect(
 			existsSync(
-				join(projectRoot, ".nimblings", "sessions", ".draft-admission", "draft"),
+				join(ensureWorkspaceStoragePaths(projectRoot).sessionsDir, ".draft-admission", "draft"),
 			),
 		).toBe(false);
 		const check = openSessionDbSync({
@@ -543,7 +557,7 @@ describe("Workspace draft admission and Session history", {
 			broken.submit({ session_id: "draft", request: request(), content: { parts: [image(upload)] } }),
 		).toThrow("Simulated process boundary");
 		broken.dispose();
-		const directory = join(projectRoot, ".nimblings", "sessions", ".draft-admission", "draft");
+		const directory = join(ensureWorkspaceStoragePaths(projectRoot).sessionsDir, ".draft-admission", "draft");
 		const candidate = new Database(join(directory, "accepted.sqlite"), { strict: true });
 		try {
 			candidate.exec("ALTER TABLE storage_metadata ADD COLUMN obsolete_marker TEXT");
@@ -712,4 +726,35 @@ describe("Workspace draft admission and Session history", {
 				.map((row) => row.title),
 		).toEqual(["Right"]);
 	});
+});
+
+it("keeps unregistered history reads side-effect free and isolates same-name worktrees", async () => {
+	const home = join(workspace(), "home");
+	vi.stubEnv("NIMBLINGS_HOME", home);
+	try {
+		const projects = [join(workspace(), "repo"), join(workspace(), "repo")];
+		const catalog = createWorkspaceSessionCatalog({ project_root: projects[0] });
+		expect(catalog.list()).toEqual([]);
+		expect(catalog.read("draft", () => true)).toBeUndefined();
+		expect(service(projects[0]).delivery("draft", "conversation_captain", "unknown").state.status).toBe("not_found");
+		expect(() => openSessionDbSync({ project_root: projects[0], session_id: "draft", create_if_missing: false })).toThrow("does not exist");
+		expect(pruneWorkspaceStagedInputUploads(projects[0])).toEqual([]);
+		expect(existsSync(home)).toBe(false);
+		for (const project of projects) {
+			mkdirSync(project);
+			const drafts = service(project);
+			await drafts.stageImage("draft", bytes());
+			const paths = ensureWorkspaceStoragePaths(project);
+			expect(existsSync(paths.inputUploadsDir)).toBe(true);
+			const result = drafts.submit({ session_id: "draft", request: request(), content: message() });
+			expect(result.db?.session.db_path).toBe(join(paths.sessionsDir, "draft.sqlite"));
+			expect(existsSync(join(paths.sessionsDir, "draft.sqlite.lock"))).toBe(true);
+			expect(existsSync(join(project, ".nimblings"))).toBe(false);
+			drafts.dispose();
+		}
+		expect(catalog.list()).toHaveLength(1);
+		expect(ensureWorkspaceStoragePaths(projects[0]).workspaceId).not.toBe(ensureWorkspaceStoragePaths(projects[1]).workspaceId);
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });

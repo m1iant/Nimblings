@@ -8,7 +8,10 @@ agents can search files. On Linux, install `trash-cli` for Session and upload cl
 
 From the **Nimblings repository**, run the following commands. Replace the example
 path with your project folder. Nimblings uses that folder as the **Workspace**
-and keeps its Session history under `.nimblings/` there.
+and keeps its Session history under `~/.nimblings/workspaces/<workspace-id>/sessions/`.
+Set `NIMBLINGS_HOME` to redirect the user directory. Each project path has a separate
+workspace ID, so two worktrees keep independent histories. While the launcher runs,
+its private `playwright.json` is in that workspace ID directory.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

@@ -55,6 +55,20 @@ function ensureSentence(value: string): string {
 	return /[.!?]$/.test(value) ? value : `${value}.`;
 }
 
+export type ParsedMcpToolId = {
+	server: string;
+	tool: string;
+};
+
+export function parseMcpToolId(toolId: string | undefined): ParsedMcpToolId | undefined {
+	if (!toolId?.startsWith("mcp:")) return undefined;
+	const body = toolId.slice("mcp:".length).trim();
+	if (!body) return undefined;
+	const dot = body.indexOf(".");
+	if (dot <= 0 || dot === body.length - 1) return { server: body, tool: body };
+	return { server: body.slice(0, dot), tool: body.slice(dot + 1) };
+}
+
 function operationToolDisplayName(
 	operation: Pick<OperationDTO, "tool_id" | "summary">,
 ): string | undefined {
@@ -65,6 +79,8 @@ function operationToolDisplayName(
 	)
 		return "Shell";
 	if (!toolId) return undefined;
+	const mcp = parseMcpToolId(toolId);
+	if (mcp) return mcp.server === mcp.tool ? `MCP · ${mcp.tool}` : `MCP · ${mcp.server} / ${mcp.tool}`;
 	if (toolId === "tool:shell.exec") return "Shell";
 	if (toolId === "tool:file.read") return "Read file";
 	if (toolId === "tool:image.read") return "Read image";
@@ -75,7 +91,6 @@ function operationToolDisplayName(
 	if (toolId === "tool:ai_node.fail") return "AINode fail";
 	return toolId
 		.replace(/^tool:/, "")
-		.replace(/^mcp:/, "")
 		.replace(/[._-]+/g, " ")
 		.replace(/\b\w/g, (character) => character.toUpperCase());
 }

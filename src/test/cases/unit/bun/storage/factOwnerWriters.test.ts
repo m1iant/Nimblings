@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import {
 	existsSync,
 	mkdirSync,
@@ -92,6 +93,7 @@ import {
 	createNodeRunInTx,
 	startNodeRun,
 } from "../../../../../storage/flowRuns/nodeRunWriter";
+import { resultArtifactId } from "../../../../../storage";
 import {
 	publishNodeResult,
 	setGraphFlowFactOwnerFailureInjectorForTesting,
@@ -1880,6 +1882,9 @@ describe("fresh production fact owners", () => {
 			created_at: at,
 		});
 		expect(published).toEqual({ node_result_id: "artifact_node_result" });
+		expect(resultArtifactId(execution.db, published.node_result_id)).toBe(
+			artifact.artifact_id,
+		);
 		expect(
 			execution.db.sqlite
 				.prepare(`
@@ -2060,10 +2065,7 @@ describe("fresh production fact owners", () => {
 		).toHaveLength(2);
 
 		const blockedId = "artifact_owned_path";
-		const blockedDirectory = join(
-			db.session.project_root,
-			".nimblings",
-			"artifacts",
+		const blockedDirectory = join(ensureWorkspaceStoragePaths(db.session.project_root).sessionArtifactsDir(db.session.session_id),
 			"ow",
 		);
 		mkdirSync(blockedDirectory, { recursive: true });
@@ -2430,7 +2432,14 @@ describe("fresh production fact owners", () => {
 				}),
 			),
 		).toThrow("artifact_item_fenced");
-		expect(rows(execution.db, "artifact_links")).toHaveLength(1);
+		expect(rows(execution.db, "artifact_links")).toHaveLength(2);
+		expect(
+			execution.db.sqlite
+				.prepare(
+					"SELECT role, artifact_id FROM artifact_links WHERE node_result_id=?",
+				)
+				.all("artifact_fenced_result"),
+		).toEqual([{ role: "attachment", artifact_id: artifact.artifact_id }]);
 		expect(rows(captainTurn.db, "artifact_links")).toHaveLength(1);
 		assertIntegrity(execution.db);
 		assertIntegrity(captainTurn.db);
@@ -2534,7 +2543,7 @@ function snapshotDocument(graph: JsonObject) {
 }
 
 function artifactTreeEntries(db: SessionDbHandle): string[] {
-	const root = join(db.session.project_root, ".nimblings", "artifacts");
+	const root = ensureWorkspaceStoragePaths(db.session.project_root).sessionArtifactsDir(db.session.session_id);
 	if (!existsSync(root)) return [];
 	return readdirSync(root, { recursive: true }).map(String).sort();
 }

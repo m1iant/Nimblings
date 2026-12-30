@@ -75,8 +75,14 @@ export function useInspectorLayout(open: boolean, viewKey?: string) {
 		setPreferred(next);
 		try { sessionStorage.setItem(INSPECTOR_WIDTH_KEY, String(next)); } catch { /* In-memory resize still works. */ }
 	};
+	const setExpandedAndStore = (next: boolean) => {
+		setExpanded(next);
+		try { if (expandedKey) sessionStorage.setItem(expandedKey, String(next)); } catch { /* Browser-local presentation can remain in memory. */ }
+	};
 	return {
 		ref,
+		expanded: open && expanded,
+		restoreSplit: () => setExpandedAndStore(false),
 		className: `graph-stage detail-graph-stage${open ? " has-inspector" : ""}${compact ? " compact-inspector" : ""}${open && expanded ? " expanded-inspector" : ""}`,
 		style: { "--detail-inspector-width": `${width}px` } as CSSProperties,
 		resizeHandle: open && !compact && !expanded ? (
@@ -95,10 +101,7 @@ export function useInspectorLayout(open: boolean, viewKey?: string) {
 				event.preventDefault();
 			}}
 		/>) : null,
-		headerAction: <button type="button" className="icon-button" aria-label={expanded ? "Restore split view" : "Expand inspector"} title={expanded ? "Restore split view" : "Expand inspector"} aria-expanded={expanded} onClick={() => setExpanded(value => {
-			try { if (expandedKey) sessionStorage.setItem(expandedKey, String(!value)); } catch { /* Browser-local presentation can remain in memory. */ }
-			return !value;
-		})}>
+		headerAction: <button type="button" className="icon-button" aria-label={expanded ? "Restore split view" : "Expand inspector"} title={expanded ? "Restore split view" : "Expand inspector"} aria-expanded={expanded} onClick={() => setExpandedAndStore(!expanded)}>
 			{expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
 		</button>,
 	};

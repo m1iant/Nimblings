@@ -1,16 +1,17 @@
 import { TeammateIconPicker } from "./teammateIconPicker";
 import { Save } from "lucide-react";
 import { type ReactNode, useEffect, useId } from "react";
-import type { ModelSelectionDTO } from "../../server";
-import { effortDisplayName, modelDisplayName, MODEL_PRESETS } from "../../core";
-import { MODEL_REASONING_EFFORTS } from "../../core";
+import type { ModelSelectionDTO, ProviderCatalogModelDTO } from "../../server";
+import { effortDisplayName, modelDisplayName, MODEL_REASONING_EFFORTS } from "../../core";
 import { AgentModelBadge } from "./agentModelBadge";
 import { ModelSelector } from "./modelSelector";
+import { modelPresetsForProvider } from "./modelSelectionClient";
 import { ABILITY_SECTIONS, type TeammateEditorDraft } from "./teammateDraft";
 
 export function TeammateEditorForm(props: {
 	modelFocusRequest?: object;
 	defaultModelSelection?: ModelSelectionDTO;
+	providerModels?: readonly ProviderCatalogModelDTO[];
 	title: string;
 	draft: TeammateEditorDraft;
 	setDraft: (draft: TeammateEditorDraft) => void;
@@ -37,6 +38,42 @@ export function TeammateEditorForm(props: {
 	const update = (patch: Partial<TeammateEditorDraft>) =>
 		props.setDraft({ ...props.draft, ...patch });
 	const fieldsLocked = props.submitting || props.fieldsLocked;
+	const providerId =
+		props.defaultModelSelection?.provider_id ??
+		props.modelSelection?.provider_id ??
+		null;
+	const modelOptions =
+		props.providerModels && props.providerModels.length > 0
+			? props.providerModels
+			: modelPresetsForProvider(providerId);
+	const effectiveModelId =
+		props.draft.model && props.draft.model !== "inherit"
+			? props.draft.model
+			: props.defaultModelSelection?.model_id ?? props.modelSelection?.model_id ?? null;
+	const activeModelMeta = effectiveModelId
+		? props.providerModels?.find((m) => m.value === effectiveModelId)
+		: undefined;
+	const advertisedEfforts =
+		activeModelMeta?.supported_reasoning_efforts ??
+		(effectiveModelId && effectiveModelId === props.modelSelection?.model_id
+			? props.modelSelection?.supported_reasoning_efforts
+			: effectiveModelId && effectiveModelId === props.defaultModelSelection?.model_id
+				? props.defaultModelSelection?.supported_reasoning_efforts
+				: undefined);
+	const advertisedDefaultEffort =
+		activeModelMeta?.default_reasoning_effort ??
+		(effectiveModelId && effectiveModelId === props.defaultModelSelection?.model_id
+			? props.defaultModelSelection?.default_reasoning_effort
+			: undefined);
+	const effortChoices: readonly string[] =
+		advertisedEfforts ?? MODEL_REASONING_EFFORTS;
+	const effortUnsupported =
+		advertisedEfforts !== undefined && advertisedEfforts.length === 0;
+	const hasUnlistedEffort = Boolean(
+		props.draft.reasoningEffort !== "inherit" &&
+			advertisedEfforts !== undefined &&
+			!advertisedEfforts.includes(props.draft.reasoningEffort),
+	);
 	return (
 		<form
 			className="teammate-editor"
@@ -95,11 +132,27 @@ export function TeammateEditorForm(props: {
 						id={modelId}
 						label="Teammate model"
 						value={props.draft.model}
-						options={MODEL_PRESETS}
+						options={modelOptions}
 						emptyValue="inherit"
 						emptyLabel={`Inherit (${props.defaultModelSelection?.model_id ? modelDisplayName(props.defaultModelSelection.model_id) : "Unavailable"})`}
 						disabled={fieldsLocked}
-						onChange={(model) => update({ model })}
+						onChange={(model) => {
+							const nextModelId =
+								model && model !== "inherit"
+									? model
+									: props.defaultModelSelection?.model_id ?? null;
+							const nextSupported = nextModelId
+								? props.providerModels?.find((m) => m.value === nextModelId)?.supported_reasoning_efforts
+								: undefined;
+							const resetEffort =
+								props.draft.reasoningEffort !== "inherit" &&
+								nextSupported !== undefined &&
+								!nextSupported.includes(props.draft.reasoningEffort);
+							update({
+								model,
+								...(resetEffort ? { reasoningEffort: "inherit" } : {}),
+							});
+						}}
 					/>
 				</div>
 				<label>
@@ -108,7 +161,7 @@ export function TeammateEditorForm(props: {
 						aria-label="Teammate reasoning effort"
 						className="effort-selector"
 						value={props.draft.reasoningEffort}
-						disabled={fieldsLocked}
+						disabled={fieldsLocked || (effortUnsupported && !hasUnlistedEffort)}
 						onChange={(event) =>
 							update({
 								reasoningEffort: event.target
@@ -117,13 +170,29 @@ export function TeammateEditorForm(props: {
 						}
 					>
 						<option value="inherit">
-							Inherit ({!props.defaultModelSelection || props.defaultModelSelection.effort_source === "unavailable" ? "Unavailable" : props.defaultModelSelection.reasoning_effort ? effortDisplayName(props.defaultModelSelection.reasoning_effort) : "Provider default"})
+							Inherit (
+							{!props.defaultModelSelection ||
+							props.defaultModelSelection.effort_source === "unavailable"
+								? "Unavailable"
+								: props.defaultModelSelection.reasoning_effort
+									? effortDisplayName(props.defaultModelSelection.reasoning_effort)
+									: advertisedDefaultEffort
+										? `Provider default: ${effortDisplayName(advertisedDefaultEffort)}`
+										: "Provider default"}
+							)
 						</option>
-						{MODEL_REASONING_EFFORTS.map((value) => (
-							<option key={value} value={value}>
-								{effortDisplayName(value)}
+						{hasUnlistedEffort ? (
+							<option value={props.draft.reasoningEffort} disabled>
+								{effortDisplayName(props.draft.reasoningEffort)} (unsupported)
 							</option>
-						))}
+						) : null}
+						{!effortUnsupported
+							? effortChoices.map((value) => (
+									<option key={value} value={value}>
+										{effortDisplayName(value)}
+									</option>
+								))
+							: null}
 					</select>
 				</label>
 			</div>

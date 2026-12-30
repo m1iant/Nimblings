@@ -4,7 +4,9 @@ dist/
 .DS_Store
 .env
 .env.*
-.nimblings/
+!/.nimblings/
+/.nimblings/*
+!/.nimblings/.gitignore
 /.agent/
 /.agents/
 /.codex/

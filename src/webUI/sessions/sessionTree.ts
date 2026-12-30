@@ -17,7 +17,9 @@ import {
 	processStatusText,
 } from "../operations/processPresentation";
 import { buildSessionBackgroundViewModel, type BackgroundWorkRowVM, type SessionBackgroundViewModel } from "./sessionBackground";
+import { isTerminalMarkerStatus } from "../components/statusMarker";
 import { displayNimblingName } from "../conversations/conversationLabels";
+import type { ActiveSubgraphContext } from "../graphs/subgraphCanvasProjection";
 
 type TreeItemKind =
 	| "captain"
@@ -46,10 +48,12 @@ export type TreeItem = {
 	graphId?: string;
 	graphVersionId?: string;
 	graphPreviewId?: string;
+	flowRunId?: string;
 	graphName?: string;
 	variableName?: string;
 	variableType?: SessionGraphSummaryDTO["variables"][number]["type"];
 	variableWatchValue?: SessionGraphSummaryDTO["variables"][number]["watch_value"];
+	subgraphScoped?: boolean;
 	status?: string;
 	/** Hover text for the whole entry (a process: its full command). */
 	title?: string;
@@ -81,6 +85,8 @@ export type TreeItem = {
 	more?: true;
 	/** Identity of the latest finished work (a Turn id, or a FlowRun id with its status) for browser-local read marks. */
 	terminalKey?: string;
+	/** True when this Level-1 Graph is currently highlighted as an active Subgraph inside the open parent Graph canvas. */
+	subgraphActive?: true;
 	badge?: string;
 	modelSelection?: ElementTreeNodeDTO["model_selection"];
 	/** The node room a Teammate or nimbling is in right now. */
@@ -99,6 +105,7 @@ export function buildSessionTree(
 	tree: ElementTreeDTO | undefined,
 	processes?: SessionProcessesDTO,
 	background?: SessionBackgroundViewModel,
+	activeSubgraph?: ActiveSubgraphContext | null,
 ): TreeItem[] {
 	if (!session || !tree || tree.status !== "ok") return [];
 	const nodes = flattenTreeNodes(tree.nodes);
@@ -110,7 +117,9 @@ export function buildSessionTree(
 		const existingIndex = graphItems.findIndex(
 			(item) => item.graphId === preview.graph_id,
 		);
-		const variables: TreeItem[] = (preview.variables ?? []).map((variable) => ({
+		const variables: TreeItem[] = (preview.variables ?? [])
+			.filter((variable) => !variable.name.startsWith("sg__"))
+			.map((variable) => ({
 			id: `graph:${preview.graph_id}:variable:${variable.name}`,
 			kind: "graph_variable",
 			graphId: preview.graph_id,
@@ -148,15 +157,26 @@ export function buildSessionTree(
 		if (existingIndex === -1) graphItems.push(item);
 		else graphItems[existingIndex] = item;
 	}
-	// Execution Actors are inspected inside their Graph, never as people navigation.
-	const captainEntry = captainNode && { ...captainItem(captainNode), conversationId: nodeConversationId(captainNode) };
+	applyActiveSubgraphSidebarHighlight(session, graphItems, activeSubgraph);
+	// Execution Actors are inspected inside their Graph, except spawned Nimblings which appear under their parent.
+	const actorNodes = nodes.filter((node) => node.kind === "actor");
+	const captainNimblings = spawnedNimblingItems(captainNode?.children ?? []);
+	const captainEntry = captainNode && {
+		...captainItem(captainNode),
+		conversationId: nodeConversationId(captainNode),
+		...(captainNimblings.length > 0 ? { children: captainNimblings } : {}),
+	};
 	const teammateItems = nodes
 		.filter((node) => node.kind === "teammate")
-		.map((node) => ({
-			...agentItem(node),
-			kind: "teammate" as const,
-			badge: undefined,
-		}));
+		.map((node) => {
+			const item = {
+				...agentItem(node),
+				kind: "teammate" as const,
+				badge: undefined,
+			};
+			const spawned = spawnedNimblingsForTeammate(node, item.conversationId, actorNodes);
+			return spawned.length > 0 ? { ...item, children: spawned } : item;
+		});
 	// Sidebar nimblings are leaf Agents the user talks to directly; they sit beside the Teammates.
 	const nimblingItems = nodes
 		.filter((node) => node.kind === "nimbling")
@@ -235,6 +255,22 @@ export function graphTreeItemId(graphId: string): string {
 	return `graph:${graphId}`;
 }
 
+export function runningGraphIdsToAutoExpand(
+	activeFlowRuns:
+		| readonly { flow_run_id: string; graph_id: string; status?: string }[]
+		| undefined,
+	seenFlowRunIds: Set<string>,
+): string[] {
+	const toExpand: string[] = [];
+	for (const flowRun of activeFlowRuns ?? []) {
+		if (flowRun.status && isTerminalMarkerStatus(flowRun.status)) continue;
+		if (seenFlowRunIds.has(flowRun.flow_run_id)) continue;
+		seenFlowRunIds.add(flowRun.flow_run_id);
+		toExpand.push(graphTreeItemId(flowRun.graph_id));
+	}
+	return toExpand;
+}
+
 function flattenTreeNodes(nodes: ElementTreeNodeDTO[]): ElementTreeNodeDTO[] {
 	const byId = new Map<string, ElementTreeNodeDTO>();
 	const visit = (node: ElementTreeNodeDTO) => {
@@ -299,7 +335,9 @@ function graphItem(
 	// not be marked as seen from it (that Run keeps its own Flow run item).
 	const latestFlowRun = activeFlowRun ?? (graph.latest_flow_run?.graph_version_id === graph.selected_graph_version_id ? graph.latest_flow_run : undefined);
 	const pageRef = graphPageRef(session.session_id, graph);
-	const variableItems = graph.variables.map((variable) => ({
+	const variableItems = graph.variables
+		.filter((variable) => !variable.name.startsWith("sg__"))
+		.map((variable) => ({
 		id: `graph:${graph.graph_id}:variable:${variable.name}`,
 		kind: "graph_variable" as const,
 		graphId: graph.graph_id,
@@ -385,6 +423,153 @@ function graphNodeItem(node: ElementTreeNodeDTO, graphId: string): TreeItem {
 	};
 }
 
+function scopedVariablePrefixForCallPath(callPath: readonly string[]): string {
+	return callPath
+		.map((segment) => `sg__${segment.replace(/[^A-Za-z0-9_]/g, "_")}__`)
+		.join("");
+}
+
+function watchValueFromFlowVariable(
+	variable: NonNullable<ActiveSubgraphContext["liveVariables"]>[number],
+): SessionGraphSummaryDTO["variables"][number]["watch_value"] {
+	if (!variable.has_value) return { state: "unset" };
+	const state = variable.is_set ? "current" : "initial";
+	if (variable.value_kind === "null") return { state, marker: "null" };
+	if (variable.value_preview) {
+		if (variable.value_preview.text === "" && !variable.value_preview.truncated) {
+			return { state, marker: "empty" };
+		}
+		return { state, preview: variable.value_preview };
+	}
+	return { state: "unset" };
+}
+
+/**
+ * Highlights the Level-1 Graph currently inspected/drilled as a Subgraph inside an open parent Graph,
+ * marks it with a `Subgraph` state badge, and projects the parent Graph's live scoped variables
+ * for that exact callPath under the highlighted Level-1 Graph item with clean unprefixed names.
+ */
+function applyActiveSubgraphSidebarHighlight(
+	session: SessionPageDTO,
+	graphItems: TreeItem[],
+	activeSubgraph: ActiveSubgraphContext | null | undefined,
+): void {
+	if (!activeSubgraph) return;
+	const targetIndex = graphItems.findIndex(
+		(item) => item.graphId === activeSubgraph.targetGraphId,
+	);
+	if (targetIndex === -1) return;
+	const targetItem = graphItems[targetIndex]!;
+
+	const parentConfirmed = session.graphs.find(
+		(graph) => graph.graph_id === activeSubgraph.parentGraphId,
+	);
+	const parentPreview = (session.preview_graphs ?? []).find(
+		(preview) =>
+			activeSubgraph.parentGraphPreviewId
+				? preview.graph_preview_id === activeSubgraph.parentGraphPreviewId
+				: preview.graph_id === activeSubgraph.parentGraphId,
+	);
+	const requestedPreview = Boolean(activeSubgraph.parentGraphPreviewId);
+	const usePreviewSource = Boolean(requestedPreview && parentPreview);
+	const useConfirmedSource = Boolean(
+		!requestedPreview &&
+			parentConfirmed &&
+			(!activeSubgraph.parentGraphVersionId ||
+				parentConfirmed.selected_graph_version_id === activeSubgraph.parentGraphVersionId),
+	);
+	const sessionParentVariables = requestedPreview
+		? (parentPreview?.variables ?? [])
+		: useConfirmedSource
+			? (parentConfirmed?.variables ?? [])
+			: (!activeSubgraph.parentGraphVersionId
+					? (parentConfirmed?.variables ?? parentPreview?.variables ?? [])
+					: []);
+	const hasExactLiveVariables = activeSubgraph.liveVariables !== undefined;
+	const sessionVarByName = new Map(
+		sessionParentVariables.map((variable) => [variable.name, variable] as const),
+	);
+	const liveVarByName = new Map(
+		(activeSubgraph.liveVariables ?? []).map((variable) => [variable.variable_name, variable] as const),
+	);
+	const parentVersionId =
+		activeSubgraph.parentGraphVersionId ??
+		(useConfirmedSource ? parentConfirmed?.selected_graph_version_id : undefined);
+	const parentPreviewId =
+		activeSubgraph.parentGraphPreviewId ??
+		(usePreviewSource ? parentPreview?.graph_preview_id : undefined);
+
+	const scopedVariables: TreeItem[] = [];
+	const pushScopedVariable = (
+		localName: string,
+		storageName: string,
+		fallbackType?: SessionGraphSummaryDTO["variables"][number]["type"],
+	) => {
+		const liveVar = liveVarByName.get(storageName);
+		const sessionVar = sessionVarByName.get(storageName);
+		// Fail closed: when an exact FlowRun's liveVariables were provided, never fall back to latest-run session values.
+		const watchValue = hasExactLiveVariables
+			? (liveVar ? watchValueFromFlowVariable(liveVar) : { state: "unset" as const })
+			: sessionVar?.watch_value;
+		scopedVariables.push({
+			id: `graph:${activeSubgraph.targetGraphId}:subgraph-var:${activeSubgraph.callPathKey}:${localName}`,
+			kind: "graph_variable",
+			graphId: activeSubgraph.parentGraphId,
+			...(parentPreviewId
+				? { graphPreviewId: parentPreviewId }
+				: parentVersionId
+					? { graphVersionId: parentVersionId }
+					: {}),
+			...(activeSubgraph.parentFlowRunId ? { flowRunId: activeSubgraph.parentFlowRunId } : {}),
+			graphName: targetItem.label,
+			variableName: storageName,
+			variableType: liveVar?.variable_type ?? sessionVar?.type ?? fallbackType,
+			variableWatchValue: watchValue,
+			subgraphScoped: true,
+			label: localName,
+		});
+	};
+
+	if (activeSubgraph.variableBindings !== undefined) {
+		for (const binding of activeSubgraph.variableBindings) {
+			pushScopedVariable(binding.local_name, binding.storage_name, binding.type);
+		}
+	} else {
+		const prefix = scopedVariablePrefixForCallPath(activeSubgraph.callPath);
+		const seenNames = new Set<string>();
+		for (const liveVar of activeSubgraph.liveVariables ?? []) {
+			if (!liveVar.variable_name.startsWith(prefix)) continue;
+			const localName = liveVar.variable_name.slice(prefix.length);
+			if (!localName || localName.startsWith("sg__")) continue;
+			seenNames.add(liveVar.variable_name);
+			pushScopedVariable(localName, liveVar.variable_name, liveVar.variable_type);
+		}
+		for (const variable of sessionParentVariables) {
+			if (seenNames.has(variable.name) || !variable.name.startsWith(prefix)) continue;
+			const localName = variable.name.slice(prefix.length);
+			if (!localName || localName.startsWith("sg__")) continue;
+			pushScopedVariable(localName, variable.name, variable.type);
+		}
+	}
+
+	const existingNonVars = (targetItem.children ?? []).filter(
+		(child) => child.kind !== "graph_variable",
+	);
+	// Never leak the target Graph's unrelated standalone run values when authoritative bindings are known.
+	const nextVariables =
+		activeSubgraph.variableBindings !== undefined || scopedVariables.length > 0
+			? scopedVariables
+			: (targetItem.children ?? []).filter((child) => child.kind === "graph_variable");
+
+	graphItems[targetIndex] = {
+		...targetItem,
+		subgraphActive: true,
+		badge: "Subgraph",
+		subtitle: `via ${activeSubgraph.callPath.join(" › ")}`,
+		children: [...existingNonVars, ...nextVariables],
+	};
+}
+
 function nodeConversationId(node: ElementTreeNodeDTO): string | undefined {
 	const ref = [node.page_ref?.target_ref, node.target_ref, ...(node.related_refs ?? [])].find(ref => ref?.kind === "conversation" || ref?.kind === "conversation_turn");
 	return ref && (ref.kind === "conversation" || ref.kind === "conversation_turn") ? ref.conversation_id : undefined;
@@ -413,9 +598,10 @@ function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcess
 			...(row.flow ? { pageRef: { element_id: row.id, page_kind: "flow_run", target_ref: { kind: "flow_run", session_id: session.session_id, flow_run_id: row.flow.flow_run_id } } } : {}) };
 	};
 	const active = background.rows.filter(row => !row.history || row.reminderCancelError);
-	const history = background.rows.filter(row => row.history && !row.reminderCancelError).map(toItem);
+	const historyRows = background.rows.filter(row => row.history && !row.reminderCancelError);
+	const history = historyRows.map(toItem);
 	const endedShown = (processes?.processes.length ?? 0) - (processes?.running_count ?? 0);
-	const remaining = (processes?.ended_total ?? 0) - endedShown;
+	const remaining = Math.max(0, (processes?.ended_total ?? 0) - endedShown);
 	if (remaining > 0) {
 		history.push({
 			id: "processes:show-more-ended",
@@ -425,9 +611,10 @@ function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcess
 		});
 	}
 	const activeCount = active.filter(row => !row.history).length;
+	const endedCount = historyRows.length + remaining;
 	return [
 		...(active.length ? [{ ...group("processes", "Background", active.map(toItem)), count: activeCount ? String(activeCount) : undefined }] : []),
-		...(history.length ? [group("processes:ended", "Ended background", history)] : []),
+		...(history.length ? [{ ...group("processes:ended", "Ended background", history), count: String(endedCount) }] : []),
 	];
 }
 
@@ -479,9 +666,93 @@ export const TEAMMATES_MORE_GROUP_ID = "section:teammates:more";
 /** Up to this many unused Teammates stay listed; more fold into "+N more". */
 const TEAMMATES_SHOWN_UNUSED = 3;
 
+const NON_WORKING_SPAWNED_STATUSES = new Set([
+	"idle",
+	"ready",
+	"open",
+	"closed",
+	"archived",
+	"retired",
+]);
+
+function isActiveSpawnedNimblingStatus(status: string | undefined): boolean {
+	const normalized = (status ?? "").trim().toLowerCase();
+	if (!normalized || isTerminalMarkerStatus(normalized)) return false;
+	return !NON_WORKING_SPAWNED_STATUSES.has(normalized);
+}
+
+function isSpawnedNimblingNode(node: ElementTreeNodeDTO): boolean {
+	return node.kind === "actor" && node.badge?.label === "Nimbling";
+}
+
+function hasCustomSpawnedNimblingTitle(raw: string): boolean {
+	return (
+		raw.length > 0 &&
+		!/^agent$/iu.test(raw) &&
+		!/^nimbling(?:\s+\d+)?$/iu.test(raw)
+	);
+}
+
+function spawnedNimblingItems(nodes: readonly ElementTreeNodeDTO[]): TreeItem[] {
+	const active = nodes
+		.filter(isSpawnedNimblingNode)
+		.map((node) => ({
+			node,
+			nested: spawnedNimblingItems(node.children ?? []),
+		}))
+		.filter(
+			({ node, nested }) =>
+				isActiveSpawnedNimblingStatus(node.status) || nested.length > 0,
+		);
+	const untitledCount = active.filter(
+		({ node }) => !hasCustomSpawnedNimblingTitle(node.label.trim()),
+	).length;
+	let untitledIndex = 0;
+	return active.map(({ node, nested }) => {
+		const raw = node.label.trim();
+		const label = hasCustomSpawnedNimblingTitle(raw)
+			? raw
+			: untitledCount > 1
+				? `Nimbling ${++untitledIndex}`
+				: "Nimbling";
+		return {
+			...agentItem(node),
+			kind: "nimbling" as const,
+			label,
+			badge: undefined,
+			...(nested.length > 0 ? { children: nested } : {}),
+		};
+	});
+}
+
+function spawnedNimblingsForTeammate(
+	teammateNode: ElementTreeNodeDTO,
+	teammateConversationId: string | undefined,
+	actorNodes: readonly ElementTreeNodeDTO[],
+): TreeItem[] {
+	const teammateId = teammateNode.target_ref.kind === "teammate"
+		? teammateNode.target_ref.teammate_id
+		: undefined;
+	const seen = new Set<string>();
+	const matched: ElementTreeNodeDTO[] = [];
+	for (const actorNode of actorNodes) {
+		const matchesTeammate =
+			(teammateId !== undefined && actorNode.model_selection?.teammate_id === teammateId) ||
+			(teammateConversationId !== undefined && nodeConversationId(actorNode) === teammateConversationId) ||
+			(actorNode.badge?.label === "Teammate" && actorNode.label === teammateNode.label);
+		if (!matchesTeammate) continue;
+		for (const child of actorNode.children ?? []) {
+			if (!isSpawnedNimblingNode(child) || seen.has(child.element_id)) continue;
+			seen.add(child.element_id);
+			matched.push(child);
+		}
+	}
+	return spawnedNimblingItems(matched);
+}
+
 /** A Teammate with no Conversation in this Session reads "ready"; any other state, or none known, keeps it in view. */
 function teammateUsedInSession(item: TreeItem): boolean {
-	return item.status !== "ready";
+	return item.status !== "ready" || (item.children?.length ?? 0) > 0;
 }
 
 function group(id: string, label: string, children: TreeItem[]): TreeItem {

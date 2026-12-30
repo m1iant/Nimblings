@@ -4,6 +4,8 @@ import { buildContextCompactionRequestFrom } from "../../../../../turnLoop/conte
 import { estimateModelRequestInputTokens } from "../../../../../modelContext";
 import { resolveDefaultProductModelRuntimeConfig } from "../../../../../config";
 import { postSessionStopRoute } from "../../../../../server";
+import { handleAppServerHttpMutationRequest } from "../../../../../server/http/mutationRouter";
+import { handleAppServerHttpReadRequest } from "../../../../../server/http/readRouter";
 import { postTurnSteerRoute } from "../../../../../server/conversations/steerCommandHandlers";
 import { postQueueGuideRoute } from "../../../../../server/conversations/steerCommandHandlers";
 import { getQueuePageRoute } from "../../../../../server/conversations/queuePages";
@@ -14,7 +16,7 @@ import { readTurnModelRetryStateSync } from "../../../../../storage/operations/m
 import { wakeModelRetries } from "../../../../../model";
 import { createGraphFixtureBuilder } from "../../../../support";
 import { withAsyncKeepWorld } from "../../../../support/fixtures/server/asyncKeepWorld.support";
-import { guideTeammate as guideTurn } from "../../../../support/fixtures/server/agentTurnSteer.support";
+import { guideTeammate as guideTurn, STEER_TEAMMATE, steerTeammate } from "../../../../support/fixtures/server/agentTurnSteer.support";
 import { acceptedNimblingCommand, manageNimblingQueue, nimblingCalls, nimblingQueue, sendNimbling, withRunningNimbling } from "../../../../support/fixtures/server/nimblingInteraction.support";
 import { ORDERED_INPUT_PNG, stageOrderedInputFixture } from "../../../../support/fixtures/orderedInput.support";
 import { waitUntil } from "../../../../support/common/wait";
@@ -241,6 +243,187 @@ describe("Nimbling Guide uses the shared same-Turn pipeline", () => {
 				const response = postTurnSteerRoute(world.context, { sessionId: world.context.sessionId, conversationId: call.request.provenance.conversation_id! }, { client_command_id: "node-no-guide", payload: { expected_turn_id: call.turnId, message_text: "REFUSED", requested_by: { actor_id: "actor_captain" } } });
 				expect(response.body.status).toBe("failed"); expect(readTurnSteersSync(world.db, call.turnId!)).toEqual([]);
 			} finally { child.release(); await running; }
+		});
+	});
+	it("delegated Teammate turn defaults to Guide via POST /agent-messages (guide_delegation + command_result) before its next model request", async () => {
+		let spawned = false;
+		await withAsyncKeepWorld({
+			tag: "delegated-teammate-default-guide",
+			teammates: [steerTeammate()],
+			script: (call) => {
+				if (call.actorId === "actor_captain") {
+					if (!spawned) {
+						spawned = true;
+						return {
+							tools: [{
+								tool_call_id: "spawn_tm",
+								tool_id: "tool:agent.spawn",
+								arguments_json: { prompt: "DELEGATED TEAMMATE WORK", mode: "foreground", target: { kind: "teammate", teammate_id: STEER_TEAMMATE } },
+							}],
+						};
+					}
+					return { text: "CAPTAIN RECEIVED GUIDED TEAMMATE RESULT" };
+				}
+				if (call.turnRequest === 1) {
+					return { tools: [{ tool_call_id: "step_1", tool_id: "tool:shell.exec", arguments_json: { command: "echo delegated-step" } }] };
+				}
+				return { text: "TEAMMATE DONE AFTER DELEGATED GUIDE" };
+			},
+		}, async (world) => {
+			const held = world.model.holdRequest((call) => call.actorId !== "actor_captain");
+			const parent = world.sendCaptain("Delegate to reviewer");
+			try {
+				const first = await held.entered;
+				const conversationId = first.request.provenance.conversation_id!;
+				const post = await handleAppServerHttpMutationRequest(world.context, {
+					method: "POST",
+					path: `/sessions/${world.context.sessionId}/conversations/${conversationId}/agent-messages`,
+					body: JSON.stringify({
+						client_command_id: "delegated-tm-guide-1",
+						payload: {
+							input_content: { parts: [{ type: "text", text: "GUIDANCE FOR DELEGATED TEAMMATE" }] },
+							command_result: true,
+							guide_delegation: true,
+							expected_turn_id: first.turnId,
+						},
+					}),
+				});
+				expect(post.statusCode).toBe(200);
+				const body = JSON.parse(post.body);
+				expect(body).toMatchObject({ status: "accepted", command_type: "turn.steer" });
+				expect(typeof body.command_id).toBe("string");
+				// Retrying the same client_command_id against a different expected_turn_id reports conflict.
+				const mismatchedRetry = await handleAppServerHttpMutationRequest(world.context, {
+					method: "POST",
+					path: `/sessions/${world.context.sessionId}/conversations/${conversationId}/agent-messages`,
+					body: JSON.stringify({
+						client_command_id: "delegated-tm-guide-1",
+						payload: {
+							input_content: { parts: [{ type: "text", text: "GUIDANCE FOR DELEGATED TEAMMATE" }] },
+							command_result: true,
+							guide_delegation: true,
+							expected_turn_id: "turn_other_delegation",
+						},
+					}),
+				});
+				expect(mismatchedRetry.statusCode).toBe(409);
+				expect(JSON.parse(mismatchedRetry.body)).toMatchObject({ status: "command_conflict" });
+				// Missing expected_turn_id is rejected with 400; stale expected_turn_id is rejected with 409 delegation_target_stale.
+				const missingTurn = await handleAppServerHttpMutationRequest(world.context, {
+					method: "POST",
+					path: `/sessions/${world.context.sessionId}/conversations/${conversationId}/agent-messages`,
+					body: JSON.stringify({
+						client_command_id: "delegated-tm-guide-missing-turn",
+						payload: {
+							input_content: { parts: [{ type: "text", text: "MISSING TURN" }] },
+							command_result: true,
+							guide_delegation: true,
+						},
+					}),
+				});
+				expect(missingTurn.statusCode).toBe(400);
+				expect(JSON.parse(missingTurn.body)).toMatchObject({ code: "expected_turn_id_required" });
+				const staleTurn = await handleAppServerHttpMutationRequest(world.context, {
+					method: "POST",
+					path: `/sessions/${world.context.sessionId}/conversations/${conversationId}/agent-messages`,
+					body: JSON.stringify({
+						client_command_id: "delegated-tm-guide-stale-turn",
+						payload: {
+							input_content: { parts: [{ type: "text", text: "STALE TURN GUIDANCE" }] },
+							command_result: true,
+							guide_delegation: true,
+							expected_turn_id: "turn_previous_task_ended",
+						},
+					}),
+				});
+				expect(staleTurn.statusCode).toBe(409);
+				expect(JSON.parse(staleTurn.body)).toMatchObject({
+					status: "failed",
+					error: { code: "delegation_target_stale" },
+				});
+				const receipt = await handleAppServerHttpReadRequest(world.context, {
+					method: "GET",
+					path: `/sessions/${world.context.sessionId}/commands/by-client/delegated-tm-guide-1?conversation_id=${encodeURIComponent(conversationId)}`,
+				});
+				expect(receipt.statusCode).toBe(200);
+				expect(JSON.parse(receipt.body)).toMatchObject({
+					status: "found",
+					command: { command_id: body.command_id, command_type: "turn.steer", target: { conversation_id: conversationId } },
+				});
+				held.release();
+				await parent;
+				await world.waitForAgentsIdle();
+				const tmCalls = world.model.requests.filter((call) => call.actorId === first.actorId);
+				expect(tmCalls).toHaveLength(2);
+				expect(tmCalls[1]!.request.input.some((item) => item.text === "GUIDANCE FOR DELEGATED TEAMMATE")).toBe(true);
+				expect(readTurnSteersSync(world.db, first.turnId!).map((row) => row.status)).toEqual(["applied"]);
+				world.assertSound();
+			} finally {
+				held.release();
+			}
+		});
+	});
+	it("delegated foreground Nimbling defaults to Guide via POST /agent-messages (guide_delegation + command_result), whereas normal sidebar Nimbling still defaults to Queue", async () => {
+		await withRunningNimbling("delegated-fg-default-guide", "foreground", async (world, owner, first, release) => {
+			const post = await handleAppServerHttpMutationRequest(world.context, {
+				method: "POST",
+				path: `/sessions/${world.context.sessionId}/conversations/${owner.conversationId}/agent-messages`,
+				body: JSON.stringify({
+					client_command_id: "delegated-fg-guide-1",
+					payload: {
+						input_content: { parts: [{ type: "text", text: "GUIDE DELEGATED NIMBLING" }] },
+						command_result: true,
+						guide_delegation: true,
+						expected_turn_id: first.turnId,
+					},
+				}),
+			});
+			expect(post.statusCode).toBe(200);
+			const body = JSON.parse(post.body);
+			expect(body).toMatchObject({ status: "accepted", command_type: "turn.steer" });
+			release();
+			await world.waitForAgentsIdle();
+			const calls = nimblingCalls(world, owner);
+			expect(calls).toHaveLength(2);
+			expect(calls[1]!.request.input.some((item) => item.text === "GUIDE DELEGATED NIMBLING")).toBe(true);
+			expect(readTurnSteersSync(world.db, first.turnId!).map((row) => row.status)).toEqual(["applied"]);
+			world.assertSound();
+		}, {
+			script: (call) =>
+				call.turnRequest === 1
+					? { tools: [{ tool_call_id: "fg_tool", tool_id: "tool:shell.exec", arguments_json: { command: "echo fg-step" } }] }
+					: { text: "DELEGATED NIMBLING DONE" },
+		});
+
+		await withRunningNimbling("sidebar-nimbling-still-queues", "sidebar", async (world, owner, first, release) => {
+			const post = await handleAppServerHttpMutationRequest(world.context, {
+				method: "POST",
+				path: `/sessions/${world.context.sessionId}/conversations/${owner.conversationId}/agent-messages`,
+				body: JSON.stringify({
+					client_command_id: "sidebar-queue-1",
+					payload: {
+						input_content: { parts: [{ type: "text", text: "NEXT TURN FOR SIDEBAR NIMBLING" }] },
+						command_result: true,
+					},
+				}),
+			});
+			expect(post.statusCode).toBe(200);
+			const body = JSON.parse(post.body);
+			expect(body).toMatchObject({ status: "accepted", command_type: "ainode.send_message" });
+			expect(typeof body.command_id).toBe("string");
+			expect(readTurnSteersSync(world.db, first.turnId!)).toEqual([]);
+			release();
+			await world.waitForAgentsIdle();
+			const turns = await world.turns(owner.conversationId);
+			expect(turns).toHaveLength(2);
+			const calls = nimblingCalls(world, owner);
+			expect(calls.some((call) => call.turnId !== first.turnId && call.request.input.some((item) => item.text === "NEXT TURN FOR SIDEBAR NIMBLING"))).toBe(true);
+			world.assertSound();
+		}, {
+			script: (call) =>
+				call.turnRequest === 1 && call.turnId
+					? { text: `SIDEBAR REPLY ${call.turnId}` }
+					: { text: "SIDEBAR NEXT" },
 		});
 	});
 });

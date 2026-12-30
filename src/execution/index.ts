@@ -49,3 +49,6 @@ export { DEFAULT_RUNTIME_LIMITS } from "./constants";
 export { createFlowRunVariableToolHandlers } from "./flowRuns/nodes/flowVariableTools";
 export { baselineContextVersions, contextChangesByTurn, rebaseTurnContext, receivedContextChanges, settleTurnContext, toldGraphSnapshotIds } from "./context/conversationContext";
 export { isTerminalTurnStatus } from "./control/turnStatus";
+export { reconcileTerminalScratchScopes } from "./control/scratchScopeCleanup";
+
+export { reconcileQueuedNodeArtifacts } from "./flowRuns/nodes/nodeArtifactView";

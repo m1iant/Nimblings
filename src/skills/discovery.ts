@@ -29,7 +29,8 @@ export async function discoverSkills(
 		}).catch((error: unknown) => {
 			// Nimblings defaults need no setup: an absent folder is an empty catalog.
 			if (
-				(root.source === "nimblings_project" ||
+				(root.source === "nimblings_project_local" ||
+					root.source === "nimblings_project" ||
 					root.source === "nimblings_global") &&
 				error &&
 				typeof error === "object" &&

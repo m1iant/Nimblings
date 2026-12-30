@@ -1,4 +1,6 @@
 
+import { MODEL_REASONING_EFFORTS, type ModelReasoningEffort } from "./modelOptions";
+
 /**
  * Per-model context limits used for request budgeting, compaction triggers,
  * tool-output truncation and output caps. Like Codex, the window comes from the
@@ -21,6 +23,10 @@ export type ModelLimits = {
 	tool_output_token_limit: number;
 	supports_reasoning_summaries: boolean;
 	supports_reasoning_effort: boolean;
+	/** Exact effort values advertised by the remote catalog for this model; empty means reasoning effort is unsupported. */
+	supported_reasoning_efforts?: readonly ModelReasoningEffort[];
+	/** Default effort advertised by the remote catalog when the request omits `reasoning.effort`. */
+	default_reasoning_effort?: ModelReasoningEffort;
 	/** Whether a request may carry images (Codex catalog `input_modalities` includes "image"). */
 	image_input: boolean;
 	/** Codex catalog `default_verbosity` for models with `support_verbosity`; sent as `text.verbosity`. */
@@ -29,6 +35,39 @@ export type ModelLimits = {
 	/** Exact table key that produced these limits; the request model id when unknown. */
 	matched_model_id: string;
 };
+
+export function normalizeReasoningEffort(value: unknown): ModelReasoningEffort | undefined {
+	if (typeof value !== "string") return undefined;
+	const trimmed = value.trim().toLowerCase();
+	return (MODEL_REASONING_EFFORTS as readonly string[]).includes(trimmed)
+		? (trimmed as ModelReasoningEffort)
+		: undefined;
+}
+
+export function normalizeSupportedReasoningEfforts(values: unknown): ModelReasoningEffort[] | undefined {
+	if (!Array.isArray(values)) return undefined;
+	const seen = new Set<ModelReasoningEffort>();
+	for (const item of values) {
+		const normalized = normalizeReasoningEffort(item);
+		if (normalized) seen.add(normalized);
+	}
+	return MODEL_REASONING_EFFORTS.filter((effort) => seen.has(effort));
+}
+
+/**
+ * Pick a concrete fallback default effort when a provider advertises supported
+ * reasoning efforts without declaring an explicit default: prefer `"medium"`,
+ * otherwise pick the middle active tier.
+ */
+export function resolveFallbackReasoningEffort(
+	supported: readonly ModelReasoningEffort[] | undefined,
+): ModelReasoningEffort | undefined {
+	if (!supported || supported.length === 0) return undefined;
+	if (supported.includes("medium")) return "medium";
+	const active = supported.filter((effort) => effort !== "none");
+	const pool = active.length > 0 ? active : supported;
+	return pool[Math.floor((pool.length - 1) / 2)];
+}
 
 export type ModelLimitsOverride = Partial<Omit<ModelLimits, "source" | "matched_model_id">>;
 
@@ -123,6 +162,12 @@ export const BUILTIN_MODEL_LIMITS: Readonly<Record<string, BuiltinModelLimits>> 
 
 /** Remote catalog entries keep only the fields the backend actually reported. */
 const REMOTE_MODEL_LIMITS = new Map<string, Partial<BuiltinModelLimits>>();
+const REMOTE_PROVIDER_MODEL_LIMITS = new Map<string, Partial<BuiltinModelLimits>>();
+const REMOTE_PROVIDER_MODEL_IDS = new Map<string, Set<string>>();
+
+function providerModelKey(providerId: string, modelId: string): string {
+	return `${providerId.trim()}\0${modelId}`;
+}
 /** Settings `models.limits` registered at startup so every resolver sees the same overrides. */
 let SETTINGS_MODEL_LIMITS: ModelLimitsOverrides = {};
 /** Embedding/test host overrides (e.g. the replay model's window), a separate layer above Settings. */
@@ -141,16 +186,67 @@ export function applySettingsModelLimits(overrides: ModelLimitsOverrides | undef
 }
 
 /** Replace the remote catalog layer (Codex backend models endpoint). */
-export function applyRemoteModelLimits(entries: ReadonlyArray<{ model_id: string } & Partial<BuiltinModelLimits>>): void {
+export function applyRemoteModelLimits(
+	entries: ReadonlyArray<{ model_id: string; provider_id?: string } & Partial<BuiltinModelLimits>>,
+	defaultProviderId?: string,
+): void {
 	REMOTE_MODEL_LIMITS.clear();
-	for (const entry of entries) {
-		const { model_id: ignoredId, ...fields } = entry;
-		REMOTE_MODEL_LIMITS.set(entry.model_id, definedFields(fields));
+	REMOTE_PROVIDER_MODEL_LIMITS.clear();
+	REMOTE_PROVIDER_MODEL_IDS.clear();
+	mergeRemoteModelLimits(entries, defaultProviderId);
+}
+
+/** Replace one provider's complete catalog without disturbing other providers. */
+export function replaceRemoteProviderModels(
+	providerId: string,
+	entries: ReadonlyArray<{ model_id: string } & Partial<BuiltinModelLimits>>,
+): void {
+	const id = providerId.trim();
+	if (!id) return;
+	for (const modelId of REMOTE_PROVIDER_MODEL_IDS.get(id) ?? []) {
+		REMOTE_PROVIDER_MODEL_LIMITS.delete(providerModelKey(id, modelId));
 	}
+	REMOTE_PROVIDER_MODEL_IDS.delete(id);
+	mergeRemoteModelLimits(entries.map(entry => ({ ...entry, provider_id: id })));
+}
+
+/** Merge remote catalog entries without clearing other providers' discovered models. */
+export function mergeRemoteModelLimits(
+	entries: ReadonlyArray<{ model_id: string; provider_id?: string } & Partial<BuiltinModelLimits>>,
+	defaultProviderId?: string,
+): void {
+	for (const entry of entries) {
+		const { model_id: rawModelId, provider_id: entryProviderId, ...fields } = entry;
+		const modelId = rawModelId.trim();
+		if (!modelId) continue;
+		const providerId = (entryProviderId ?? defaultProviderId)?.trim();
+		const next = definedFields(fields);
+		if (providerId) {
+			let ids = REMOTE_PROVIDER_MODEL_IDS.get(providerId);
+			if (!ids) {
+				ids = new Set<string>();
+				REMOTE_PROVIDER_MODEL_IDS.set(providerId, ids);
+			}
+			ids.add(modelId);
+			const key = providerModelKey(providerId, modelId);
+			const existing = REMOTE_PROVIDER_MODEL_LIMITS.get(key);
+			REMOTE_PROVIDER_MODEL_LIMITS.set(key, existing ? { ...existing, ...next } : next);
+		} else {
+			const existing = REMOTE_MODEL_LIMITS.get(modelId);
+			REMOTE_MODEL_LIMITS.set(modelId, existing ? { ...existing, ...next } : next);
+		}
+	}
+}
+
+export function listRemoteProviderModelIds(providerId: string): string[] | undefined {
+	const ids = REMOTE_PROVIDER_MODEL_IDS.get(providerId.trim());
+	return ids && ids.size > 0 ? [...ids] : undefined;
 }
 
 export function clearRemoteModelLimits(): void {
 	REMOTE_MODEL_LIMITS.clear();
+	REMOTE_PROVIDER_MODEL_LIMITS.clear();
+	REMOTE_PROVIDER_MODEL_IDS.clear();
 }
 
 /**
@@ -163,12 +259,15 @@ export function resolveModelLimits(
 	overrides?: ModelLimitsOverrides,
 ): ModelLimits {
 	const modelId = model.model_id.trim();
+	const providerId = model.provider_id?.trim();
 	// Each layer matches the model (exact id, else family prefix) on its own; later layers add field by field.
 	const override = mergeOverrideFields(
 		mergeOverrideFields(findOverride(SETTINGS_MODEL_LIMITS, modelId), findOverride(HOST_MODEL_LIMITS, modelId)),
 		overrides ? findOverride(overrides, modelId) : undefined,
 	);
-	const remote = REMOTE_MODEL_LIMITS.get(modelId);
+	const remote =
+		(providerId ? REMOTE_PROVIDER_MODEL_LIMITS.get(providerModelKey(providerId, modelId)) : undefined) ??
+		REMOTE_MODEL_LIMITS.get(modelId);
 	if (remote) {
 		// Fields the backend reported are capabilities: Settings may shrink them (cost control) but never exceed
 		// them. Fields the backend did not report keep the built-in/default base and any Settings value.

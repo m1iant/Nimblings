@@ -40,7 +40,10 @@ export class ConversationInputCell<T> {
 }
 
 export class ConversationInputStore {
-	readonly pendingSends = new PendingSendController();
+	readonly pendingSends: PendingSendController;
+	constructor(storageScope?: string | null) {
+		this.pendingSends = new PendingSendController(undefined, storageScope);
+	}
 	readonly acceptedSessions = new ConversationInputCell<readonly string[]>([]);
 	readonly acceptedInputs = new ConversationInputCell<readonly AcceptedConversationInput[]>([]);
 	retainAcceptedInput(job: PendingSend, result: CommandResultDTO | PendingSendReceipt) {

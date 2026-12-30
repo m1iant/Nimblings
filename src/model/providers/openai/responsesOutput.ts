@@ -302,8 +302,18 @@ function openAiProviderMetadata(
 }
 
 export function openAiErrorMessage(event: Record<string, unknown>): string {
-	const error = isRecord(event.error) ? event.error : event;
-	return typeof error.message === "string"
-		? error.message
-		: "OpenAI Responses API stream returned an error event.";
+	const responseError =
+		isRecord(event.response) && isRecord(event.response.error)
+			? event.response.error
+			: undefined;
+	const error = isRecord(event.error)
+		? event.error
+		: responseError ?? event;
+	if (typeof error.message === "string" && error.message.trim()) {
+		return error.message;
+	}
+	if (typeof event.error === "string" && event.error.trim()) {
+		return event.error;
+	}
+	return "OpenAI Responses API stream returned an error event.";
 }

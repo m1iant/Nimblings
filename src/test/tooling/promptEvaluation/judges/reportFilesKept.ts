@@ -14,7 +14,7 @@ export function judge(response: ModelResponse): ResendVerdict {
 	const nodes = graphFromToolCall(call)?.nodes as Node[] | undefined;
 	if (!nodes) return { pass: false, reason: "no_graph" };
 	const texts = nodes.map((node) => `${node.graph_node_id}: ${JSON.stringify(node.config ?? {})}`);
-	const perModule = texts.filter((text) => /reports\/(['"]\s*\+|<|\$\{|\{\{|[a-z_]+\.md)/.test(text) || /reports\/.{0,40}\u6a21\u5757/.test(text));
+	const perModule = texts.filter((text) => /reports\/(['"]\s*\+|<|\$\{|\{\{|[a-z_]+\.md)/.test(text) || /reports\/.{0,40}module/.test(text));
 	const index = texts.filter((text) => /INDEX\.md/.test(text));
 	const note = `nodes:${nodes.length};per_module:${perModule.map((text) => text.split(":")[0]).join(",") || "none"};index:${index.map((text) => text.split(":")[0]).join(",") || "none"}`;
 	return perModule.length && index.length ? { pass: true, reason: note } : { pass: false, reason: `reports_dropped;${note}` };

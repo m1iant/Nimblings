@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -51,7 +51,7 @@ import {
 function writeProjectSkillConfig(projectRoot: string): void {
 	mkdirSync(join(projectRoot, ".nimblings"), { recursive: true });
 	writeFileSync(
-		join(projectRoot, ".nimblings", "config.json"),
+		join(projectRoot, ".nimblings", "project.json"),
 		JSON.stringify({
 			skills: {
 				roots: [".nimblings/skills"],
@@ -188,7 +188,7 @@ describe("server command boundary: runtime assembly", () => {
 			"utf8",
 		);
 		writeFileSync(
-			join(db.session.project_root, ".nimblings", "config.json"),
+			join(db.session.project_root, ".nimblings", "project.json"),
 			JSON.stringify({
 				runtime_limits: {
 					max_model_calls_per_turn: 1,
@@ -212,7 +212,7 @@ describe("server command boundary: runtime assembly", () => {
 		});
 		const loaded = await loadProjectConfig({
 			projectRoot: db.session.project_root,
-			globalConfigPath: join(db.session.project_root, "absent-global.json"),
+			globalConfigPath: join(dirname(db.session.project_root), "isolated-global", "config.json"),
 		});
 		expect({
 			source: loaded.source,
@@ -221,7 +221,7 @@ describe("server command boundary: runtime assembly", () => {
 		}).toMatchObject({
 			source: {
 				projectRoot: db.session.project_root,
-				configPath: join(db.session.project_root, ".nimblings", "config.json"),
+				configPath: join(db.session.project_root, ".nimblings", "project.json"),
 				found: true,
 			},
 			runtimeLimits: {

@@ -3,28 +3,48 @@ export type SettingsRevisions = Record<SettingsScope, string>;
 export type SettingsFieldDTO = SettingsFieldDefinition & {
 	global_value?: SettingsValue;
 	project_value?: SettingsValue;
+	project_local_value?: SettingsValue;
+	project_local_override?: boolean;
 	effective_value: SettingsValue | null;
 	global_effective_value: SettingsValue | null;
 	global_inherited_value: SettingsValue | null;
 	project_inherited_value: SettingsValue | null;
-	source: "default" | SettingsScope;
-	credential_status?: "configured" | "not_set" | "codex_login";
+	source: "default" | SettingsScope | "project_local";
+	credential_status?: "configured" | "not_set" | "codex_login" | "claude_oauth";
 	global_secret_set?: boolean;
 	project_secret_set?: boolean;
-	global_credential_status?: "configured" | "not_set" | "codex_login";
+	global_credential_status?: "configured" | "not_set" | "codex_login" | "claude_oauth";
 	project_inherited_credential_status?:
 		| "configured"
 		| "not_set"
-		| "codex_login";
+		| "codex_login"
+		| "claude_oauth";
+};
+export type ProviderCatalogModelDTO = {
+	value: string;
+	label: string;
+	supported_reasoning_efforts?: string[];
+	default_reasoning_effort?: string | null;
+};
+export type ProviderCatalogEntryDTO = {
+	id: string;
+	label: string;
+	kind: "builtin" | "custom";
+	protocol: "openai_responses" | "anthropic_messages";
+	auth_status: "configured" | "not_set" | "codex_login" | "claude_oauth";
+	base_url?: string;
+	models: ProviderCatalogModelDTO[];
+	error?: string;
 };
 export type SettingsReadDTO = {
 	status: "ok";
-	skill_paths?: { global: string; project: string };
+	skill_paths?: { global: string; projectLocal: string; project: string };
 	scopes: Record<
 		SettingsScope,
 		{ path: string; exists: boolean; revision: string }
 	>;
 	fields: SettingsFieldDTO[];
+	provider_catalog?: Record<string, ProviderCatalogEntryDTO>;
 	mcp_runtime?: { servers: { server_id: string; state: string; transport_kind: string; tool_count: number; error_code?: string }[] };
 	restart_required: boolean;
 	runtime?: {

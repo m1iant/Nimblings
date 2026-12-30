@@ -79,7 +79,8 @@ export type GraphNodeKind =
 	| "AINode"
 	| "TypeScriptNode"
 	| "ShellNode"
-	| "ToolNode";
+	| "ToolNode"
+	| "GraphCall";
 
 export type GraphVariableType = "string" | "number" | "boolean" | "json";
 
@@ -140,6 +141,8 @@ export type InputNodeConfig = {
 export type OutputNodeConfig = {
 	title?: string;
 	format?: "plain_text" | "markdown" | "json";
+	/** True when expanded from a subgraph with publish_outputs=false: forwards value to SubgraphExit without root publication. */
+	subgraph_return?: boolean;
 };
 
 export type DecisionNodeConfig = {
@@ -184,6 +187,84 @@ export type ToolNodeConfig = {
 	input?: JsonValue;
 };
 
+export type GraphCallVariableScope = "visit" | "run";
+
+export type GraphCallNodeConfig = {
+	graph_preview_id: string;
+	reads_variables?: string[];
+	writes_variables?: string[];
+	prepare?: string;
+	receive?: string;
+	variable_scope?: GraphCallVariableScope;
+	publish_outputs?: boolean;
+};
+
+export type GraphNodeSubgraphOrigin = {
+	call_site_id: string;
+	call_path: string[];
+	parent_call_site_id?: string;
+	source_graph_id: string;
+	source_preview_id: string;
+	source_snapshot_id: string;
+	source_graph_name: string;
+	source_node_id: string;
+	source_node_label?: string;
+	/** Compiled EndNode that forwards the selected branch to the shared exit. */
+	end_relay?: true;
+};
+
+export type GraphNodeSubgraphTargetVariable = {
+	local_name: string;
+	storage_name: string;
+	type: GraphVariableType;
+	initial?: JsonValue;
+};
+
+export type GraphNodeSubgraphBoundary =
+	| {
+			role: "enter";
+			call_site_id: string;
+			call_path: string[];
+			parent_call_site_id?: string;
+			target_graph_id: string;
+			target_preview_id: string;
+			target_snapshot_id: string;
+			target_graph_name: string;
+			variable_scope_mode: GraphCallVariableScope;
+			target_variables: GraphNodeSubgraphTargetVariable[];
+			nested_reset_variables?: Array<{ storage_name: string; initial?: JsonValue }>;
+			has_prepare: boolean;
+	  }
+	| {
+			role: "exit";
+			call_site_id: string;
+			call_path: string[];
+			parent_call_site_id?: string;
+			target_graph_id: string;
+			target_preview_id: string;
+			target_snapshot_id: string;
+			target_graph_name: string;
+			has_receive: boolean;
+	  };
+
+export type GraphSubgraphCallRecord = {
+	call_site_id: string;
+	call_path: string[];
+	parent_call_site_id?: string;
+	label?: string;
+	target_graph_id: string;
+	target_preview_id: string;
+	target_snapshot_id: string;
+	target_graph_name: string;
+	target_graph_hash: string;
+	enter_node_id: string;
+	exit_node_id: string;
+	member_node_ids: string[];
+	variable_scope_mode: GraphCallVariableScope;
+	publish_outputs: boolean;
+	variable_map: Record<string, string>;
+};
+
 export type GraphNodeBase<TKind extends GraphNodeKind, TConfig> = {
 	graph_node_id: string;
 	kind: TKind;
@@ -195,6 +276,14 @@ export type GraphNodeBase<TKind extends GraphNodeKind, TConfig> = {
 	input_guard?: InputGuardConfig;
 	output_guard?: OutputGuardConfig;
 	ability_request?: RequestedAbilityPolicy;
+	/** Monotonic narrowing policies inherited from enclosing GraphCall nodes. */
+	inherited_ability_requests?: RequestedAbilityPolicy[];
+	/** Source provenance when this node was expanded from a GraphCall. */
+	subgraph_origin?: GraphNodeSubgraphOrigin;
+	/** Set on compiler-generated SubgraphEnter / SubgraphExit boundary nodes. */
+	subgraph_boundary?: GraphNodeSubgraphBoundary;
+	/** Local variable name -> root FlowRun storage variable name for expanded subgraph nodes. */
+	variable_scope?: Record<string, string>;
 	config: TConfig;
 };
 
@@ -215,6 +304,7 @@ export type TypeScriptNode = GraphNodeBase<
 >;
 export type ShellNode = GraphNodeBase<"ShellNode", ShellNodeConfig>;
 export type ToolNode = GraphNodeBase<"ToolNode", ToolNodeConfig>;
+export type GraphCallNode = GraphNodeBase<"GraphCall", GraphCallNodeConfig>;
 
 export type GraphNode =
 	| StartGraphNode
@@ -225,7 +315,8 @@ export type GraphNode =
 	| AINode
 	| TypeScriptNode
 	| ShellNode
-	| ToolNode;
+	| ToolNode
+	| GraphCallNode;
 
 export type DraftGraph = {
 	contract: GraphContract;
@@ -286,4 +377,5 @@ export type GraphDefinition = {
 	contract: GraphContract;
 	nodes: GraphNode[];
 	edges: GraphEdge[];
+	subgraph_calls?: GraphSubgraphCallRecord[];
 };

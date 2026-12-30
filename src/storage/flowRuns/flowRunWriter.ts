@@ -171,7 +171,9 @@ export function startFlowRun(
 		if (continued.continued_from_node_run_id && !continuation)
 			throw new Error(`flow_continuation_variables_missing: ${flowRunId}`);
 		const overrides = continuation?.variables ?? requested;
-		validateFlowRunInitialVariables(graph, overrides);
+		validateFlowRunInitialVariables(graph, overrides, {
+			allowScopedVariables: Boolean(continuation),
+		});
 		// The values this Run starts with are kept, so a later continuation can restore them.
 		const startValues: Record<string, JsonValue> = {};
 		for (const variable of graph.contract.variables) {

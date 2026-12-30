@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../config";
 import { readSessionReopenReportsSync } from "../../../storage";
 import { recoverWithReopenReport } from "../../support/fixtures/storage/reopenReport.support";
 import { spawnSync } from "node:child_process";
@@ -1201,6 +1202,7 @@ describe("DATABASE-REFACTOR-001 Phase 3 Fresh crash-recovery matrix", () => {
 			process.exit(91);
 		`;
 		const child = spawnSync(process.execPath, ["-e", childSource], {
+			env: { ...process.env },
 			cwd: process.cwd(),
 			encoding: "utf8",
 		});
@@ -1209,10 +1211,7 @@ describe("DATABASE-REFACTOR-001 Phase 3 Fresh crash-recovery matrix", () => {
 		);
 		expect(child.status, child.stderr).toBe(73);
 
-		const artifactDirectory = join(
-			rootDirectory,
-			".nimblings",
-			"artifacts",
+		const artifactDirectory = join(ensureWorkspaceStoragePaths(rootDirectory).sessionArtifactsDir(sessionId),
 			"cr",
 		);
 		const finalPath = join(artifactDirectory, "artifact_crash_window.artifact");

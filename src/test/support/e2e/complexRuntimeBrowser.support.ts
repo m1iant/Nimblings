@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../config";
 import { testTime } from "../common/testTime";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -61,7 +62,7 @@ export class ComplexRuntimeBrowserHarness {
 			],
 			{
 				cwd: process.cwd(),
-				env: process.env,
+				env: { ...process.env },
 				stdio: ["ignore", "pipe", "pipe", "ipc"],
 			},
 		);
@@ -228,8 +229,7 @@ export class ComplexRuntimeBrowserHarness {
 	}
 	readRuntime(sessionId: string) {
 		const path = join(
-			this.root,
-			"workspace/.nimblings/sessions",
+			ensureWorkspaceStoragePaths(join(this.root, "workspace")).sessionsDir,
 			`${sessionId}.sqlite`,
 		);
 		const db = openReadonlySqliteDatabase(path);

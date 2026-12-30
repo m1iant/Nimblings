@@ -28,7 +28,7 @@ import { IMMEDIATE_SEND_GRACE_MS, useImmediateConversationInputs } from "./input
 import { useAcceptedConversationInputs } from "./input/useConversationInputStore";
 import { inputDraftSummary } from "./input/orderedInputDraft";
 import { acceptedInputMatchesItem } from "./input/acceptedConversationInput";
-import { ConversationQueuePanel } from "./input/conversationQueuePanel";
+import { ConversationQueuePanel, useConversationQueue } from "./input/conversationQueuePanel";
 import { SessionExecutionNotice, useSessionExecutionState } from "../sessions/sessionExecutionControl";
 import { ConversationNoticesAwaiting } from "../sessions/sessionStopControls";
 import { useConversationItemFocus } from "./conversationItemFocus";
@@ -71,7 +71,28 @@ import { ConversationHostedSearchRow } from "./conversationHostedSearch";
 import { ConversationNetworkFailureLine } from "./input/conversationNetworkFailure";
 import { conversationWindowMemory, rememberConversationWindow } from "./conversationHistory";
 import { SessionGraphQueue, CaptainComposer } from "./input/conversationInputArea";
-import { AgentMessageComposer } from "./input/agentMessageComposer";
+import {
+	AgentMessageComposer,
+	agentMessageDraftScope,
+	teammateFirstMessageDraftScope,
+	shouldPresentAgentSendImmediately,
+} from "./input/agentMessageComposer";
+import { InputStoreContext, inputStateKey } from "./input/conversationInputProvider";
+import { readStoredComposerDraft, textDraftStorageKey } from "./input/draftStorage";
+import {
+	clearComposerDraft,
+	findOrphanNodeDraftSources,
+	restorePreservedDraft,
+	transferComposerDraft,
+	type ComposerDraftAddress,
+} from "./input/composerDraftTransfer";
+
+export function canAttachReportInTeammateComposer(input: {
+	actorKind?: string;
+	hasActiveDelegatedTurn: boolean;
+}): boolean {
+	return input.actorKind === "teammate" && !input.hasActiveDelegatedTurn;
+}
 import { SessionBackgroundContext } from "../sessions/sessionBackgroundContext";
 import { backgroundRowsForOwner, type BackgroundWorkRowVM } from "../sessions/sessionBackground";
 import { formatLocalTime } from "../components/timeFormat";
@@ -196,7 +217,65 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 		[props.runtimeOperations],
 	);
 	const currentConversation = props.currentConversation ?? props.conversation;
+	const sessionPageQuery = useReadQuery(qk.session(props.sessionId), ({ readClient }) =>
+		readClient.sessionPage(props.sessionId),
+	);
 	const sessionExecution = useSessionExecutionState(props.sessionId);
+	const conversationOwner = props.conversation.conversation.owner;
+	const conversationQueueScope = `conversation:${props.conversation.conversation_id}`;
+	const isUnifiedNamedAgent =
+		conversationOwner.kind === "actor" &&
+		(conversationOwner.actor_kind === "teammate" || conversationOwner.actor_kind === "nimbling");
+	const showConversationQueuePanel =
+		conversationOwner.kind === "actor" &&
+		props.conversation.conversation.status === "open" &&
+		props.conversation.conversation.accepts_messages !== false &&
+		(conversationOwner.actor_kind === "captain" ||
+			isUnifiedNamedAgent ||
+			Boolean(currentConversation.room) ||
+			Boolean(currentConversation.input_capabilities));
+	const conversationQueueQuery = useConversationQueue(
+		props.sessionId,
+		conversationQueueScope,
+		showConversationQueuePanel,
+	);
+	const sessionQueueHeld =
+		sessionPageQuery.displayData?.status === "ok" &&
+		Boolean(
+			sessionPageQuery.displayData.held_queues?.some(
+				(held) => held.queue_scope === conversationQueueScope,
+			),
+		);
+	const conversationQueueHeld = Boolean(conversationQueueQuery.data?.held || sessionQueueHeld);
+	const activeDelegatedTurn =
+		!currentConversation.room && isUnifiedNamedAgent
+			? currentConversation.recent_turns.find(
+					(turn) =>
+						Boolean(turn.delegation) &&
+						isActiveTurn(turn.status) &&
+						turn.status !== "paused" &&
+						turn.status !== "queued",
+				)
+			: undefined;
+	const agentImmediatePresentation =
+		!activeDelegatedTurn &&
+		shouldPresentAgentSendImmediately({
+			conversation: currentConversation,
+			sessionStatus: sessionExecution?.status,
+			queueHeld: conversationQueueHeld,
+		});
+	const aiNodeImmediatePresentation =
+		Boolean(
+			currentConversation.room &&
+				currentConversation.room.state !== "working" &&
+				currentConversation.room.state !== "interrupting",
+		) &&
+		(!sessionExecution?.status || sessionExecution.status === "running") &&
+		!conversationQueueHeld &&
+		!currentConversation.retryable_interrupted_turn_id &&
+		!currentConversation.pending_resume &&
+		currentConversation.queued_inputs.length === 0 &&
+		!currentConversation.has_more_queued_inputs;
 	const modelReadOnly = Boolean(props.transcriptFilter) && !currentConversation.recent_turns.some((turn) =>
 		(!props.transcriptFilter?.turnId || turn.turn_id === props.transcriptFilter.turnId) && isActiveTurn(turn.status));
 	const [localOptimisticInputs, setLocalOptimisticInputs] = useState<
@@ -259,6 +338,118 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 		immediate.set(inputs => inputs.filter(input => !acknowledged.has(input.inputId)));
 		setAgentSentInputs((current) => current.filter((input) => !acknowledged.has(input.inputId)));
 	}, [acknowledgementKey, immediate.set]);
+	const inputStore = useContext(InputStoreContext);
+	const [preservedDraft, setPreservedDraft] = useState<{ source: ComposerDraftAddress; label: string } | null>(null);
+	const previousRoomRef = useRef<{
+		sessionId: string;
+		conversationId: string;
+		nodeRunId?: string;
+		nodeLabel?: string;
+	}>({
+		sessionId: props.sessionId,
+		conversationId: props.conversation.conversation_id,
+		nodeRunId: currentConversation.room?.node_run_id,
+		nodeLabel: currentConversation.room?.node_label,
+	});
+	useEffect(() => {
+		const prev = previousRoomRef.current;
+		const nextNodeRunId = currentConversation.room?.node_run_id;
+		const nextNodeLabel = currentConversation.room?.node_label;
+		previousRoomRef.current = {
+			sessionId: props.sessionId,
+			conversationId: props.conversation.conversation_id,
+			nodeRunId: nextNodeRunId,
+			nodeLabel: nextNodeLabel,
+		};
+		if (prev.sessionId !== props.sessionId || prev.conversationId !== props.conversation.conversation_id) {
+			setPreservedDraft(null);
+		}
+		if (!inputStore) return;
+		const sources: Array<{ source: ComposerDraftAddress; label: string }> = [];
+		if (
+			prev.sessionId === props.sessionId &&
+			prev.conversationId === props.conversation.conversation_id &&
+			prev.nodeRunId &&
+			prev.nodeRunId !== nextNodeRunId
+		) {
+			const aiNodeScope = inputStateKey(
+				props.sessionId,
+				"composer",
+				"ainode",
+				props.conversation.conversation_id,
+				prev.nodeRunId,
+			);
+			sources.push({
+				source: {
+					sessionId: props.sessionId,
+					scope: aiNodeScope,
+					legacyTextKey: `nimblings:nodeReplyText:${aiNodeScope}`,
+				},
+				label: prev.nodeLabel ?? "previous graph step",
+			});
+		}
+		for (const orphan of findOrphanNodeDraftSources(
+			props.sessionId,
+			props.conversation.conversation_id,
+			nextNodeRunId,
+		)) {
+			if (!sources.some((entry) => entry.source.scope === orphan.scope)) {
+				sources.push({ source: orphan, label: "previous graph step" });
+			}
+		}
+		if (!sources.length) return;
+		const primary = sources[0];
+		if (!primary) return;
+		const { source, label } = primary;
+		if (nextNodeRunId) {
+			const cell = inputStore.cell(source.scope, () =>
+				readStoredComposerDraft(source.scope, {
+					sessionId: source.sessionId,
+					legacyTextKey: source.legacyTextKey,
+				}),
+			);
+			if (!inputDraftSummary(cell.get().value).empty) {
+				setPreservedDraft({ source, label });
+			}
+			return;
+		}
+		const targetScope = agentMessageDraftScope(props.sessionId, props.conversation.conversation_id);
+		const result = transferComposerDraft({
+			store: inputStore,
+			source,
+			target: {
+				sessionId: props.sessionId,
+				scope: targetScope,
+				legacyTextKey: textDraftStorageKey(targetScope),
+			},
+		});
+		if (result.kind === "preserved") {
+			setPreservedDraft({ source, label });
+		}
+	}, [currentConversation.room?.node_run_id, currentConversation.room?.node_label, inputStore, props.sessionId, props.conversation.conversation_id]);
+	const ownerTeammateId =
+		currentConversation.conversation.owner.kind === "actor"
+			? currentConversation.conversation.owner.teammate_id
+			: undefined;
+	useEffect(() => {
+		if (!inputStore || !ownerTeammateId) return;
+		const firstScope = teammateFirstMessageDraftScope(props.sessionId, ownerTeammateId);
+		const source: ComposerDraftAddress = {
+			sessionId: props.sessionId,
+			scope: firstScope,
+			legacyTextKey: textDraftStorageKey(firstScope),
+		};
+		const cell = inputStore.cell(firstScope, () =>
+			readStoredComposerDraft(firstScope, { sessionId: props.sessionId, legacyTextKey: source.legacyTextKey }),
+		);
+		const check = () => {
+			if (!inputDraftSummary(cell.get().value).empty) {
+				setPreservedDraft({ source, label: "unsent first message" });
+			}
+		};
+		check();
+		return cell.subscribe(check);
+	}, [inputStore, ownerTeammateId, props.sessionId]);
 	const latestNodeTurn = [...currentConversation.recent_turns].reverse().find((turn) => turn.node_ref && turn.node_run_id);
 	// An anonymous AINode's conversation is named after its node, not after its Actor kind.
 	const graphNodeLabel = props.conversation.conversation.graph_ai_node_target
@@ -785,7 +976,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 					openTab={props.openTab}
 				/>
 			))}
-			{visibleOptimisticInputs.some((input) => !input.acceptedCommandId) ? (
+			{visibleOptimisticInputs.some((input) => !input.acceptedCommandId && !input.acceptedItemId) ? (
 				<p className="pending-input-notice" role="status">
 					Confirming submitted input…
 				</p>
@@ -793,7 +984,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 			{props.showComposer !== false && props.conversation.conversation.status === "open" ? (
 				<>
 					<ConversationNoticesAwaiting sessionId={props.sessionId} conversationId={props.conversation.conversation_id} reopenPending={currentConversation.reopen_state?.notice_opening_pending} />
-					{owner.kind === "actor" && (isCaptainConversation || owner.teammate_id) ? <SessionBackgroundSummary conversationId={props.conversation.conversation_id} teammateId={owner.teammate_id} /> : null}
+					{owner.kind === "actor" && (isCaptainConversation || owner.teammate_id || owner.actor_kind === "nimbling") ? <SessionBackgroundSummary conversationId={props.conversation.conversation_id} teammateId={owner.teammate_id} /> : null}
 				</>
 			) : null}
 			{props.showComposer !== false &&
@@ -827,6 +1018,8 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 						conversationId={props.conversation.conversation_id}
 						actorId={owner.actor_id}
 						conversation={currentConversation}
+						sessionStatus={sessionExecution?.status}
+						queueHeld={conversationQueueHeld}
 						openTab={props.openTab}
 						onOptimisticSubmit={addOptimistic}
 						onSubmitted={returnToLatest}
@@ -862,55 +1055,152 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 			{props.showComposer !== false && owner.kind === "actor" && !isCaptainConversation && (!props.conversation.conversation.graph_ai_node_target || currentConversation.room) &&
 			props.conversation.conversation.status === "open" && props.conversation.conversation.accepts_messages !== false ? (
 				<>
+				<SessionExecutionNotice sessionId={props.sessionId} />
 				{currentConversation.pending_agent_messages?.length ? <div className="agent-pending-messages" role="status">
-					{currentConversation.pending_agent_messages.filter((pending) => owner.actor_kind !== "teammate" || !pending.queued_command).map((pending) => <div key={pending.item_id}>Queued · {pending.text}</div>)}
+					{currentConversation.pending_agent_messages.filter((pending) => (owner.actor_kind !== "teammate" && owner.actor_kind !== "nimbling") || !pending.queued_command).map((pending) => <div key={pending.item_id}>Queued · {pending.text}</div>)}
 				</div> : null}
 				<ConversationRoomNotice room={currentConversation.room} openTab={props.openTab} retry={{ sessionId: props.sessionId, conversationId: props.conversation.conversation_id }} />
+				{preservedDraft && inputStore ? (
+					<div className="preserved-draft-notice" role="status">
+						<span>Unsent draft kept from {preservedDraft.label}.</span>
+						<button
+							type="button"
+							className="text-button"
+							onClick={() => {
+								const activeTargetScope = currentConversation.room
+									? inputStateKey(props.sessionId, "composer", "ainode", props.conversation.conversation_id, currentConversation.room.node_run_id)
+									: agentMessageDraftScope(props.sessionId, props.conversation.conversation_id);
+								const outcome = restorePreservedDraft({
+									store: inputStore,
+									source: preservedDraft.source,
+									target: {
+										sessionId: props.sessionId,
+										scope: activeTargetScope,
+										legacyTextKey: currentConversation.room
+											? `nimblings:nodeReplyText:${activeTargetScope}`
+											: textDraftStorageKey(activeTargetScope),
+									},
+								});
+								if (outcome.restored && !outcome.swapped) setPreservedDraft(null);
+								else if (outcome.swapped) setPreservedDraft({ source: preservedDraft.source, label: "replaced draft" });
+							}}
+						>
+							Restore
+						</button>
+						<button
+							type="button"
+							className="text-button"
+							onClick={() => {
+								clearComposerDraft(inputStore, preservedDraft.source);
+								setPreservedDraft(null);
+							}}
+						>
+							Discard
+						</button>
+					</div>
+				) : null}
+				{currentConversation.room || isUnifiedNamedAgent || currentConversation.input_capabilities ? (
+					<ConversationQueuePanel
+						key={`queue:${props.conversation.conversation_id}`}
+						sessionId={props.sessionId}
+						queueScope={`conversation:${props.conversation.conversation_id}`}
+						queuedInputs={currentConversation.queued_inputs}
+						waitingFor={teammateWorkSource}
+						capabilities={currentConversation.input_capabilities}
+						representedInputs={representedInputs}
+						adoptableInputs={adoptableInputs}
+						suppressClientCommandIds={visibleOptimisticInputs.map(input => input.clientCommandId)}
+						requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
+					/>
+				) : null}
 				{currentConversation.room ? (
 					// In a node: the node's own message command (/ai-nodes/:node_run_id/messages), which the
-					// server routes by room (Guide while it works, reply while it waits); its queue shows here.
-					<>
-						<ConversationQueuePanel
-							key={`queue:${props.conversation.conversation_id}`}
-							sessionId={props.sessionId}
-							queueScope={`conversation:${props.conversation.conversation_id}`}
-							queuedInputs={currentConversation.queued_inputs}
-						waitingFor={teammateWorkSource}
-					capabilities={currentConversation.input_capabilities}
-							representedInputs={representedInputs}
-							adoptableInputs={adoptableInputs}
-							suppressClientCommandIds={visibleOptimisticInputs.map(input => input.clientCommandId)}
-							requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
-						/>
-						<ConversationInputComposer
-							key={`${props.sessionId}:${props.conversation.conversation_id}:${currentConversation.room.node_run_id}`}
-							sessionId={props.sessionId}
-							target={{ kind: "ainode", conversationId: props.conversation.conversation_id, nodeRunId: currentConversation.room.node_run_id }}
-							requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
-							allowReport={owner.actor_kind === "teammate"}
- placeholder={roomComposerPlaceholder(currentConversation.room, false)}
-							disabled={currentConversation.room.state === "interrupting"}
-							onSubmitted={returnToLatest}
-							immediatePresentation={currentConversation.room.state !== "working" && !currentConversation.queued_inputs.length && !currentConversation.has_more_queued_inputs}
-							actionControls={<>
-								{owner.actor_kind === "teammate" ? <CaptainTurnControls kind="agent" compact sessionId={props.sessionId} conversation={currentConversation} actorId={owner.actor_id} /> : null}
-								<ConversationInterruptButton sessionId={props.sessionId} conversationId={props.conversation.conversation_id}
-									interrupt={currentConversation.turn_interrupt} capability={currentConversation.input_capabilities?.interrupt} turns={currentConversation.recent_turns} requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }} />
-							</>}
-						/>
-					</>
-				) : <><AgentMessageComposer
- allowReport={owner.actor_kind === "teammate"}
+					// server routes by room (Guide while it works, reply while it waits); its queue shows above.
+					<ConversationInputComposer
+						key={`${props.sessionId}:${props.conversation.conversation_id}:${currentConversation.room.node_run_id}`}
+						sessionId={props.sessionId}
+						target={{ kind: "ainode", conversationId: props.conversation.conversation_id, nodeRunId: currentConversation.room.node_run_id }}
+						requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
+						allowReport={owner.actor_kind === "teammate"}
+						placeholder={roomComposerPlaceholder(currentConversation.room, false)}
+						ariaLabel="Message this Agent"
+						autoFocus={!initialScrollRef.current?.viewed}
+						disabled={currentConversation.room.state === "interrupting"}
+						onOptimisticSubmit={addOptimistic}
+						onSubmitted={returnToLatest}
+						immediatePresentation={aiNodeImmediatePresentation}
+						actionControls={<>
+							{owner.actor_kind === "teammate" ? <CaptainTurnControls kind="agent" compact sessionId={props.sessionId} conversation={currentConversation} actorId={owner.actor_id} /> : null}
+							<ConversationInterruptButton sessionId={props.sessionId} conversationId={props.conversation.conversation_id}
+								interrupt={currentConversation.turn_interrupt} capability={currentConversation.input_capabilities?.interrupt} turns={currentConversation.recent_turns} requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }} />
+						</>}
+					/>
+				) : isUnifiedNamedAgent ? (
+					<ConversationInputComposer
+						key={`${props.sessionId}:${props.conversation.conversation_id}`}
+						sessionId={props.sessionId}
+						target={{
+							kind: "agent",
+							conversationId: props.conversation.conversation_id,
+							...(activeDelegatedTurn ? { guideDelegationTurnId: activeDelegatedTurn.turn_id } : {}),
+						}}
+						requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
+						allowReport={canAttachReportInTeammateComposer({
+							actorKind: owner.actor_kind,
+							hasActiveDelegatedTurn: Boolean(activeDelegatedTurn),
+						})}
+						placeholder={roomComposerPlaceholder(
+							currentConversation.room,
+							currentConversation.recent_turns.some((turn) => isActiveTurn(turn.status) && turn.status !== "paused"),
+							Boolean(activeDelegatedTurn),
+						)}
+						ariaLabel="Message this Agent"
+						autoFocus={!initialScrollRef.current?.viewed}
+						disabled={currentConversation.input_capabilities?.send.available === false}
+						blockedReason={currentConversation.input_capabilities?.send.available === false ? currentConversation.input_capabilities.send.reason : undefined}
+						immediatePresentation={agentImmediatePresentation}
+						onOptimisticSubmit={addOptimistic}
+						onSubmitted={() => {
+							returnToLatest();
+							if (props.transcriptFilter?.turnId) {
+								props.openTab({ id: `agent:${props.conversation.conversation_id}`, kind: "agent", title: props.conversation.title, conversationId: props.conversation.conversation_id });
+							}
+						}}
+						actionControls={<>
+							<CaptainTurnControls kind="agent" compact sessionId={props.sessionId} conversation={currentConversation} actorId={owner.actor_id} />
+							<ConversationInterruptButton sessionId={props.sessionId} conversationId={props.conversation.conversation_id}
+								interrupt={currentConversation.turn_interrupt} capability={currentConversation.input_capabilities?.interrupt} turns={currentConversation.recent_turns} requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }} />
+						</>}
+					/>
+				) : <AgentMessageComposer
+ allowImages={false}
+ allowReport={false}
+					immediatePresentation={agentImmediatePresentation}
 					disabled={currentConversation.input_capabilities?.send.available === false}
 					blockedReason={currentConversation.input_capabilities?.send.available === false ? currentConversation.input_capabilities.send.reason : undefined}
 					sessionId={props.sessionId}
 					conversationId={props.conversation.conversation_id}
 					onSubmitted={(text, clientCommandId) => { returnToLatest(); setAgentSentInputs((current) => [...current, createOptimisticConversationInput(text, clientCommandId)]); }}
-					onRouted={(clientCommandId, result) => setAgentSentInputs((current) => result.status === "queued" || result.status === "failed"
-						? current.filter((input) => input.clientCommandId !== clientCommandId)
-						: current.map((input) => input.clientCommandId === clientCommandId
-							? { ...input, ...(result.command_id ? { acceptedCommandId: result.command_id } : {}), ...(result.item_id ? { acceptedItemId: result.item_id } : {}) }
-							: input))}
+					onRouted={(clientCommandId, result) => {
+						if (result.status === "queued" || result.status === "failed") {
+							setAgentSentInputs((current) => current.filter((input) => input.clientCommandId !== clientCommandId));
+							return;
+						}
+						if (!result.wasOptimistic) returnToLatest();
+						setAgentSentInputs((current) => {
+							if (current.some((input) => input.clientCommandId === clientCommandId)) {
+								return current.map((input) => input.clientCommandId === clientCommandId
+									? { ...input, ...(result.command_id ? { acceptedCommandId: result.command_id } : {}), ...(result.item_id ? { acceptedItemId: result.item_id } : {}) }
+									: input);
+							}
+							if (result.wasOptimistic || !result.text) return current;
+							return [...current, {
+								...createOptimisticConversationInput(result.text, clientCommandId),
+								...(result.command_id ? { acceptedCommandId: result.command_id } : {}),
+								...(result.item_id ? { acceptedItemId: result.item_id } : {}),
+							}];
+						});
+					}}
 					placeholder={roomComposerPlaceholder(currentConversation.room,
 						currentConversation.recent_turns.some((turn) => isActiveTurn(turn.status) && turn.status !== "paused"))}
 					interrupt={<>
@@ -920,22 +1210,10 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 					</>}
 					onAccepted={() => {
 						void queryClient.invalidateQueries({ queryKey: qk.conversation(props.sessionId, props.conversation.conversation_id).slice(0, 4) });
-						if (owner.actor_kind === "teammate") void queryClient.invalidateQueries({ queryKey: qk.queue(props.sessionId, `conversation:${props.conversation.conversation_id}`) });
+						if (showConversationQueuePanel) void queryClient.invalidateQueries({ queryKey: qk.queue(props.sessionId, conversationQueueScope) });
 						if (props.transcriptFilter?.turnId) props.openTab({ id: `agent:${props.conversation.conversation_id}`, kind: "agent", title: props.conversation.title, conversationId: props.conversation.conversation_id });
 					}}
-				/>
-				{owner.actor_kind === "teammate" || currentConversation.input_capabilities ? <ConversationQueuePanel
-					key={`queue:${props.conversation.conversation_id}`}
-					sessionId={props.sessionId}
-					queueScope={`conversation:${props.conversation.conversation_id}`}
-					queuedInputs={currentConversation.queued_inputs}
-						waitingFor={teammateWorkSource}
-					capabilities={currentConversation.input_capabilities}
-					representedInputs={representedInputs}
-					adoptableInputs={adoptableInputs}
-					suppressClientCommandIds={visibleOptimisticInputs.map(input => input.clientCommandId)}
-					requestedBy={{ actor_id: owner.actor_id, conversation_id: props.conversation.conversation_id }}
-				/> : null}</>}
+				/>}
 				</>
 			) : null}
 		</div>

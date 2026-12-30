@@ -9,6 +9,7 @@ import {
 } from "../../../../../server/http/readRouter";
 import {
 	completeToolInvocation,
+	resolveSessionDbRef,
 	readLatestEventSeq,
 	startToolInvocation,
 	type SessionDbHandle,
@@ -374,7 +375,7 @@ function createContext(): AppServerContext {
 			session: {
 				session_id: "session_app_server",
 				project_root: "/tmp/nimblings-project",
-				db_path: "/tmp/nimblings-project/.nimblings/sessions/session.sqlite",
+				db_path: resolveSessionDbRef({ project_root: "/tmp/nimblings-project", session_id: "session_app_server" }).db_path,
 			},
 		},
 	} as AppServerContext;

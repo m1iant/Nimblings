@@ -19,7 +19,10 @@ export type ModelStreamFinalizerState = {
 	summaryDeltas: Map<string, Map<number, string>>;
 	completedReasoningIds: Set<string>;
 	toolCalls: ModelToolCall[];
+	toolCallOrder: { outputIndex?: number; arrivalSeq: number }[];
 	orderedParts: AssistantOutputPart[];
+	partOrder: { outputIndex?: number; arrivalSeq: number }[];
+	nextArrivalSeq: number;
 	hostedSearches: Map<string, HostedSearchActivity>;
 	usage?: ModelUsage;
 	terminal?: ModelResponse;
@@ -34,7 +37,10 @@ export function createFinalizerState(): ModelStreamFinalizerState {
 		summaryDeltas: new Map(),
 		completedReasoningIds: new Set(),
 		toolCalls: [],
+		toolCallOrder: [],
 		orderedParts: [],
+		partOrder: [],
+		nextArrivalSeq: 0,
 		hostedSearches: new Map(),
 		terminalCount: 0,
 	};
@@ -66,6 +72,7 @@ export function consumeModelStreamEvent(
 			...(event.message_phase ? { message_phase: event.message_phase } : {}),
 			...(event.citations?.length ? { citations: event.citations } : {}),
 			...(event.refusal ? { refusal: true } : {}) });
+		state.partOrder.push({ outputIndex: event.output_index, arrivalSeq: state.nextArrivalSeq++ });
 		return;
 	}
 	if (event.kind === "reasoning_item_completed") {
@@ -73,6 +80,7 @@ export function consumeModelStreamEvent(
 		state.completedReasoningIds.add(event.item_id);
 		state.orderedParts.push({ kind: "reasoning", item_id: event.item_id, summary: event.summary,
 			...(event.encrypted_content ? { encrypted_content: event.encrypted_content } : {}) });
+		state.partOrder.push({ outputIndex: event.output_index, arrivalSeq: state.nextArrivalSeq++ });
 		return;
 	}
 	if (event.kind === "reasoning_delta") {
@@ -95,8 +103,11 @@ export function consumeModelStreamEvent(
 	}
 	if (event.kind === "tool_call_completed") {
 		const toolCall = event.tool_call;
+		const seq = state.nextArrivalSeq++;
 		state.toolCalls.push(toolCall);
+		state.toolCallOrder.push({ outputIndex: event.output_index, arrivalSeq: seq });
 		state.orderedParts.push({ kind: "tool_call", tool_call: toolCall });
+		state.partOrder.push({ outputIndex: event.output_index, arrivalSeq: seq });
 		return;
 	}
 	if (event.kind === "usage") {
@@ -154,7 +165,9 @@ export function finalizeModelStreamState(
 	};
 	if (terminal.status !== "completed") return terminal;
 
-	const completedMessages = state.orderedParts.filter(
+	const sortedParts = sortByOutputIndex(state.orderedParts, state.partOrder);
+	const sortedToolCalls = sortByOutputIndex(state.toolCalls, state.toolCallOrder);
+	const completedMessages = sortedParts.filter(
 		(part): part is Extract<AssistantOutputPart, { kind: "assistant_text" }> => part.kind === "assistant_text",
 	);
 	const assistantText = terminal.assistant_text || (completedMessages.length > 0
@@ -176,7 +189,7 @@ export function finalizeModelStreamState(
 				]
 			: []),
 		...hiddenReasoning,
-		...state.toolCalls.map((toolCall) => ({
+		...sortedToolCalls.map((toolCall) => ({
 			kind: "tool_call" as const,
 			tool_call: toolCall,
 		})),
@@ -184,20 +197,39 @@ export function finalizeModelStreamState(
 	// Without completed messages the ordered parts (reasoning items and tool calls
 	// in response order) still decide the sequence; streamed text comes first.
 	const phaseAwareParts = completedMessages.length > 0
-		? [...state.orderedParts, ...hiddenReasoning]
-		: state.orderedParts.length > 0
-			? [...outputParts.filter((part) => part.kind === "assistant_text"), ...state.orderedParts, ...hiddenReasoning]
+		? [...sortedParts, ...hiddenReasoning]
+		: sortedParts.length > 0
+			? [...outputParts.filter((part) => part.kind === "assistant_text"), ...sortedParts, ...hiddenReasoning]
 			: outputParts;
 	return {
 		...terminal,
 		assistant_text: assistantText,
 		output_parts: terminal.output_parts ?? (phaseAwareParts.length > 0 ? phaseAwareParts : undefined),
-		tool_calls: terminal.tool_calls ?? (state.toolCalls.length > 0 ? state.toolCalls : undefined),
+		tool_calls: terminal.tool_calls ?? (sortedToolCalls.length > 0 ? sortedToolCalls : undefined),
 		usage: mergeUsage(state.usage, terminal.usage),
 		stop_reason:
 			terminal.stop_reason ??
-			(state.toolCalls.length > 0 ? "tool_calls" : "stop"),
+			(sortedToolCalls.length > 0 ? "tool_calls" : "stop"),
 	};
+}
+
+function sortByOutputIndex<T>(
+	items: readonly T[],
+	order: readonly { outputIndex?: number; arrivalSeq: number }[],
+): T[] {
+	if (items.length <= 1 || order.length !== items.length) return [...items];
+	if (!order.some((entry) => entry.outputIndex !== undefined)) return [...items];
+	return items
+		.map((item, idx) => ({ item, meta: order[idx]! }))
+		.sort((a, b) => {
+			if (a.meta.outputIndex !== undefined && b.meta.outputIndex !== undefined) {
+				if (a.meta.outputIndex !== b.meta.outputIndex) {
+					return a.meta.outputIndex - b.meta.outputIndex;
+				}
+			}
+			return a.meta.arrivalSeq - b.meta.arrivalSeq;
+		})
+		.map((entry) => entry.item);
 }
 
 function mergeUsage(

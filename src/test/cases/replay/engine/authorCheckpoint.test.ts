@@ -14,7 +14,13 @@ import {
 	reopenSelectedSessionForFrozenExport,
 } from "../../../tooling/replay/engine/runtime";
 import { reattachAuthorCheckpointTakeovers } from "../../../tooling/replay/engine/authorCheckpointTakeover";
-import { ShellProcessSupervisor } from "../../../../tools/shell/processSupervisor";
+import { CHECKPOINT_SCRATCH_STAGING_DIR } from "../../../tooling/replay/engine/authorCheckpoint";
+import { SHELL_COLOR_ENVIRONMENT, ShellProcessSupervisor } from "../../../../tools/shell/processSupervisor";
+import {
+	createScratchDirectoryManager,
+	scopeDirectorySegment,
+	turnScratchScopeKey,
+} from "../../../../tools/scratch/scratchDirectoryManager";
 import { runReplayCli } from "../../../tooling/replay/engine/cli";
 import { withTriggerSourceCompatibility, triggerSourceInputDigest } from "../../../tooling/replay/engine/triggerSourceCompat";
 import {
@@ -555,6 +561,214 @@ describe("REPLAY-002 author quiet checkpoint contract", () => {
 		expect(mismatch.result).toMatchObject({ status: "checkpoint_rejected", failure_code: "checkpoint_runtime_mismatch" });
 		expect(mismatch.recorder.captured()).toHaveLength(0);
 	}, testTime(20_000));
+
+	it("restores managed scratch contents and rebinds background Shell takeover to the resumed ScratchDirectoryManager", async () => {
+		const directory = checkpointDirectory();
+		const base = input({ background: true, secondReply: true });
+		const entries = base.conversation.map(row => {
+			if (row.kind !== "model_response" || row.entry_id !== "response-write") return row;
+			return {
+				...row,
+				tool_calls: [{
+					tool_call_id: "call-checkpoint-tool",
+					tool_id: "tool:shell.exec",
+					arguments_json: {
+						command: [
+							'if [ ! -f seed-done ]; then printf "from-pre-checkpoint" > "$NIMBLINGS_SCRATCH_DIR/carried.txt"; touch seed-done; fi',
+							'printf "%s|%s" "$(cat "$NIMBLINGS_SCRATCH_DIR/carried.txt")" "$NIMBLINGS_SCRATCH_DIR" > scratch-takeover-proof.txt',
+							'echo PROOF_WRITTEN',
+							"sleep 60",
+						].join("; "),
+						cwd: ".",
+						mode: "background",
+						readiness: { kind: "stdout_regex", pattern: "PROOF_WRITTEN" },
+						output_limit: { max_stdout_bytes: 1024, max_stderr_bytes: 1024 },
+					},
+				}],
+			};
+		});
+		const scenario = parseScenarioInputDocuments(
+			JSON.stringify(base.scenario),
+			entries.map(row => JSON.stringify(row)).join("\n"),
+		);
+		const saved = await attempt(scenario, { kind: "save", directory, after_responses: 1, allow_takeover: true });
+		expect(saved.result).toMatchObject({ status: "checkpoint_saved" });
+		expect(existsSync(join(directory, "tmpdir", "nimblings-scratch"))).toBe(true);
+		const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+		const savedShell = manifest.takeovers.find((item: { kind: string }) => item.kind === "shell");
+		expect(savedShell.environment.NIMBLINGS_SCRATCH_DIR).toContain(saved.ownedRealpaths.tmpdir);
+
+		let resumedProof = "";
+		let resumedTmpdirReal = "";
+		const resumed = await attempt(scenario, { kind: "resume", directory }, fixture => ({
+			before_product_close() {
+				resumedTmpdirReal = realpathSync(fixture.binding.owned_paths.tmpdir);
+				const proofPath = join(fixture.binding.owned_paths.workspace, "scratch-takeover-proof.txt");
+				if (existsSync(proofPath)) resumedProof = readFileSync(proofPath, "utf8");
+			},
+		}));
+		expect(resumed.result).toMatchObject({ status: "completed" });
+		const [carriedContent, resumedScratchPath] = resumedProof.split("|");
+		expect(carriedContent).toBe("from-pre-checkpoint");
+		expect(resumedScratchPath).toContain(join(resumedTmpdirReal, "nimblings-scratch"));
+		expect(resumedScratchPath).not.toBe(savedShell.environment.NIMBLINGS_SCRATCH_DIR);
+
+		// Missing saved managed scratch snapshot must refuse Shell takeover instead of running unmanaged.
+		const broken = checkpointDirectory();
+		mkdirSync(broken, { recursive: true });
+		const copyInto = (from: string, to: string) => {
+			for (const name of readdirSync(from)) {
+				if (from === directory && name === "tmpdir") continue;
+				const src = join(from, name);
+				const dst = join(to, name);
+				if (existsSync(src) && readdirSync && (() => { try { readdirSync(src); return true; } catch { return false; } })()) {
+					mkdirSync(dst, { recursive: true });
+					copyInto(src, dst);
+				} else {
+					writeFileSync(dst, readFileSync(src));
+				}
+			}
+		};
+		copyInto(directory, broken);
+		const brokenManifest = JSON.parse(readFileSync(join(broken, "manifest.json"), "utf8"));
+		for (const key of Object.keys(brokenManifest.files)) {
+			if (key.startsWith("tmpdir/")) delete brokenManifest.files[key];
+		}
+		writeFileSync(join(broken, "manifest.json"), JSON.stringify(brokenManifest, null, 2));
+		const refused = await attempt(scenario, { kind: "resume", directory: broken });
+		expect(refused.result).toMatchObject({ status: "checkpoint_rejected", failure_code: "checkpoint_invalid" });
+	}, testTime(25_000));
+
+	it("preserves shared checkpoint-scratch across multi-session takeover and restores ended vs active scope lifecycle", async () => {
+		const dirA = checkpointDirectory();
+		const dirB = checkpointDirectory();
+		const scenarioActive = input({ background: true, secondReply: true });
+		const savedActive = await attempt(scenarioActive, { kind: "save", directory: dirA, after_responses: 1, allow_takeover: true });
+		expect(savedActive.result).toMatchObject({ status: "checkpoint_saved" });
+		const savedEnded = await attempt(scenarioActive, { kind: "save", directory: dirB, after_responses: 2, allow_takeover: true });
+		expect(savedEnded.result).toMatchObject({ status: "checkpoint_saved" });
+
+		const manifestA = JSON.parse(readFileSync(join(dirA, "manifest.json"), "utf8"));
+		const manifestB = JSON.parse(readFileSync(join(dirB, "manifest.json"), "utf8"));
+		const shellA = manifestA.takeovers.find((item: { kind: string }) => item.kind === "shell");
+		const shellB = manifestB.takeovers.find((item: { kind: string }) => item.kind === "shell");
+		expect(shellA).toBeTruthy();
+		expect(shellB).toBeTruthy();
+		expect(manifestA.takeovers.some((item: { kind: string }) => item.kind === "captain")).toBe(true);
+		expect(manifestB.takeovers.some((item: { kind: string }) => item.kind === "captain")).toBe(false);
+
+		const sharedTmp = mkdtempSync(join(tmpdir(), "nimblings-multi-session-takeover-"));
+		roots.push(sharedTmp);
+		const scratchBase = join(sharedTmp, "nimblings-scratch");
+		const stagingRoot = join(sharedTmp, CHECKPOINT_SCRATCH_STAGING_DIR);
+		mkdirSync(join(stagingRoot, "ns-a"), { recursive: true });
+		mkdirSync(join(stagingRoot, "ns-b"), { recursive: true });
+
+		const frozenA = await reopenSelectedSessionForFrozenExport({
+			session_id: manifestA.session_id,
+			workspace_root: join(dirA, "workspace"),
+			source_path: join(dirA, "session", "sessions", `${manifestA.session_id}.sqlite`),
+		});
+		const frozenB = await reopenSelectedSessionForFrozenExport({
+			session_id: manifestB.session_id,
+			workspace_root: join(dirB, "workspace"),
+			source_path: join(dirB, "session", "sessions", `${manifestB.session_id}.sqlite`),
+		});
+		const turnIdA = (frozenA.product_db.sqlite.prepare(
+			"SELECT COALESCE(ti.direct_turn_id, mc.turn_id) AS turn_id FROM tool_invocations ti LEFT JOIN model_calls mc ON mc.model_call_id = ti.source_model_call_id WHERE ti.tool_invocation_id = ?",
+		).get(shellA.tool_invocation_id) as { turn_id: string }).turn_id;
+		const turnIdB = (frozenB.product_db.sqlite.prepare(
+			"SELECT COALESCE(ti.direct_turn_id, mc.turn_id) AS turn_id FROM tool_invocations ti LEFT JOIN model_calls mc ON mc.model_call_id = ti.source_model_call_id WHERE ti.tool_invocation_id = ?",
+		).get(shellB.tool_invocation_id) as { turn_id: string }).turn_id;
+		const scopeKeyA = turnScratchScopeKey(turnIdA);
+		const scopeKeyB = turnScratchScopeKey(turnIdB);
+		const stagedA = join(stagingRoot, "ns-a", scopeDirectorySegment(scopeKeyA));
+		const stagedB = join(stagingRoot, "ns-b", scopeDirectorySegment(scopeKeyB));
+		mkdirSync(join(stagedA, "scratch"), { recursive: true });
+		mkdirSync(join(stagedA, "spill"), { recursive: true });
+		writeFileSync(join(stagedA, "scratch", "a.txt"), "session-a-scratch");
+		mkdirSync(join(stagedB, "scratch"), { recursive: true });
+		mkdirSync(join(stagedB, "spill"), { recursive: true });
+		writeFileSync(join(stagedB, "scratch", "b.txt"), "session-b-scratch");
+
+		const scratchManager = createScratchDirectoryManager({ baseDir: scratchBase, namespace: "resumed-multi" });
+		const supervisor = new ShellProcessSupervisor();
+		const rebindForShared = (item: typeof shellA, ns: string, scopeKey: string, workspaceDir: string) => {
+			const stagedScratch = join(scratchBase, ns, scopeDirectorySegment(scopeKey), "scratch");
+			const nextEnv = {
+				...process.env,
+				...SHELL_COLOR_ENVIRONMENT,
+				NIMBLINGS_SCRATCH_DIR: stagedScratch,
+			};
+			const filtered = Object.fromEntries(Object.entries(nextEnv).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+			return {
+				...item,
+				input: { ...item.input, cwd: workspaceDir, env: { NIMBLINGS_SCRATCH_DIR: stagedScratch } },
+				environment: filtered,
+			};
+		};
+		const itemsA = manifestA.takeovers.map((item: { kind: string }) =>
+			item.kind === "shell" ? rebindForShared(item, "ns-a", scopeKeyA, join(dirA, "workspace")) : item,
+		);
+		const itemsB = manifestB.takeovers.map((item: { kind: string }) =>
+			item.kind === "shell" ? rebindForShared(item, "ns-b", scopeKeyB, join(dirB, "workspace")) : item,
+		);
+		try {
+			// Session A reattaches first; Session B's staged directory must remain intact.
+			await reattachAuthorCheckpointTakeovers({
+				sessionId: manifestA.session_id,
+				db: frozenA.product_db,
+				context: {
+					sessionId: manifestA.session_id,
+					db: frozenA.product_db,
+					shellProcessSnapshotSource: supervisor,
+					scratchManager,
+					get flowRunService(): never { throw new Error("Shell takeover must not access FlowRun service."); },
+				},
+				items: itemsA,
+			});
+			expect(existsSync(stagedA)).toBe(false);
+			expect(existsSync(join(stagedB, "scratch", "b.txt"))).toBe(true);
+			const scopeA = scratchManager.lookupScope(scopeKeyA);
+			if (!scopeA) throw new Error("Expected scopeA to be restored");
+			expect(readFileSync(join(scopeA.scratchDir, "a.txt"), "utf8")).toBe("session-a-scratch");
+			expect(scratchManager.activePins(scopeKeyA)).toContain(shellA.process_ref);
+
+			// Session B reattaches second from the shared stagingRoot, then empty stagingRoot cleans up.
+			await reattachAuthorCheckpointTakeovers({
+				sessionId: manifestB.session_id,
+				db: frozenB.product_db,
+				context: {
+					sessionId: manifestB.session_id,
+					db: frozenB.product_db,
+					shellProcessSnapshotSource: supervisor,
+					scratchManager,
+					get flowRunService(): never { throw new Error("Shell takeover must not access FlowRun service."); },
+				},
+				items: itemsB,
+			});
+			expect(existsSync(stagingRoot)).toBe(false);
+			const scopeB = scratchManager.lookupScope(scopeKeyB);
+			if (!scopeB) throw new Error("Expected scopeB to be restored");
+			expect(readFileSync(join(scopeB.scratchDir, "b.txt"), "utf8")).toBe("session-b-scratch");
+			expect(scratchManager.activePins(scopeKeyB)).toContain(shellB.process_ref);
+
+			// R2: Stopping Session B's shell (whose owning Turn already completed) automatically removes scopeB.
+			await supervisor.stop(shellB.process_ref);
+			expect(scratchManager.hasScope(scopeKeyB)).toBe(false);
+			expect(existsSync(scopeB.rootDir)).toBe(false);
+
+			// R2: Stopping Session A's shell (whose owning Turn is still parked/active) must keep scopeA alive.
+			await supervisor.stop(shellA.process_ref);
+			expect(scratchManager.hasScope(scopeKeyA)).toBe(true);
+			expect(existsSync(join(scopeA.scratchDir, "a.txt"))).toBe(true);
+		} finally {
+			for (const ref of supervisor.listHeldProcessRefs()) await supervisor.stop(ref);
+			scratchManager.disposeAll();
+			await frozenA.close();
+			await frozenB.close();
+		}
+	}, testTime(25_000));
 
 	it("strict rejects checkpoint flags at argument validation", async () => {
 		const directory = checkpointDirectory();

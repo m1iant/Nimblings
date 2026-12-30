@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,12 +37,13 @@ afterEach(() => {
 
 // Each case starts the real product host, some of them three times; the default 5 s is too tight.
 describe("Nimblings server start entrypoint", { timeout: testTime(20_000) }, () => {
-	it("starts a real AppServer in the requested workspace and stores state under .nimblings", async () => {
+	it("starts a real AppServer in the requested workspace and keeps runtime state outside the project", async () => {
 		const workspaceRoot = tempDir();
+		const isolatedGlobalDir = tempDir();
 		const server = await startNimblingsServer({
 			workspaceRoot,
-			globalConfigPath: join(workspaceRoot, "isolated-global.json"),
-			skillUserHome: join(workspaceRoot, "isolated-home"),
+			globalConfigPath: join(isolatedGlobalDir, "config.json"),
+			skillUserHome: join(isolatedGlobalDir, "home"),
 			liveProviderCalls: false,
 			port: 0,
 			sessionId: "workspace_entrypoint",
@@ -65,18 +67,17 @@ describe("Nimblings server start entrypoint", { timeout: testTime(20_000) }, () 
 			});
 			expect(server.nimblingsDir).toBe(join(workspaceRoot, ".nimblings"));
 			expect(server.configPath).toBe(
-				join(workspaceRoot, ".nimblings", "config.json"),
+				join(workspaceRoot, ".nimblings", "project.json"),
 			);
 			expect(server.db.session.project_root).toBe(workspaceRoot);
 			expect(server.db.session.db_path).toBe(
-				join(
-					workspaceRoot,
-					".nimblings",
-					"sessions",
+				join(ensureWorkspaceStoragePaths(workspaceRoot).sessionsDir,
 					"workspace_entrypoint.sqlite",
 				),
 			);
-			expect(existsSync(join(workspaceRoot, ".nimblings"))).toBe(true);
+			expect(existsSync(join(workspaceRoot, ".nimblings"))).toBe(false);
+			for (const name of ["sessions", "artifacts", "input-uploads", "playwright.json"])
+				expect(existsSync(join(workspaceRoot, ".nimblings", name))).toBe(false);
 
 			const response = await fetch(
 				`${server.url}/sessions/workspace_entrypoint`,
@@ -626,10 +627,7 @@ describe("Nimblings server start entrypoint", { timeout: testTime(20_000) }, () 
 			});
 			expect(
 				existsSync(
-					join(
-						workspaceRoot,
-						".nimblings",
-						"sessions",
+					join(ensureWorkspaceStoragePaths(workspaceRoot).sessionsDir,
 						`${createdSessionId}.sqlite`,
 					),
 				),
@@ -767,20 +765,14 @@ describe("Nimblings server start entrypoint", { timeout: testTime(20_000) }, () 
 			expect(readSessionCreateCommand(server.db, clientCommandId)).toBeUndefined();
 			expect(
 				existsSync(
-					join(
-						workspaceRoot,
-						".nimblings",
-						"sessions",
+					join(ensureWorkspaceStoragePaths(workspaceRoot).sessionsDir,
 						`${wrongSessionId}.sqlite`,
 					),
 				),
 			).toBe(false);
 			expect(
 				existsSync(
-					join(
-						workspaceRoot,
-						".nimblings",
-						"sessions",
+					join(ensureWorkspaceStoragePaths(workspaceRoot).sessionsDir,
 						`${targetSessionId}.sqlite`,
 					),
 				),
@@ -1468,7 +1460,7 @@ function readSessionCreateCommand(
 }
 
 function sessionDbNames(workspaceRoot: string): string[] {
-	return readdirSync(join(workspaceRoot, ".nimblings", "sessions"))
+	return readdirSync(ensureWorkspaceStoragePaths(workspaceRoot).sessionsDir)
 		.filter((name) => name.endsWith(".sqlite"))
 		.sort();
 }

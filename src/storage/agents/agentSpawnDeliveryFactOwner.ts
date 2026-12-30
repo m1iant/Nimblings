@@ -1,5 +1,5 @@
 import { readNoticeSourceInterruptBlockSync } from "../conversations/conversationInterruptNoticePolicy";
-import { isConversationReopenNoticePendingSync, reopenedNoticeSourceInTurnSql } from "../conversations/conversationReopenPolicy";
+import { readAgentSpawnNoticeReopenBlockSync, readConversationReopenBarrierSync, reopenedNoticeSourceInTurnSql } from "../conversations/conversationReopenPolicy";
 import { agentSpawnNoticeCommandId, agentSpawnBackgroundSql } from "../../core";
 import { TEAMMATE_NOTICE_TURN_LIMIT_CODE, submitNoticeInputOwned } from "../conversations/conversationNoticeInput";
 import { spawnHeldSql, spawnQueueEligibleSql, spawnReportedSql } from "../notices/noticeHandoverRules";
@@ -194,7 +194,7 @@ export function deliverAgentSpawnNoticesIntoTurn(
 	return db.transaction((tx) => {
 		const turn = tx.sqlite.prepare(`SELECT conversation_id FROM turns WHERE turn_id=? AND status NOT IN ${TERMINAL}`)
 			.get(input.turn_id) as { conversation_id: string } | undefined;
-		if (!turn || isConversationReopenNoticePendingSync(tx, turn.conversation_id)) return [];
+		if (!turn || readConversationReopenBarrierSync(tx, turn.conversation_id)?.closing) return [];
 		const at = input.at ?? nowIso();
 		const delivered: string[] = [];
 		const eligible = readAgentSpawnInlineSources(tx, input.turn_id, "same_conversation");
@@ -225,7 +225,7 @@ export function deliverAgentSpawnNoticeInputInTx(
 	db: SessionDbHandle,
 	input: { agent_spawn_id: string; conversation_id: string; text: string; now?: string },
 ): { kind: "queued" | "held" | "already_delivered" | "turn_limit_reached" | "delivery_limit_reached" } {
-	if (isConversationReopenNoticePendingSync(db, input.conversation_id)) return { kind: "held" };
+	if (readAgentSpawnNoticeReopenBlockSync(db, input.agent_spawn_id)) return { kind: "held" };
 	if (alreadyDeliveredInTx(db, input.agent_spawn_id)) return { kind: "already_delivered" };
 	if (!underDeliveryLimitInTx(db, input.agent_spawn_id)) return { kind: "delivery_limit_reached" };
 	// The n-th delivery has its own command id (the first keeps the stored spelling), so a second input never meets the first.

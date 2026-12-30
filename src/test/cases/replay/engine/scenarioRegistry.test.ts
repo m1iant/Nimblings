@@ -71,7 +71,7 @@ describe("registered normalized Scenario IDs", () => {
 describe("opt-in historical extensions", () => {
  it("admits Gallery explicitly without adding it to the normal Scenario run", () => {
   const input = loadScenarioInput(resolve(scenarioRoot, "example-3-parallel-audit"));
-  const gallery = parseScenarioInputDocuments(JSON.stringify({ ...input.scenario, scenario_id: "example-2-art-gallery" }), input.conversation.map(entry => JSON.stringify(entry)).join("\n"));
+  const gallery = parseScenarioInputDocuments(JSON.stringify({ ...input.scenario, scenario_id: "example-2-art-gallery", description: "Gallery registration fixture." }), input.conversation.map(entry => JSON.stringify(entry)).join("\n"));
   expect(gallery.scenario.scenario_id).toBe("example-2-art-gallery");
   expect(selectScenarios(undefined)).not.toContain("example-2-art-gallery");
   expect(selectScenarios("example-2-art-gallery")).toEqual(["example-2-art-gallery"]);

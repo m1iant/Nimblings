@@ -9,6 +9,7 @@ import { readPendingSendReceipt, cancelPendingSendDelivery, preparePendingSendRu
 import { prepareQueueRunNow } from "../../../../../webUI/conversations/input/conversationQueueCommands";
 import { attachDraftReport, draftToConversationInput, createInputDraft } from "../../../../../webUI/conversations/input/orderedInputDraft";
 import { PendingSendQueue } from "../../../../../webUI/conversations/input/pendingSendQueue";
+import { acceptedConversationInput } from "../../../../../webUI/conversations/input/acceptedConversationInput";
 import { currentConversationNetworkFailure } from "../../../../../webUI/conversations/input/conversationNetworkFailure";
 
 const now = Date.parse("2026-09-23T10:00:00Z");
@@ -779,4 +780,146 @@ it("admits only a report across a reopening Hold, leaving older browser inputs h
 it.each(["manual Hold","paused Session"])("does not bypass %s for a report",async gate=>{
  const {controller,dependencies}=harness();controller.setHeld("session","conversation:conversation",true,gate==="paused Session");if(gate==="paused Session")controller.setPaused("session",true);
  const job=input("report");job.draft=attachDraftReport(job.draft,{report_ids:[42],title:"Reopen report",openCount:1,preview:"Preview"});controller.enqueue(job);await flush();expect(dependencies.send).not.toHaveBeenCalled();
+});
+
+describe("Unified agent target in PendingSendController transport and receipts", () => {
+	it("prepareOrderedSend builds /agent-messages with command_result and optional guide_delegation", async () => {
+		const requestedBy = { actor_id: "actor_tm", conversation_id: "conv_tm" };
+		const inputContent = draftToConversationInput(createInputDraft("Steer delegated task"));
+		const fetcher = vi.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify(commandResultDTOSchema.parse({ status: "accepted", command_id: "c_norm", command_type: "ainode.send_message" }))))
+			.mockResolvedValueOnce(new Response(JSON.stringify(commandResultDTOSchema.parse({ status: "accepted", command_id: "c_del", command_type: "turn.steer" }))));
+		vi.stubGlobal("fetch", fetcher);
+		const normal = prepareOrderedSend(
+			{ sessionId: "session_1", clientCommandId: "cmd_normal", requestedBy },
+			{ target: { kind: "agent", conversationId: "conv_tm" }, inputContent },
+		);
+		await submitPreparedConversationCommand(normal);
+		expect(fetcher.mock.calls[0]?.[0]).toBe("/sessions/session_1/conversations/conv_tm/agent-messages");
+		expect(JSON.parse(fetcher.mock.calls[0]?.[1].body)).toEqual({
+			client_command_id: "cmd_normal",
+			payload: {
+				input_content: inputContent,
+				command_result: true,
+				requested_by: requestedBy,
+			},
+		});
+		const delegated = prepareOrderedSend(
+			{ sessionId: "session_1", clientCommandId: "cmd_delegated", requestedBy },
+			{ target: { kind: "agent", conversationId: "conv_tm", guideDelegationTurnId: "turn_delegated_1" }, inputContent },
+		);
+		await submitPreparedConversationCommand(delegated);
+		expect(fetcher.mock.calls[1]?.[0]).toBe("/sessions/session_1/conversations/conv_tm/agent-messages");
+		expect(JSON.parse(fetcher.mock.calls[1]?.[1].body)).toEqual({
+			client_command_id: "cmd_delegated",
+			payload: {
+				input_content: inputContent,
+				command_result: true,
+				guide_delegation: true,
+				expected_turn_id: "turn_delegated_1",
+				requested_by: requestedBy,
+			},
+		});
+	});
+
+	it("readPendingSendReceipt and acceptedConversationInput accept both ainode.send_message and turn.steer for agent targets, and input.answer for captain", async () => {
+		const target = { kind: "agent" as const, conversationId: "conv_tm", guideDelegationTurnId: "turn_delegated_1" };
+		const captainTarget = { kind: "captain" as const, conversationId: "conv_captain" };
+		const fetcher = vi.fn()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({
+					status: "found",
+					command: {
+						session_id: "session_1",
+						command_id: "cmd_steer_1",
+						command_type: "turn.steer",
+						command_status: "applied",
+						target: { conversation_id: "conv_tm" },
+					},
+				})),
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({
+					status: "found",
+					command: {
+						session_id: "session_1",
+						command_id: "cmd_queue_1",
+						command_type: "ainode.send_message",
+						command_status: "queued",
+						queue: { scope: "conversation:conv_tm" },
+					},
+				})),
+			)
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({
+					status: "found",
+					command: {
+						session_id: "session_1",
+						command_id: "cmd_answer_1",
+						command_type: "input.answer",
+						command_status: "applied",
+						queue: { scope: "input:req_42" },
+						target: { kind: "input_request", input_request_id: "req_42" },
+					},
+				})),
+			);
+		vi.stubGlobal("fetch", fetcher);
+		expect(await readPendingSendReceipt({ sessionId: "session_1", id: "client_steer", target })).toEqual({
+			status: "accepted",
+			commandId: "cmd_steer_1",
+			commandStatus: "applied",
+		});
+		expect(await readPendingSendReceipt({ sessionId: "session_1", id: "client_queue", target })).toEqual({
+			status: "accepted",
+			commandId: "cmd_queue_1",
+			commandStatus: "queued",
+		});
+		const answerReceipt = await readPendingSendReceipt({ sessionId: "session_1", id: "client_answer", target: captainTarget });
+		expect(answerReceipt).toEqual({
+			status: "accepted",
+			commandId: "cmd_answer_1",
+			commandStatus: "applied",
+			commandType: "input.answer",
+		});
+
+		const draft = createInputDraft("Steer message");
+		const requestedBy = { actor_id: "actor_tm", conversation_id: "conv_tm" };
+		const prepared = prepareOrderedSend(
+			{ sessionId: "session_1", clientCommandId: "client_steer", requestedBy },
+			{ target, inputContent: draftToConversationInput(draft) },
+		);
+		const baseJob = {
+			id: "client_steer",
+			sessionId: "session_1",
+			queueScope: "conversation:conv_tm",
+			target,
+			requestedBy,
+			prepared,
+			draft,
+			immediatePresentation: false,
+			createdAt: now,
+			phase: "sending" as const,
+			attemptCount: 1,
+			unknown: false,
+			cancelRequested: false,
+			editRevision: 0,
+		};
+		// Captain questionnaire answers resolved via receipt lookup must not linger as normal message bubbles.
+		expect(
+			acceptedConversationInput(
+				{ ...baseJob, target: captainTarget, queueScope: "conversation:conv_captain" },
+				answerReceipt,
+			),
+		).toBeUndefined();
+		const steerResult = commandResultDTOSchema.parse({
+			status: "accepted",
+			command_id: "cmd_steer_1",
+			command_type: "turn.steer",
+		});
+		expect(acceptedConversationInput(baseJob, steerResult)).toMatchObject({
+			commandId: "cmd_steer_1",
+		});
+		// A Run-now control ack must still be ignored when runNowRequested is true.
+		expect(acceptedConversationInput({ ...baseJob, runNowRequested: true }, steerResult)).toBeUndefined();
+	});
 });

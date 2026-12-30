@@ -1,7 +1,8 @@
+import { ensureWorkspaceStoragePaths } from "../../../../config";
 import { testTime } from "../../common/testTime";
 import { exportGraphSource } from "../../../../graph/source/export";
 import type { DraftGraph } from "../../../../graph";
-import { mkdtempSync, symlinkSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freeTcpPort, nodeCommand } from "../../harnesses/toolsHarness";
@@ -57,7 +58,7 @@ export async function attemptFixture(
 		identity: { run_id: runId, attempt_id: `attempt-${suffix}` },
 		owned_paths: {
 			workspace: join(root, "workspace"),
-			session: join(root, "session"),
+			session: ensureWorkspaceStoragePaths(join(root, "workspace")).workspaceDir,
 			home: join(root, "home"),
 			tmpdir: join(root, "tmpdir"),
 		},
@@ -65,10 +66,6 @@ export async function attemptFixture(
 		granted_ports: [{ host: "127.0.0.1", port }],
 		observer: options.observer ?? requireNativeReplayResourceObserver(),
 	});
-	symlinkSync(
-		scope.ownedPaths.session,
-		join(scope.ownedPaths.workspace, ".nimblings"),
-	);
 	const binding = await createReplayResourceRuntimeBinding({
 		scope,
 		listener: { host: "127.0.0.1", port },

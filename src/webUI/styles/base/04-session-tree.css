@@ -46,6 +46,18 @@
 	box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
+.tree-row.tree-subgraph-active {
+	background: rgba(99, 102, 241, 0.1);
+	box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.42);
+}
+
+.tree-row.tree-subgraph-active .tree-badge {
+	background: rgba(99, 102, 241, 0.16);
+	color: #3730a3;
+	border-color: rgba(99, 102, 241, 0.35);
+	font-weight: 600;
+}
+
 .tree-variable-dimmed .tree-title {
 	opacity: 0.4;
 }

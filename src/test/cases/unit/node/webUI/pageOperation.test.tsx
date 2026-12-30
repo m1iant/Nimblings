@@ -233,6 +233,7 @@ describe("Operation page normalized read states", () => {
 function renderOperationPanel(
 	body?: OperationDetailReadDTO,
 	snapshotEventSeq?: number,
+	openTab?: () => void,
 ): string {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
@@ -255,6 +256,7 @@ function renderOperationPanel(
 				sessionId: body?.session_id ?? "session_page",
 				operationId,
 				snapshotEventSeq,
+				openTab,
 			}),
 		),
 	);
@@ -365,13 +367,31 @@ function agentLifecycleDetail(state:string):OperationDetailDTO {
  return data;
 }
 
-it.each(["foreground","background"] as const)("uses the same exact Agent conversation section in %s mode without a second task status", mode => {
+it.each(["foreground","background"] as const)("shows initial prompt, Nimbling model, and Open conversation without embedding the transcript in %s mode", mode => {
  const detail=agentLifecycleDetail("completed");
  if(detail.view.kind!=="agent") throw Error("Agent required");
  detail.view.mode=mode;
+ detail.view.has_prompt=true;
+ detail.view.prompt_preview={text:"Review the latest test results.",truncated:false,omitted_chars:0,max_chars:100};
+ detail.view.child_actor_kind="nimbling";
+ detail.view.child_model_selection={
+  status:"available",
+  source:"current_configuration",
+  scope:"nimbling",
+  provider_id:"openai",
+  model_id:"gpt-6.2-sol",
+  reasoning_effort:"high",
+  effort_source:"role_configuration",
+ };
  if(mode==="background") detail.view.background={agent_spawn_id:"operation_current",child_actor_id:"child_actor",child_conversation_id:"child_exact",child_turn_id:"turn_exact",kind:"nimbling",title:"Task",state:"completed",started_at:"2026-09-04T07:00:01.005Z",ended_at:"2026-09-04T07:05:00.000Z",can_stop:false,origin:{operation_id:"operation_current"}};
- const html=renderOperationPanel(detail);
- expect(html).toContain('aria-label="Task execution"');
+ const html=renderOperationPanel(detail,undefined,() => {});
+ expect(html).toContain('aria-label="Task prompt"');
+ expect(html).toContain("Review the latest test results.");
+ expect(html).toContain("gpt-6.2-sol");
+ expect(html).toContain("High");
+ expect(html).toContain('data-testid="agent-detail-open-conversation"');
+ expect(html).toContain("Open conversation");
+ expect(html).not.toContain('aria-label="Task execution"');
  expect(html).not.toContain('aria-label="Task status"');
  expect(html).not.toContain('Task started');
  expect(html.match(/data-testid="agent-detail-state"/g)).toHaveLength(1);
@@ -380,7 +400,11 @@ it.each(["foreground","background"] as const)("uses the same exact Agent convers
 it("does not replace an unavailable or saved Agent conversation with a guessed transcript", () => {
  const detail=agentLifecycleDetail("completed");
  if(detail.view.kind!=="agent") throw Error("Agent required");
- expect(renderOperationPanel(detail,41)).toContain("Task conversation is unavailable in this saved view.");
+ const savedHtml=renderOperationPanel(detail,41,() => {});
+ expect(savedHtml).toContain("Task conversation is unavailable in this saved view.");
+ expect(savedHtml).not.toContain('data-testid="agent-detail-open-conversation"');
  delete detail.view.child_conversation_id;delete detail.view.child_turn_id;
- expect(renderOperationPanel(detail)).toContain("Task conversation is unavailable.");
+ const missingHtml=renderOperationPanel(detail,undefined,() => {});
+ expect(missingHtml).toContain("Task conversation is unavailable.");
+ expect(missingHtml).not.toContain('data-testid="agent-detail-open-conversation"');
 });

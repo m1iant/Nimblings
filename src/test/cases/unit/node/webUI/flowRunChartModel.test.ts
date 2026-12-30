@@ -3,7 +3,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FlowRunStepDetail } from "../../../../../webUI/flowRuns/flowRunStepDetail";
 import type { FlowRunNodeAttemptDTO, FlowRunNodeVisitDTO, FlowRunPageDTO } from "../../../../../server";
-import { type ChartNodeRow, buildFlowRunChart, chartDuration, chartRulerLabel, chartScale, CHART_MIN_INTERVAL_PX, currentSegments, defaultChartSelection, moveChartSelection } from "../../../../../webUI/flowRuns/flowRunChartModel";
+import {
+	type ChartGroupRow,
+	type ChartNodeRow,
+	buildFlowRunChart,
+	chartDuration,
+	chartRulerLabel,
+	chartScale,
+	CHART_MIN_INTERVAL_PX,
+	currentSegments,
+	defaultChartSelection,
+	defaultCollapsedGroupIds,
+	errorAndWaitCollapsedGroupIds,
+	moveChartSelection,
+	visibleChartRows,
+} from "../../../../../webUI/flowRuns/flowRunChartModel";
 import { inputSource, conversationInputEntries } from "../../../../../webUI/conversations/input/conversationInputsNavigator";
 import { processShortName } from "../../../../../webUI/operations/processPresentation";
 
@@ -161,19 +175,35 @@ describe("FlowRun time bars", () => {
 		expect(nodeRow(buildFlowRunChart(page, T0 + 1e6), "end")!.segments[0]?.kind).toBe("stop");
 	});
 
-	it("gives every interval at least the minimum width and longer intervals more room, but not in proportion", () => {
+	it("gives every interval at least the minimum width and keeps multi-order durations balanced via log scaling", () => {
 		const moments = [0, 1_000, 60_000, 90_000, 90_400, 3_600_000].map(value => T0 + value);
 		const scale = chartScale(moments, 900);
 		expect(scale.width).toBeCloseTo(900, 3);
 		const widths = moments.slice(1).map((moment, index) => scale.x(moment) - scale.x(moments[index]!));
 		for (const width of widths) expect(width).toBeGreaterThanOrEqual(CHART_MIN_INTERVAL_PX - 1e-6);
-		// 59s is wider than 30s, which is wider than 1s; an hour is not 60× a minute.
+		// Strict ordering across all durations, including sub-second vs 1s (not both flat-clamped to 12px).
+		expect(widths[4]!).toBeGreaterThan(widths[1]!);
 		expect(widths[1]!).toBeGreaterThan(widths[2]!);
 		expect(widths[2]!).toBeGreaterThan(widths[0]!);
-		expect(widths[4]! / widths[1]!).toBeLessThan(30);
-		// Too many moments for the width: the content grows instead of squeezing pieces below the minimum.
+		expect(widths[0]!).toBeGreaterThan(widths[3]!);
+		// An hour-long wait stays wider than a minute-long step without hogging the whole chart or crushing short steps.
+		expect(widths[4]!).toBeLessThan(900 * 0.55);
+		expect(widths[4]! / widths[1]!).toBeLessThan(4);
+		expect(widths[0]!).toBeGreaterThan(CHART_MIN_INTERVAL_PX * 2);
+		// Too many equal moments for the width: content grows to hold every interval at the minimum.
 		const crowded = chartScale(Array.from({ length: 200 }, (_, index) => T0 + index * 1000), 900);
 		expect(crowded.width).toBeCloseTo(199 * CHART_MIN_INTERVAL_PX, 3);
+		// Too many mixed-duration moments: longer steps still get visibly more room than sub-second steps.
+		const mixedGaps = [50, 1_000, 60_000, 3_600_000, ...Array.from({ length: 80 }, () => 2_000)];
+		const mixedMoments = [T0];
+		for (const gap of mixedGaps) mixedMoments.push(mixedMoments.at(-1)! + gap);
+		const crowdedMixed = chartScale(mixedMoments, 900);
+		const shortWidth = crowdedMixed.x(mixedMoments[1]!) - crowdedMixed.x(mixedMoments[0]!);
+		const minuteWidth = crowdedMixed.x(mixedMoments[3]!) - crowdedMixed.x(mixedMoments[2]!);
+		const hourWidth = crowdedMixed.x(mixedMoments[4]!) - crowdedMixed.x(mixedMoments[3]!);
+		expect(shortWidth).toBeGreaterThanOrEqual(CHART_MIN_INTERVAL_PX - 1e-6);
+		expect(minuteWidth).toBeGreaterThan(shortWidth * 2);
+		expect(hourWidth).toBeGreaterThan(minuteWidth);
 		expect(scale.at(scale.x(T0 + 75_000))).toBeCloseTo(T0 + 75_000, 0);
 	});
 
@@ -329,5 +359,176 @@ describe("questions for you counts current attention, not question history", () 
   page.presentation!.input_requests = page.presentation!.input_requests.filter(item => item.status !== "pending");
   page.presentation!.blocked_ai_nodes = [];
   expect(buildFlowRunChart(page, T0).summary.questions).toBe(0);
+ });
+
+ it("builds collapsible loop/subgraph groups with per-round rollup capsules, hotspot pips, active duration, visible keyboard nav, and Errors & Waits filtering", () => {
+  const page = flowRun(
+   [
+    { id: "round_1", y: 0 },
+    { id: "fe_1__enter", kind: "TypeScriptNode", y: 100, x: 0 },
+    { id: "fe_1__audit", kind: "AINode", y: 200, x: 0 },
+    { id: "fe_1__exit", kind: "TypeScriptNode", y: 300, x: 0 },
+    { id: "be_1__enter", kind: "TypeScriptNode", y: 100, x: 300 },
+    { id: "be_1__check", kind: "TypeScriptNode", y: 200, x: 300 },
+    { id: "be_1__exit", kind: "TypeScriptNode", y: 300, x: 300 },
+    { id: "docs_1__enter", kind: "TypeScriptNode", y: 100, x: 600 },
+    { id: "docs_1__lint", kind: "TypeScriptNode", y: 200, x: 600 },
+    { id: "docs_1__exit", kind: "TypeScriptNode", y: 300, x: 600 },
+   ],
+   [
+    visit("round_1", 1, [attempt("round_1", 1, 0, 1)]),
+    visit("fe_1__enter", 1, [attempt("fe_1__enter", 1, 1, 2)]),
+    visit("fe_1__audit", 1, [attempt("fe_1__audit", 1, 2, 5)]),
+    visit("fe_1__exit", 1, [attempt("fe_1__exit", 1, 5, 6)]),
+    visit("be_1__enter", 1, [attempt("be_1__enter", 1, 1, 2)]),
+    visit("be_1__check", 1, [attempt("be_1__check", 1, 2, 4)]),
+    visit("be_1__exit", 1, [attempt("be_1__exit", 1, 4, 5)]),
+    visit("docs_1__enter", 1, [attempt("docs_1__enter", 1, 1, 2)]),
+    visit("docs_1__lint", 1, [attempt("docs_1__lint", 1, 2, 3)]),
+    visit("docs_1__exit", 1, [attempt("docs_1__exit", 1, 3, 4)]),
+    // Round 2 after an idle gap (10s -> 100s): fe has guard reject, be fails, docs stays 100% healthy!
+    visit("round_1", 2, [attempt("round_1", 1, 100, 101)]),
+    visit("fe_1__enter", 2, [attempt("fe_1__enter", 1, 101, 102)]),
+    visit("fe_1__audit", 2, [
+     attempt("fe_1__audit", 1, 102, 104, { guard: { output_guard: "failed", reason: "missing ticket" }, symbol: "failed" }),
+     attempt("fe_1__audit", 2, 104, 106),
+    ]),
+    visit("fe_1__exit", 2, [attempt("fe_1__exit", 1, 106, 107)]),
+    visit("be_1__enter", 2, [attempt("be_1__enter", 1, 101, 102)]),
+    visit("be_1__check", 2, [attempt("be_1__check", 1, 102, 105, { status: "failed", symbol: "failed", has_error: true, detail_line: "FATAL_CHECK_BUG" })]),
+    visit("docs_1__enter", 2, [attempt("docs_1__enter", 1, 101, 102)]),
+    visit("docs_1__lint", 2, [attempt("docs_1__lint", 1, 102, 103)]),
+    visit("docs_1__exit", 2, [attempt("docs_1__exit", 1, 103, 104)]),
+   ],
+   { flow_status: "failed" },
+   [
+    { region_id: "loop:rounds", kind: "loop", title: "Release rounds", first_node_id: "round_1", node_ids: ["round_1", "fe_1__enter", "fe_1__audit", "fe_1__exit", "be_1__enter", "be_1__check", "be_1__exit", "docs_1__enter", "docs_1__lint", "docs_1__exit"], depth: 0 },
+    { region_id: "branch:fe_1", kind: "branch", title: "fe_1", node_ids: ["fe_1__enter", "fe_1__audit", "fe_1__exit"], depth: 1 },
+    { region_id: "branch:be_1", kind: "branch", title: "be_1", node_ids: ["be_1__enter", "be_1__check", "be_1__exit"], depth: 1 },
+    { region_id: "branch:docs_1", kind: "branch", title: "docs_1", node_ids: ["docs_1__enter", "docs_1__lint", "docs_1__exit"], depth: 1 },
+   ],
+  );
+  // Attach subgraph metadata matching compiled GraphCall expansion
+  for (const node of page.graph!.nodes) {
+   if (node.graph_node_id === "fe_1__enter") {
+    node.label = "Audit Frontend (enter)";
+    node.subgraph_boundary = { role: "enter", call_site_id: "fe_1", call_path: ["fe_1"], target_graph_id: "g_fe", target_graph_name: "FrontendAudit", target_preview_id: "p_fe", target_snapshot_id: "s_fe" };
+   } else if (node.graph_node_id === "fe_1__exit") {
+    node.subgraph_boundary = { role: "exit", call_site_id: "fe_1", call_path: ["fe_1"], target_graph_id: "g_fe", target_graph_name: "FrontendAudit", target_preview_id: "p_fe", target_snapshot_id: "s_fe" };
+   } else if (node.graph_node_id === "fe_1__audit") {
+    node.subgraph_origin = { call_site_id: "fe_1", call_path: ["fe_1"], source_graph_id: "g_fe", source_graph_name: "FrontendAudit", source_preview_id: "p_fe", source_snapshot_id: "s_fe", source_node_id: "audit" };
+   } else if (node.graph_node_id === "be_1__enter") {
+    node.label = "Audit Backend (enter)";
+    node.subgraph_boundary = { role: "enter", call_site_id: "be_1", call_path: ["be_1"], target_graph_id: "g_be", target_graph_name: "BackendAudit", target_preview_id: "p_be", target_snapshot_id: "s_be" };
+   } else if (node.graph_node_id === "be_1__exit") {
+    node.subgraph_boundary = { role: "exit", call_site_id: "be_1", call_path: ["be_1"], target_graph_id: "g_be", target_graph_name: "BackendAudit", target_preview_id: "p_be", target_snapshot_id: "s_be" };
+   } else if (node.graph_node_id === "be_1__check") {
+    node.subgraph_origin = { call_site_id: "be_1", call_path: ["be_1"], source_graph_id: "g_be", source_graph_name: "BackendAudit", source_preview_id: "p_be", source_snapshot_id: "s_be", source_node_id: "check" };
+   } else if (node.graph_node_id === "docs_1__enter") {
+    node.label = "Check Docs (enter)";
+    node.subgraph_boundary = { role: "enter", call_site_id: "docs_1", call_path: ["docs_1"], target_graph_id: "g_docs", target_graph_name: "DocsLint", target_preview_id: "p_docs", target_snapshot_id: "s_docs" };
+   } else if (node.graph_node_id === "docs_1__exit") {
+    node.subgraph_boundary = { role: "exit", call_site_id: "docs_1", call_path: ["docs_1"], target_graph_id: "g_docs", target_graph_name: "DocsLint", target_preview_id: "p_docs", target_snapshot_id: "s_docs" };
+   } else if (node.graph_node_id === "docs_1__lint") {
+    node.subgraph_origin = { call_site_id: "docs_1", call_path: ["docs_1"], source_graph_id: "g_docs", source_graph_name: "DocsLint", source_preview_id: "p_docs", source_snapshot_id: "s_docs", source_node_id: "lint" };
+   }
+  }
+
+  const chart = buildFlowRunChart(page, T0 + 200_000);
+  const groups = chart.rows.filter((r): r is ChartGroupRow => r.type === "group");
+  // Redundant single-subgraph branches merge cleanly into subgraph group rows (no double nesting!)
+  expect(groups.map((g) => [g.groupKind, g.label])).toEqual([
+   ["loop", "↻ Release rounds · 2 rounds"],
+   ["subgraph", "⊞ Audit Frontend (FrontendAudit) · 2 visits"],
+   ["subgraph", "⊞ Audit Backend (BackendAudit) · 2 visits"],
+   ["subgraph", "⊞ Check Docs (DocsLint) · 2 visits"],
+  ]);
+
+  const feGroup = groups[1]!;
+  const beGroup = groups[2]!;
+  const docsGroup = groups[3]!;
+  // Per-round rollup capsules stay split across Round 1 and Round 2, and totalMs excludes the 94s idle gap!
+  expect(feGroup.rollupSegments).toHaveLength(2);
+  expect(feGroup.rollupSegments[0]).toMatchObject({ round: 1, kind: "ok" });
+  expect(feGroup.rollupSegments[1]).toMatchObject({ round: 2, kind: "rej" });
+  expect(feGroup.rollupSegments[1]!.hotspots).toHaveLength(1);
+  expect(docsGroup.totalMs).toBe(6_000); // 3s + 3s, NOT 103s across the idle gap!
+  expect(beGroup.rollupSegments).toHaveLength(2);
+  expect(beGroup.rollupSegments[0]).toMatchObject({ round: 1, kind: "ok" });
+  expect(beGroup.rollupSegments[1]).toMatchObject({ round: 2, kind: "fail" });
+
+  // Collapsing feGroup hides its 3 child nodes AND keyboard navigation skips hidden rows
+  const collapsedRows = visibleChartRows(chart, new Set([feGroup.groupId]));
+  expect(collapsedRows.some((r) => r.type === "node" && r.node.graph_node_id === "fe_1__audit")).toBe(false);
+  expect(collapsedRows.some((r) => r.type === "node" && r.node.graph_node_id === "be_1__check")).toBe(true);
+  const visibleChart = { ...chart, rows: collapsedRows };
+  const fromRound = { visitId: "round_1#1", nodeRunId: "round_1:1:0" };
+  expect(moveChartSelection(visibleChart, fromRound, "ArrowDown")?.visitId).toBe("be_1__enter#1");
+
+  // Small graph default collapses nothing
+  expect(defaultCollapsedGroupIds(chart).size).toBe(0);
+  // Errors & Waits collapses genuinely healthy docsGroup while keeping issue groups expanded!
+  const ewCollapsed = errorAndWaitCollapsedGroupIds(chart);
+  expect(ewCollapsed.has(docsGroup.groupId)).toBe(true);
+  expect(ewCollapsed.has(beGroup.groupId)).toBe(false);
+  expect(ewCollapsed.has(feGroup.groupId)).toBe(false);
+ });
+
+ it("does not mark answered historical waits in a succeeded run as active Waiting on rollup capsules", () => {
+  const answered = attempt("sg__signoff", 1, 1, 8, {
+   status: "succeeded",
+   symbol: "done",
+   lifecycle: [
+    { id: "w", kind: "status", status: "waiting_input", label: "Waiting input", occurred_at: at(2) },
+    { id: "a", kind: "input", status: "answered", label: "Answered", occurred_at: at(6) },
+   ],
+  });
+  const page = flowRun(
+   [
+    { id: "sg__enter", kind: "TypeScriptNode", y: 0 },
+    { id: "sg__signoff", kind: "InputNode", y: 100 },
+    { id: "sg__exit", kind: "TypeScriptNode", y: 200 },
+   ],
+   [
+    visit("sg__enter", 1, [attempt("sg__enter", 1, 0, 1)]),
+    visit("sg__signoff", 1, [answered]),
+    visit("sg__exit", 1, [attempt("sg__exit", 1, 8, 9)]),
+   ],
+   { flow_status: "succeeded", terminal_at: at(9) },
+  );
+  for (const node of page.graph!.nodes) {
+   if (node.graph_node_id === "sg__enter") {
+    node.subgraph_boundary = { role: "enter", call_site_id: "sg", call_path: ["sg"], target_graph_id: "g_sg", target_graph_name: "Approval", target_preview_id: "p_sg", target_snapshot_id: "s_sg" };
+   } else if (node.graph_node_id === "sg__exit") {
+    node.subgraph_boundary = { role: "exit", call_site_id: "sg", call_path: ["sg"], target_graph_id: "g_sg", target_graph_name: "Approval", target_preview_id: "p_sg", target_snapshot_id: "s_sg" };
+   } else {
+    node.subgraph_origin = { call_site_id: "sg", call_path: ["sg"], source_graph_id: "g_sg", source_graph_name: "Approval", source_preview_id: "p_sg", source_snapshot_id: "s_sg", source_node_id: "signoff" };
+   }
+  }
+  const chart = buildFlowRunChart(page, T0 + 30_000);
+  const sgGroup = chart.rows.find((r): r is ChartGroupRow => r.type === "group" && r.groupKind === "subgraph")!;
+  expect(sgGroup.hasActive).toBe(false);
+  expect(sgGroup.worstKind).toBe("ok");
+  expect(sgGroup.rollupSegments[0]!.kind).toBe("ok");
+  // Still keeps the amber hotspot pip so the user can see a human wait occurred inside the completed run!
+  expect(sgGroup.rollupSegments[0]!.hotspots.some((h) => h.kind === "wait")).toBe(true);
+ });
+
+ it("assigns distinct rounds when multiple visits share the same millisecond timestamp ([0, 100, 100] -> [1, 2, 3])", () => {
+  const page = flowRun(
+   [{ id: "step_a", kind: "TypeScriptNode", y: 0 }],
+   [
+    visit("step_a", 1, [attempt("step_a", 1, 0, 0)]),
+    visit("step_a", 2, [attempt("step_a", 1, 10, 10)]),
+    visit("step_a", 3, [attempt("step_a", 1, 10, 10)]),
+   ],
+   { flow_status: "succeeded", terminal_at: at(10) },
+   [{ region_id: "loop_fast", kind: "loop", title: "Fast loop", first_node_id: "step_a", node_ids: ["step_a"], depth: 0 }],
+  );
+  const chart = buildFlowRunChart(page, T0 + 20_000);
+  const stepRow = chart.rows.find((row) => row.type === "node" && row.node.graph_node_id === "step_a");
+  expect(stepRow?.type === "node" ? stepRow.segments.map((s) => s.round) : []).toEqual([1, 2, 3]);
+  const loopRow = chart.rows.find((row): row is ChartGroupRow => row.type === "group" && row.groupKind === "loop");
+  expect(loopRow?.rollupSegments.map((s) => s.round)).toEqual([1, 2, 3]);
  });
 });

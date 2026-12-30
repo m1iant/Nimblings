@@ -31,6 +31,7 @@ import {
 	filePathPolicyFailure,
 	storeFileDiff,
 } from "./filesystemToolSupport";
+import { virtualPath } from "./virtualPath";
 import { toolFailure } from "./toolActionResult";
 
 export function fileReadHandler(
@@ -63,8 +64,16 @@ export function fileReadHandler(
 		},
 		validate: validateFileReadInput,
 		async execute(readInput, context) {
-			const absolutePath = resolveFileReadAccessTarget(readInput, input).path;
-			const denied = await filePathPolicyFailure(context, "read", absolutePath, input);
+			const absolutePath =
+				virtualPath(readInput, context) ??
+				resolveFileReadAccessTarget(readInput, input).path;
+			if (typeof absolutePath !== "string") return absolutePath;
+			const denied = await filePathPolicyFailure(
+				context,
+				"read",
+				absolutePath,
+				input,
+			);
 			if (denied) return denied;
 			return readBoundedUtf8File(absolutePath, readInput, context.cancellation);
 		},
@@ -101,7 +110,9 @@ export function fileWriteHandler(
 		},
 		validate: validateFileWriteInput,
 		async execute(writeInput, context) {
-			const resolved = await resolveMutationTarget(writeInput, input);
+			const resolved =
+				virtualPath(writeInput, context, true) ??
+				(await resolveMutationTarget(writeInput, input));
 			if (typeof resolved !== "string") return resolved;
 			const absolutePath = resolved;
 			const writeDenied = await filePathPolicyFailure(context, "write", absolutePath, input);
@@ -215,7 +226,9 @@ export function fileUpdateHandler(
 		},
 		validate: validateFileUpdateInput,
 		async execute(updateInput, context) {
-			const resolved = await resolveMutationTarget(updateInput, input);
+			const resolved =
+				virtualPath(updateInput, context, true) ??
+				(await resolveMutationTarget(updateInput, input));
 			if (typeof resolved !== "string") return resolved;
 			const absolutePath = resolved;
 			const updateDenied = await filePathPolicyFailure(context, "write", absolutePath, input);
@@ -313,7 +326,7 @@ const MATCH_COUNT_LIMIT = 1000;
 /**
  * 1-based start lines of the places old_text matches, overlapping matches included, so an ambiguous target is
  * never edited. Counting stops at MATCH_COUNT_LIMIT: past that the answer is the same and a pathological file
- * (one repeated teammate) would otherwise cost length × old_text work.
+ * (one repeated character) would otherwise cost length × old_text work.
  */
 function matchLineNumbers(text: string, oldText: string): number[] {
 	const lines: number[] = [];

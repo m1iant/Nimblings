@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { handleAppServerHttpMutationRequest } from "../../../../../server/http/mutationRouter";
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
@@ -34,7 +35,7 @@ describe("K13 normal close of a Teammate's own queued direct chat", () => {
 			const spawn = host.db!.sqlite.prepare("SELECT spawn.agent_spawn_id,spawn.child_turn_id,tool.result_item_id FROM agent_spawns spawn JOIN tool_invocations tool ON tool.tool_invocation_id=spawn.agent_spawn_id").get() as { agent_spawn_id: string; child_turn_id: string; result_item_id: string };
 			const requestsBeforeClose = run.model!.requests.length;
 			await host.close();
-			const closed = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+			const closed = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 			try {
 				expect(closed.prepare("SELECT status FROM turns WHERE turn_id=?").get(spawn.child_turn_id)).toEqual({ status: "running" });
 				expect(closed.prepare("SELECT operation.outcome FROM model_calls call JOIN operations operation ON operation.operation_id=call.model_call_id WHERE call.turn_id=?").get(spawn.child_turn_id)).toEqual({ outcome: null });
@@ -102,7 +103,7 @@ describe("K13 normal close of a Teammate's own queued direct chat", () => {
 				const exit = await run.waitForChildExit();
 				console.info("C01 close", stage, status, exit, run.childLog());
 				expect(exit, run.childLog()).toEqual({ code: 0, signal: null });
-				const closed = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+				const closed = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 				let sourceInputId: string;
 				try {
 					const turn = closed.prepare("SELECT status,input_item_id FROM turns WHERE turn_id=?").get(turnId) as { status: string; input_item_id: string };
@@ -164,7 +165,7 @@ describe("K13 normal close of a Teammate's own queued direct chat", () => {
 					expect(existsSync(path)).toBe(false);
 				} finally { seam.mockRestore(); }
 				const turnId = run.model!.requests[0]!.turnId!;
-				const closed = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+				const closed = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 				try {
 					expect(closed.prepare("SELECT COUNT(*) AS n FROM tool_invocations").get()).toEqual({ n: 0 });
 					expect(closed.prepare("SELECT COUNT(*) AS n FROM turns WHERE conversation_id=?").get(conversationId)).toEqual({ n: 1 });

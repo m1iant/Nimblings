@@ -22,6 +22,7 @@ export type RuntimeDeps = Pick<
 	| "loadedSkillFragmentProvider"
 	| "beforeFlowExecutionStart"
 	| "afterFlowExecutionStart"
+	| "scratchManager"
 > & {
 	aiNodeTurnRunner: AINodeTurnRunner;
 	toolInvocationService: ToolInvocationService;

@@ -6,6 +6,7 @@ import {
 	type EdgeCondition,
 	type GraphEdge,
 	graphFlowShape,
+	isScopedSubgraphStorageVariable,
 	type GraphDefinition,
 } from "../graph";
 import type {
@@ -251,6 +252,29 @@ function buildCanvasContent(input: BuildGraphCanvasDTOInput): CanvasContent {
 				outputs,
 				incomingCounts.get(node.graph_node_id) ?? 0,
 			),
+			...(node.subgraph_origin ? { subgraph_origin: node.subgraph_origin } : {}),
+			...(node.subgraph_boundary
+				? {
+						subgraph_boundary: {
+							role: node.subgraph_boundary.role,
+							call_site_id: node.subgraph_boundary.call_site_id,
+							call_path: [...node.subgraph_boundary.call_path],
+							target_graph_id: node.subgraph_boundary.target_graph_id,
+							target_graph_name: node.subgraph_boundary.target_graph_name,
+							target_preview_id: node.subgraph_boundary.target_preview_id,
+							target_snapshot_id: node.subgraph_boundary.target_snapshot_id,
+							...(node.subgraph_boundary.role === "enter" && node.subgraph_boundary.target_variables !== undefined
+								? {
+										target_variables: node.subgraph_boundary.target_variables.map((binding) => ({
+											local_name: binding.local_name,
+											storage_name: binding.storage_name,
+											type: binding.type,
+										})),
+									}
+								: {}),
+						},
+					}
+				: {}),
 		};
 	});
 
@@ -328,7 +352,9 @@ function incomingCountsByGraphNodeId(
 function canvasVariables(
 	graph: GraphDefinition,
 ): GraphVariableVisualDTO[] {
-	return graph.contract.variables.map((variable) => {
+	return graph.contract.variables
+		.filter((variable) => !isScopedSubgraphStorageVariable(variable.name))
+		.map((variable) => {
 		const readers: string[] = [];
 		const writers: string[] = [];
 		for (const node of graph.nodes) {

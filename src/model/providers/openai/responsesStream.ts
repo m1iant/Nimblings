@@ -4,7 +4,7 @@ import { CodexStickyRouting } from "../codex/stickyRouting";
 import { codexChatGptTransportModelId, openAiResponsesRequestBody } from "./responsesRequestBody";
 import { ProviderRequestLifetime } from "../http/requestLifetime";
 import { readProviderSseJsonEvents } from "../http/sse";
-import { createProviderToolMappings, providerToolCallFromFunction } from "../http/toolNameMapping";
+import { createProviderToolMappings, providerToolCallFromFunction, splitEmbeddedThoughtSignature } from "../http/toolNameMapping";
 import { ProviderRequestDiagnosticsTracker, providerResponseDiagnostics } from "../http/requestDiagnostics";
 import type { ModelUsageCostRates } from "../../costEstimation";
 import type { AdapterStreamInput } from "../adapter";
@@ -179,8 +179,9 @@ export async function* streamOpenAiResponses(
 			}
 			if (type === "response.output_item.done") {
 				const item = isRecord(event.item) ? event.item : undefined;
+				const outputIndex = optionalOutputIndex(event.output_index);
 				if (item?.type === "reasoning" && typeof item.id === "string") {
-					yield completeReasoningItem(item, item.id, reasoningStates);
+					yield completeReasoningItem(item, item.id, reasoningStates, outputIndex);
 					continue;
 				}
 				if (item?.type === "message" && typeof item.id === "string") {
@@ -194,6 +195,7 @@ export async function* streamOpenAiResponses(
 					if (prior?.streamed && phase && phase !== prior.phase)
 						yield { kind: "text_delta", text: "", message_id: item.id, message_phase: phase };
 					yield { kind: "message_completed", message_id: item.id,
+						...(outputIndex !== undefined ? { output_index: outputIndex } : {}),
 						...(phase ? { message_phase: phase } : {}), text: content.text,
 						...(content.citations.length ? { citations: content.citations } : {}),
 						...(content.refusal ? { refusal: true } : {}) };
@@ -224,16 +226,22 @@ export async function* streamOpenAiResponses(
 						return;
 					}
 					toolCallSeen = true;
-					yield { kind: "tool_call_completed", tool_call: parsed.toolCall };
+					yield {
+						kind: "tool_call_completed",
+						tool_call: parsed.toolCall,
+						...(outputIndex !== undefined ? { output_index: outputIndex } : {}),
+					};
 				}
 				continue;
 			}
 			if (type === "response.completed" || type === "response.done" || type === "response.incomplete") {
 				if (terminalSeen) continue;
 				const completed = isRecord(event.response) ? event.response : event;
-				for (const item of Array.isArray(completed.output) ? completed.output : []) {
+				const outputItems = Array.isArray(completed.output) ? completed.output : [];
+				for (let index = 0; index < outputItems.length; index += 1) {
+					const item = outputItems[index];
 					if (isRecord(item) && item.type === "reasoning" && typeof item.id === "string" && !reasoningStates.get(item.id)?.completed) {
-						yield completeReasoningItem(item, item.id, reasoningStates);
+						yield completeReasoningItem(item, item.id, reasoningStates, index);
 						continue;
 					}
 					if (!isRecord(item) || item.type !== "message" || typeof item.id !== "string" || messageStates.get(item.id)?.completed) continue;
@@ -245,6 +253,7 @@ export async function* streamOpenAiResponses(
 					if (messageStates.get(item.id)?.streamed && phase && phase !== messageStates.get(item.id)?.phase)
 						yield { kind: "text_delta", text: "", message_id: item.id, message_phase: phase };
 					yield { kind: "message_completed", message_id: item.id,
+						output_index: index,
 						...(phase ? { message_phase: phase } : {}), text: content.text,
 						...(content.citations.length ? { citations: content.citations } : {}),
 						...(content.refusal ? { refusal: true } : {}) };
@@ -261,6 +270,9 @@ export async function* streamOpenAiResponses(
 			if (type === "error" || type === "response.failed") {
 				if (terminalSeen) continue;
 				terminalSeen = true;
+				if (process.env.NODE_ENV !== "test" && process.env.VITEST !== "true") {
+					console.error("[nimblings] OpenAI Responses stream error:", JSON.stringify(event).slice(0, 2000));
+				}
 				yield failedProviderStreamError(
 					input,
 					event,
@@ -287,14 +299,25 @@ export async function* streamOpenAiResponses(
  * Finishes one reasoning item: from its `output_item.done`, or from the
  * completed response when no done event came for it.
  */
+function optionalOutputIndex(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0
+		? value
+		: undefined;
+}
+
 function completeReasoningItem(
 	item: Record<string, unknown>,
 	itemId: string,
 	reasoningStates: Map<string, { parts: string[]; completed: boolean }>,
+	outputIndex?: number,
 ): ModelStreamEvent {
 	const completedItem = openAiReasoningItem(item, reasoningStates.get(itemId));
 	reasoningStates.set(itemId, { parts: completedItem.summary, completed: true });
-	return { kind: "reasoning_item_completed", ...completedItem };
+	return {
+		kind: "reasoning_item_completed",
+		...completedItem,
+		...(outputIndex !== undefined ? { output_index: outputIndex } : {}),
+	};
 }
 
 type OpenAiToolCallState = {
@@ -342,8 +365,8 @@ function rememberOpenAiToolCall(
 
 function openAiToolCallId(state: OpenAiToolCallState): string {
 	return (
-		state.providerCallId ??
-		state.providerItemId ??
+		splitEmbeddedThoughtSignature(state.providerCallId).id ??
+		splitEmbeddedThoughtSignature(state.providerItemId).id ??
 		`provider_tool_call:${state.providerName ?? "unknown"}`
 	);
 }

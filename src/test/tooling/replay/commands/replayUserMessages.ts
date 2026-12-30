@@ -1,3 +1,4 @@
+import { withReplayCliHome } from "./replayCliHome";
 /** Explicitly scoped alternative proof. See docs/replay/request-diff.md. */
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -72,7 +73,7 @@ export async function runReplayUserMessagesCli(argv: readonly string[]): Promise
 }
 
 if (import.meta.main) {
-	const result = await runReplayUserMessagesCli(process.argv.slice(2));
+	const result = await withReplayCliHome(() => runReplayUserMessagesCli(process.argv.slice(2)));
 	console.log(JSON.stringify(result));
 	process.exitCode = result.exit_code;
 }

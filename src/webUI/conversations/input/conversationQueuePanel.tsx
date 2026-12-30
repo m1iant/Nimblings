@@ -18,6 +18,7 @@ import { pendingConversationSteers, steerStatusText, useConversationSteers } fro
 import { ConversationQueueRow } from "./conversationQueueRow";
 import { RuntimeNoticeSummary } from "../conversationRuntimeNoticeRow";
 import { DraftInputPreview, PendingSendQueue } from "./pendingSendQueue";
+import { type PendingSend } from "./pendingSendController";
 import {
 	type ConversationItemDTO,
 	type ConversationQueuedInputDTO,
@@ -28,7 +29,13 @@ import {
 import { readClient } from "../../data/readClient";
 import { createClientCommandId, type CommandRequestedBy } from "../../data/commandClient";
 import { InputActionFeedback, useConversationInputAction } from "./conversationInputAction";
-import { prepareQueueManagement, type ConversationCommandContext, conversationTransportFailure } from "./conversationInputTransport";
+import {
+	prepareQueueManagement,
+	queueReadRetryDelay,
+	shouldRetryQueueRead,
+	type ConversationCommandContext,
+	conversationTransportFailure,
+} from "./conversationInputTransport";
 import { uploadConversationImage } from "./conversationInputImageClient";
 import { prepareSteerAction, prepareQueueGuide, prepareQueueRunNow } from "./conversationQueueCommands";
 import { REPORT_GUIDE_REFUSAL } from "../../sessions/restartReportAttachment";
@@ -52,12 +59,108 @@ export function useConversationQueue(sessionId: string, queueScope: string, enab
 	return useQuery({
 		queryKey: qk.queuePage(params),
 		queryFn: readQueryFn(({ signal, readClient }) => readClient.queuePage(params, { signal })),
-		retry: false,
+		retry: shouldRetryQueueRead,
+		retryDelay: queueReadRetryDelay,
 		enabled,
 	});
 }
 
+export function shouldRenderQueuePanel(input: {
+	hasQueue: boolean;
+	held: boolean;
+	hasEditor: boolean;
+	canManage: boolean;
+	hasInitialData: boolean;
+	hasInitialSteerData?: boolean;
+	queueReadError: unknown;
+	pageReadError: string | undefined;
+	steerError: unknown;
+	isFetchingMoreSteers: boolean;
+	readOnly: boolean;
+}): boolean {
+	const initialSteerFailed =
+		Boolean(input.steerError) && !(input.hasInitialSteerData ?? false);
+	if (input.readOnly) {
+		return (
+			input.hasQueue ||
+			input.isFetchingMoreSteers ||
+			initialSteerFailed
+		);
+	}
+	if (
+		input.hasQueue ||
+		input.held ||
+		(input.hasEditor && input.canManage) ||
+		input.pageReadError ||
+		input.isFetchingMoreSteers ||
+		initialSteerFailed
+	) {
+		return true;
+	}
+	// Never pop open an already-cached empty queue card on a transient background refetch failure.
+	return !input.hasInitialData && Boolean(input.queueReadError);
+}
 
+export function resolveQueuePageReadErrorAfterRefresh(input: {
+	currentError: string | undefined;
+	errorCapturedAt: number;
+	queryDataUpdatedAt: number;
+	queryIsError: boolean;
+}): string | undefined {
+	if (!input.currentError) return undefined;
+	if (!input.queryIsError && input.queryDataUpdatedAt > input.errorCapturedAt) {
+		return undefined;
+	}
+	return input.currentError;
+}
+
+export function computeQueueDisplayCounts(input: {
+	normalizedCount: number;
+	pendingOrdinaryCount?: number;
+	hiddenNormalized: number;
+	localJobCount: number;
+	pendingSteerCount: number;
+	retainedInputCount: number;
+	held: boolean;
+	hasReadOnlyMore: boolean;
+}): { visibleTotal: number; hasQueue: boolean } {
+	const visibleTotal =
+		Math.max(0, input.normalizedCount - input.hiddenNormalized) +
+		input.localJobCount +
+		input.pendingSteerCount +
+		input.retainedInputCount;
+	const ordinaryTotal =
+		Math.max(0, (input.pendingOrdinaryCount ?? input.normalizedCount) - input.hiddenNormalized) +
+		input.localJobCount +
+		input.pendingSteerCount +
+		input.retainedInputCount;
+	const hasQueue =
+		(input.held ? visibleTotal > 0 : ordinaryTotal > 0) || input.hasReadOnlyMore;
+	return { visibleTotal, hasQueue };
+}
+
+
+
+export function filterVisibleLocalPendingJobs(input: {
+	pendingJobs: readonly PendingSend[];
+	suppressed: ReadonlySet<string>;
+	normalizedRows: readonly { client_command_id?: string | null }[];
+	representedInputs?: readonly { conversation_id: string; accepted_client_command_id?: string | null }[];
+}): PendingSend[] {
+	return input.pendingJobs.filter(
+		(job) =>
+			!input.suppressed.has(job.id) &&
+			(job.cancelRequested ||
+				job.runNowRequested ||
+				job.alreadyDelivered ||
+				(!input.normalizedRows.some((row) => row.client_command_id === job.id) &&
+					!input.representedInputs?.some(
+						(item) =>
+							item.conversation_id === job.target.conversationId &&
+							item.accepted_client_command_id === job.id,
+					))),
+	);
+}
 
 export type QueueEditorState = { source: QueueEditDTO; draft: InputDraft };
 
@@ -151,7 +254,12 @@ export function ConversationQueuePanel(props: {
 	}>();
 	const [loading, setLoading] = useState(false);
 	const loadingRef = useRef(false);
-	const [readError, setReadError] = useState<string>();
+	const [readError, setReadErrorState] = useState<string>();
+	const readErrorCapturedAtRef = useRef(0);
+	const setReadError = (next: string | undefined) => {
+		readErrorCapturedAtRef.current = next ? Date.now() : 0;
+		setReadErrorState(next);
+	};
 	const editorState = useInputCell<QueueEditorState | undefined>(
 		inputStateKey(props.sessionId, "queue-editor", props.queueScope),
 		() => undefined,
@@ -165,7 +273,17 @@ export function ConversationQueuePanel(props: {
 	);
 	const data = props.readOnlyQueue ? undefined : query.data;
 	const queueReadError = props.readOnlyQueue ? undefined : query.error;
-	const pageReadError = props.readOnlyQueue ? undefined : readError;
+	const pageReadError = props.readOnlyQueue
+		? undefined
+		: resolveQueuePageReadErrorAfterRefresh({
+				currentError: readError,
+				errorCapturedAt: readErrorCapturedAtRef.current,
+				queryDataUpdatedAt: query.dataUpdatedAt,
+				queryIsError: query.isError,
+			});
+	useEffect(() => {
+		if (readError && !pageReadError) setReadErrorState(undefined);
+	}, [readError, pageReadError]);
 	const pages = data
 		? [data, ...(tail?.snapshot === data.snapshot_event_seq ? tail.pages : [])]
 		: [];
@@ -188,9 +306,12 @@ export function ConversationQueuePanel(props: {
  );
  const consumedCommands = new Set(steers.data?.items.flatMap(steer => steer.source_queue_command_id ? [steer.source_queue_command_id] : []) ?? []);
 	const suppressed = new Set(props.suppressClientCommandIds ?? []);
-	const localJobs = pendingJobs.filter(job => !suppressed.has(job.id) && (job.cancelRequested || job.runNowRequested ||
-		(!normalizedRows.some(row => row.client_command_id === job.id) &&
-			!props.representedInputs?.some(item => item.conversation_id === job.target.conversationId && item.accepted_client_command_id === job.id))));
+	const localJobs = filterVisibleLocalPendingJobs({
+		pendingJobs,
+		suppressed,
+		normalizedRows,
+		representedInputs: props.representedInputs,
+	});
 	const rows = normalizedRows.filter(row => !consumedCommands.has(row.command_id) && !suppressed.has(row.client_command_id ?? "") && !pendingJobs.some(job => (job.cancelRequested || job.runNowRequested) && row.client_command_id === job.id));
 	const acceptedHere = accepted.inputs.filter(input => input.job.sessionId === props.sessionId && input.job.queueScope === props.queueScope);
 	const representedIds = acceptedHere.filter(input =>
@@ -213,28 +334,54 @@ export function ConversationQueuePanel(props: {
 			delivery.controller.confirmDelivered(item.accepted_client_command_id, item.accepted_command_id);
 	}, [delivery.controller, normalizedRows, props.representedInputs, conversationId]);
 	const capabilities = data?.capabilities?.actions ?? props.capabilities;
-	const held = localHold.value || Boolean(data?.held);
+	const hydratedHeld = !data && delivery.controller.isHeld(props.sessionId, props.queueScope);
+	const held = localHold.value || (data ? Boolean(data.held) : hydratedHeld);
 	const allowReportAdmission = !localHold.value && data?.hold?.reason?.kind === "reopen";
- useEffect(() => { delivery.controller.setHeld(props.sessionId, props.queueScope, held, allowReportAdmission); }, [delivery.controller, props.sessionId, props.queueScope, held, allowReportAdmission]);
+	useEffect(() => {
+		if (!data && !localHold.value) return;
+		delivery.controller.setHeld(props.sessionId, props.queueScope, held, allowReportAdmission);
+	}, [delivery.controller, props.sessionId, props.queueScope, data, localHold.value, held, allowReportAdmission]);
 	useEffect(() => { if (session) delivery.controller.setPaused(props.sessionId, session.status !== "running"); }, [delivery.controller, props.sessionId, session]);
 	const lastPage = pages.at(-1);
 	const context = () =>
 		conversationCommandContext(props.sessionId, props.requestedBy);
 	const disabled = props.canManage === false || action.locked || query.isFetching || loading;
  const pendingDisabled = disabled || steers.isFetching || Boolean(steers.error);
- const managePending = (steerCommandId: string, intent: "cancel" | "retarget", onAccepted?: () => void) => {
+ const managePending = (steerCommandId: string, intent: "cancel" | "retarget", onAccepted?: () => void, onFailed?: (error: unknown) => void) => {
   if (!conversationId) return;
-  action.run(() => prepareSteerAction(context(), { conversationId, steerCommandId, action: intent }), onAccepted);
+  action.run(() => prepareSteerAction(context(), { conversationId, steerCommandId, action: intent }), onAccepted, onFailed);
  };
  const clear = () => {
   delivery.controller.clear(props.sessionId, props.queueScope);
   const remaining = pendingInputs.map(item => item.steer_command_id);
   const cancelNext = () => {
-   const commandId = remaining.shift();
-   if (commandId) managePending(commandId, "cancel", cancelNext);
+   const commandId = remaining[0];
+   if (!commandId) return;
+   managePending(
+    commandId,
+    "cancel",
+    () => {
+     remaining.shift();
+     cancelNext();
+    },
+    (error) => {
+     // If the failure is retryable (same_command), keep commandId at the head so Retry resumes cleanly.
+     if (conversationTransportFailure(error)?.disposition === "same_command") return;
+     remaining.shift();
+     cancelNext();
+    },
+   );
   };
-  if (data?.pending_count) action.run(() => prepareQueueManagement(context(), "clear", queueBase()), cancelNext);
-  else cancelNext();
+  if (data?.pending_count) {
+   action.run(
+    () => prepareQueueManagement(context(), "clear", queueBase()),
+    cancelNext,
+    (error) => {
+     if (conversationTransportFailure(error)?.disposition === "same_command") return;
+     cancelNext();
+    },
+   );
+  } else cancelNext();
  };
 	const failureText = (error: unknown) =>
 		conversationTransportFailure(error)?.message ??
@@ -378,13 +525,35 @@ export function ConversationQueuePanel(props: {
 				row.input_item_id === editor.source.input_item_id,
 		);
 	const hiddenNormalized = normalizedRows.length - rows.length;
-	const total = Math.max(0, (data?.pending_ordinary_count ?? normalizedCount) - hiddenNormalized) + localJobs.length + pendingInputs.length + retainedInputs.length;
-	const hasQueue = total > 0 || props.readOnlyQueue?.hasMore;
-	if (!hasQueue && props.readOnlyQueue && !steers.error && !(steers.isFetching && steers.data?.page.has_more)) return null;
-	if (!hasQueue && !held && (!editor || props.canManage === false) && !queueReadError && !pageReadError && !steers.error && !(steers.isFetching && steers.data?.page.has_more))
+	const { visibleTotal: total, hasQueue } = computeQueueDisplayCounts({
+		normalizedCount,
+		pendingOrdinaryCount: data?.pending_ordinary_count,
+		hiddenNormalized,
+		localJobCount: localJobs.length,
+		pendingSteerCount: pendingInputs.length,
+		retainedInputCount: retainedInputs.length,
+		held,
+		hasReadOnlyMore: Boolean(props.readOnlyQueue?.hasMore),
+	});
+	const panelVisible = shouldRenderQueuePanel({
+		hasQueue,
+		held,
+		hasEditor: Boolean(editor),
+		canManage: props.canManage !== false,
+		hasInitialData: props.readOnlyQueue ? Boolean(steers.data) : Boolean(data),
+		hasInitialSteerData: Boolean(steers.data),
+		queueReadError,
+		pageReadError,
+		steerError: steers.error,
+		isFetchingMoreSteers: Boolean(steers.isFetching && steers.data?.page.has_more),
+		readOnly: Boolean(props.readOnlyQueue),
+	});
+	if (!panelVisible) {
+		if (props.readOnlyQueue) return null;
 		return action.feedback?.error ? (
 			<InputActionFeedback action={props.canManage === false && action.feedback ? { ...action, feedback: { ...action.feedback, retry: false } } : action} />
 		) : null;
+	}
 	const panel = (
 		<section
 			className="conversation-queue-panel"
@@ -421,6 +590,7 @@ export function ConversationQueuePanel(props: {
 									type="button"
 									className="text-button"
 									onClick={() => {
+										setReadError(undefined);
 										setTail(undefined);
 										if (props.readOnlyQueue) props.readOnlyQueue.refresh();
 										else void query.refetch();

@@ -223,7 +223,9 @@ async function main() {
 	const home = join(root, "home");
 	mkdirSync(workspace, { recursive: true });
 	mkdirSync(home, { recursive: true });
-	const global = join(root, "global.json");
+	const globalDir = join(root, "global");
+	mkdirSync(globalDir, { recursive: true });
+	const global = join(globalDir, "config.json");
 	writeFileSync(
 		global,
 		JSON.stringify({

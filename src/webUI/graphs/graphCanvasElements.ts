@@ -21,6 +21,7 @@ export function projectGraphNodes(
 	positions: GraphViewState["positions"],
 	setSelection: (selection: GraphSelection) => void,
 	overlay?: NodeVisitMarks,
+	draftScope?: { sessionId: string; graphId: string },
 ): Node[] {
 	const focus = resolveGraphFocus(graph, graphVisualizerSelection(selection));
 	const layoutById = new Map(
@@ -43,6 +44,8 @@ export function projectGraphNodes(
 			style: { width, height },
 			data: {
 				node,
+				sessionId: draftScope?.sessionId,
+				graphId: draftScope?.graphId,
 				focusState: nodeFocusState(focus, node.graph_node_id),
 				flowStatus: runtime?.flow_status,
 				selection,
@@ -57,6 +60,8 @@ export function projectGraphNodes(
 
 export type GraphNodeData = {
 	node: GraphVisualNodeDTO;
+	sessionId?: string;
+	graphId?: string;
 	flowStatus?: string;
 	focusState: GraphCanvasFocusState;
 	selection: GraphSelection | null;

@@ -15,6 +15,8 @@ import {
 	type ToolRuntimeCapabilityInput,
 } from "../../tools";
 import { teammateSummaryToDTO, errorCode, errorMessage } from "../settings/teammateCommandResults";
+import { validateTeammateModelSelection } from "../settings/modelSelection";
+import type { AppServerContext } from "../bootstrap/contextTypes";
 import { readActor, type SessionDbHandle } from "../../storage";
 
 
@@ -49,6 +51,7 @@ export async function assertCaptainToolActor(db: SessionDbHandle, context: ToolE
 export function configuredTeammateCapability(
 	input: CreateAppServerContextWithoutCaptainInput & {
 		teammateRegistry: TeammateRegistry;
+		modelSelections?: () => Pick<AppServerContext, "runtimeModelSelections">;
 	},
 ): ToolRuntimeCapabilityInput {
 	const notifyChanged = () => {
@@ -75,6 +78,28 @@ export function configuredTeammateCapability(
 		},
 		async create(request, context) {
 			const projectRoot = teammateToolProjectRoot(input, request.project_root);
+			const validation = validateTeammateModelSelection(
+				input.modelSelections?.(),
+				{
+					model: request.model,
+					reasoningEffort: request.reasoning_effort,
+					validateExisting: true,
+				},
+			);
+			if (!validation.ok) {
+				return {
+					ok: false,
+					code: validation.code,
+					message: validation.message,
+					structured: {
+						kind: "teammate.error",
+						operation: "create",
+						project_root: projectRoot,
+						teammate_id: request.id,
+						code: validation.code,
+					},
+				};
+			}
 			try {
 				const teammate = await input.teammateRegistry.create(
 					{
@@ -117,12 +142,41 @@ export function configuredTeammateCapability(
 		},
 		async update(request, context) {
 			const projectRoot = teammateToolProjectRoot(input, request.project_root);
+			const patch = teammatePatchFromToolRequest(request.patch);
+			if (patch.model !== undefined || patch.reasoningEffort !== undefined) {
+				const existing = await input.teammateRegistry.get(
+					projectRoot,
+					request.id,
+				);
+				const validation = validateTeammateModelSelection(
+					input.modelSelections?.(),
+					{
+						model: patch.model,
+						reasoningEffort: patch.reasoningEffort,
+						existing,
+					},
+				);
+				if (!validation.ok) {
+					return {
+						ok: false,
+						code: validation.code,
+						message: validation.message,
+						structured: {
+							kind: "teammate.error",
+							operation: "update",
+							project_root: projectRoot,
+							teammate_id: request.id,
+							code: validation.code,
+						},
+					};
+				}
+			}
 			try {
 				const teammate = await input.teammateRegistry.update(
 					{
 						projectRoot,
 						id: request.id,
-						patch: teammatePatchFromToolRequest(request.patch),
+						patch,
 					},
 					teammateToolMutationContext(input, {
 						context,

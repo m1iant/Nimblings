@@ -529,6 +529,115 @@ describe("SANDBOX-001 scope-backed runtime binding", () => {
 		]);
 		expect(report.cleanup.status).toBe("completed");
 	});
+
+	it("propagates managed NIMBLINGS_SCRATCH_DIR and NIMBLINGS_RUN_DIR inside owned tmpdir and rejects escapes", async () => {
+		const fixture = await runtimeBindingFixture("managed-scratch-run-env");
+		const scratchDir = join(fixture.owned.tmpdir, "nimblings-scratch", "turn-1");
+		const runDir = join(fixture.owned.tmpdir, "nimblings-scratch", "run-1");
+		mkdirSync(scratchDir, { recursive: true });
+		mkdirSync(runDir, { recursive: true });
+		const escapeTarget = join(fixture.root, "outside-tmpdir");
+		mkdirSync(escapeTarget, { recursive: true });
+		const escapeLink = join(fixture.owned.tmpdir, "escape-link");
+		symlinkSync(escapeTarget, escapeLink);
+		try {
+			const okResult = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand(
+					"process.stdout.write(JSON.stringify({scratch: process.env.NIMBLINGS_SCRATCH_DIR, run: process.env.NIMBLINGS_RUN_DIR, home: process.env.HOME, evil: process.env.EVIL_VAR ?? null}))",
+				),
+				mode: "foreground",
+				env: {
+					NIMBLINGS_SCRATCH_DIR: scratchDir,
+					NIMBLINGS_RUN_DIR: runDir,
+					HOME: escapeTarget,
+					EVIL_VAR: "nope",
+				},
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(okResult.error).toBeUndefined();
+			expect(okResult.status).toBe("exited");
+			expect(JSON.parse(okResult.stdout.text)).toEqual({
+				scratch: realpathSync(scratchDir),
+				run: realpathSync(runDir),
+				home: fixture.owned.home,
+				evil: null,
+			});
+
+			const escapedDirect = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_SCRATCH_DIR: escapeTarget },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(escapedDirect).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+
+			const escapedSymlink = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_RUN_DIR: join(escapeLink, "sub") },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(escapedSymlink).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+
+			// Reject ".." traversal (even when lexical normalization lands inside tmpdir or mixes with symlinks).
+			const dotDotTraversal = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_SCRATCH_DIR: `${escapeLink}/../nimblings-scratch/turn-1` },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(dotDotTraversal).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+
+			// Reject dangling symlinks inside tmpdir.
+			const danglingLink = join(fixture.owned.tmpdir, "dangling-scratch-link");
+			symlinkSync(join(escapeTarget, "does-not-exist"), danglingLink);
+			const danglingResult = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_SCRATCH_DIR: danglingLink },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(danglingResult).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+
+			// Reject tmpdir itself (must be a strict subdirectory) and missing subdirectories.
+			const tmpdirRootResult = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_SCRATCH_DIR: fixture.owned.tmpdir },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(tmpdirRootResult).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+
+			const missingDirResult = await fixture.binding.shell_supervisor.runForeground({
+				command: nodeCommand("process.stdout.write('must-not-run')"),
+				mode: "foreground",
+				env: { NIMBLINGS_RUN_DIR: join(fixture.owned.tmpdir, "never-created") },
+				output_limit: { max_stdout_bytes: 4096, max_stderr_bytes: 4096 },
+			});
+			expect(missingDirResult).toMatchObject({
+				status: "failed",
+				error: { code: "shell_observer_prepare_failed" },
+			});
+		} finally {
+			await fixture.binding.stop_observation();
+			await fixture.scope.finalize("cancelled");
+		}
+	});
 });
 
 async function runtimeBindingFixture(

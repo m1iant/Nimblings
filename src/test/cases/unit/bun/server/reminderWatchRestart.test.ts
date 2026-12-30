@@ -12,7 +12,9 @@ describe("long reminder across a real host close and reopen", () => {
 		const root = mkdtempSync(join(tmpdir(), "nimblings-long-reminder-"));
 		const workspace = join(root, "workspace");
 		mkdirSync(workspace);
-		writeFileSync(join(root, "global.json"), "{}");
+		const globalDir = join(root, "global");
+		mkdirSync(globalDir, { recursive: true });
+		writeFileSync(join(globalDir, "config.json"), "{}");
 		let now = Date.parse("2030-01-01T00:00:00.000Z");
 		let host: StartedNimblingsServer | undefined;
 		const resources: Array<{ url: string; db: string }> = [];
@@ -27,7 +29,7 @@ describe("long reminder across a real host close and reopen", () => {
 			const started = await startNimblingsServer({
 			workspaceRoot: workspace, sessionId: "long_reminder", port: 0,
 			liveProviderCalls: false, generateSessionTitles: false,
-			globalConfigPath: join(root, "global.json"), skillUserHome: join(root, "home"),
+			globalConfigPath: join(globalDir, "config.json"), skillUserHome: join(root, "home"),
 			modelAdapters: [adapter], model: { provider_id: "fake", model_id: "long-reminder" }, graphGeneratorModel: { provider_id: "fake", model_id: "long-reminder" },
 			now: () => new Date(now).toISOString(),
 			});

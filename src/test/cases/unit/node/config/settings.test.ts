@@ -36,7 +36,9 @@ function fixture() {
 		projectRoot: join(root, "workspace"),
 		userHome: join(root, "home"),
 		globalConfigPath: join(root, "global", "config.json"),
-		configPath: join(root, "workspace", ".nimblings", "config.json"),
+		configPath: join(root, "workspace", ".nimblings", "project.json"),
+		projectLocalConfigPath: join(root, "workspace", ".nimblings", "project.local.json"),
+		credentialsPath: join(root, "global", "credentials.json"),
 	};
 	mkdirSync(input.projectRoot, { recursive: true });
 	return {
@@ -117,6 +119,7 @@ describe("Global and Project settings", () => {
 		expect(dto.skill_paths).toEqual({
 			global: join(f.userHome, ".nimblings/skills"),
 			project: join(f.projectRoot, ".nimblings/skills"),
+			projectLocal: join(f.projectRoot, ".nimblings/skills.local"),
 		});
 		dto = await service.save("global", {
 			revision: dto.scopes.global.revision,
@@ -355,6 +358,7 @@ describe("Global and Project settings", () => {
 			),
 		).toEqual([
 			join(f.projectRoot, "project-skills"),
+			join(f.projectRoot, ".nimblings", "skills.local"),
 			join(f.projectRoot, ".nimblings", "skills"),
 			join(f.userHome, ".nimblings", "skills"),
 		]);
@@ -416,7 +420,7 @@ describe("Global and Project settings", () => {
 		expect(JSON.parse(readFileSync(f.globalConfigPath, "utf8"))).toEqual({
 			extension: { untouched: [1, 2] },
 		});
-		expect(readdirSync(dirname(f.configPath))).toEqual(["config.json"]);
+		expect(readdirSync(dirname(f.configPath)).sort()).toEqual([".gitignore", "project.json"]);
 		expect(
 			(await (await createSettingsService(f)).read()).restart_required,
 		).toBe(false);
@@ -736,7 +740,6 @@ describe("saved settings Apply boundary", () => {
 					openai: {
 						auth_source: "api_key",
 						api_key_env: "TEST_APPLY_KEY",
-						api_key: "PROJECT_SECRET",
 					},
 				},
 			},
@@ -745,13 +748,19 @@ describe("saved settings Apply boundary", () => {
 			...f,
 			readEnv: () => undefined,
 		});
-		const dto = await service.read();
+		const before = await service.read();
+		const dto = await service.save("project", {
+			revision: before.scopes.project.revision,
+			changes: [{ key: "models.providers.openai.api_key", value: "PROJECT_SECRET" }],
+		});
 		expect(field(dto, "models.providers.openai.api_key")).toMatchObject({
 			global_credential_status: "codex_login",
 			credential_status: "configured",
 			project_inherited_credential_status: "not_set",
 		});
 		expect(JSON.stringify(dto)).not.toContain("PROJECT_SECRET");
+		expect(readFileSync(f.configPath, "utf8")).not.toContain("PROJECT_SECRET");
+		expect(readFileSync(f.credentialsPath, "utf8")).toContain("PROJECT_SECRET");
 	});
 });
 
@@ -770,7 +779,7 @@ describe("sparse Project model inheritance", () => {
 		{
 			key: "models.providers.openai.api_key",
 			value: "SPARSE_SECRET",
-			expected: { providers: { openai: { api_key: "SPARSE_SECRET" } } },
+			expected: undefined,
 		},
 		{
 			key: "models.providers.openai.auth_source",
@@ -792,9 +801,14 @@ describe("sparse Project model inheritance", () => {
 				revision: before.scopes.project.revision,
 				changes: [{ key, value }],
 			});
-			expect(JSON.parse(readFileSync(f.configPath, "utf8"))).toEqual({
-				models: expected,
-			});
+			if (expected === undefined) {
+				expect(existsSync(f.configPath)).toBe(false);
+				expect(readFileSync(f.credentialsPath, "utf8")).toContain(value);
+			} else {
+				expect(JSON.parse(readFileSync(f.configPath, "utf8"))).toEqual({
+					models: expected,
+				});
+			}
 			expect((await loadProjectConfig(f)).diagnostics).toEqual([]);
 			const global = await service.save("global", {
 				revision: saved.scopes.global.revision,
@@ -818,9 +832,13 @@ describe("sparse Project model inheritance", () => {
 					? "gpt-6-astra"
 					: "gpt-5.6-terra",
 			);
-			expect(JSON.parse(readFileSync(f.configPath, "utf8"))).toEqual({
-				models: expected,
-			});
+			if (expected === undefined) {
+				expect(existsSync(f.configPath)).toBe(false);
+			} else {
+				expect(JSON.parse(readFileSync(f.configPath, "utf8"))).toEqual({
+					models: expected,
+				});
+			}
 		},
 	);
 

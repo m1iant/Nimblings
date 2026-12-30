@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -851,12 +852,19 @@ describe("normalized Phase 2D Shell and Artifact production vertical", () => {
 		}
 
 		expect(count(db, "artifacts")).toBe(4);
-		expect(count(db, "artifact_links")).toBe(4);
+		expect(count(db, "artifact_links")).toBe(6);
+		expect(
+			db.sqlite
+				.prepare(
+					"SELECT l.artifact_id FROM artifact_links l JOIN artifacts a USING(artifact_id) WHERE l.node_result_id IS NOT NULL AND a.artifact_kind='output'",
+				)
+				.all(),
+		).toHaveLength(2);
 		expect(
 			db.sqlite
 				.prepare(
 					`SELECT operation_id, COUNT(*) AS total
-					 FROM artifact_links GROUP BY operation_id ORDER BY operation_id`,
+					 FROM artifact_links WHERE operation_id IS NOT NULL GROUP BY operation_id ORDER BY operation_id`,
 				)
 				.all(),
 		).toEqual([
@@ -867,7 +875,7 @@ describe("normalized Phase 2D Shell and Artifact production vertical", () => {
 			db.sqlite
 				.prepare(
 					`SELECT artifact_id, COUNT(*) AS total
-					 FROM artifact_links GROUP BY artifact_id ORDER BY artifact_id`,
+					 FROM artifact_links WHERE operation_id IS NOT NULL GROUP BY artifact_id ORDER BY artifact_id`,
 				)
 				.all(),
 		).toEqual([
@@ -887,7 +895,7 @@ describe("normalized Phase 2D Shell and Artifact production vertical", () => {
 				 COUNT(DISTINCT operation_id || ':' || role || ':' || ordinal)
 				   AS unique_slots,
 				 COUNT(*) AS total
-				 FROM artifact_links`,
+				 FROM artifact_links WHERE operation_id IS NOT NULL`,
 			),
 		).toEqual({ invalid: 0, unique_slots: 4, total: 4 });
 
@@ -946,10 +954,7 @@ describe("normalized Phase 2D Shell and Artifact production vertical", () => {
 		const artifactCountBeforeFence = count(db, "artifacts");
 		const linkCountBeforeFence = count(db, "artifact_links");
 		const fencedId = "artifact_phase2d_fenced";
-		const fencedPath = join(
-			db.session.project_root,
-			".nimblings",
-			"artifacts",
+		const fencedPath = join(ensureWorkspaceStoragePaths(db.session.project_root).sessionArtifactsDir(db.session.session_id),
 			"ph",
 			`${fencedId}.artifact`,
 		);

@@ -84,22 +84,24 @@ function SessionExecutionAction(props: {
 			),
 		);
 	};
+	const isRunning = state?.status === "running";
+	const actionLabel = isRunning ? "Pause Session" : "Continue Session";
+	const actionTooltip = !state
+		? "Session state unavailable"
+		: isRunning
+			? "Pause Session — Hold new execution while keeping queued inputs editable."
+			: "Continue Session — Resume Session execution.";
 	return <div className={props.compact ? "session-execution-compact" : "session-execution-action"}>
 			<button
 					type="button"
-					className="text-button"
+					className="text-button session-control-icon-btn"
 					onClick={run}
 					disabled={!state || action.locked}
+					title={actionTooltip}
+					aria-label={actionLabel}
 				>
-					{state?.status === "running" ? (
-						<>
-							<Pause size={14} /> Pause Session
-						</>
-					) : (
-						<>
-							<Play size={14} /> Continue Session
-						</>
-					)}
+					{isRunning ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+					<span className="sr-only">{actionLabel}</span>
 				</button>
 			{/* "Session paused/active" beside it is the confirmation; only a failure needs words here. */}
 			<InputActionFeedback action={action} errorsOnly />

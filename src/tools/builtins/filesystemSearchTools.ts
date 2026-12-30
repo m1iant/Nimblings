@@ -4,12 +4,12 @@ import {
 } from "../../prompts";
 import { spawn, spawnSync } from "node:child_process";
 import { lstat, readFile, readdir, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 
 import { grepMatchLine, linesWithinBudget, searchTruncationNote, type JsonValue } from "../../core";
 import { SEARCH_GLOB_TOOL_ID, SEARCH_GREP_TOOL_ID } from "../toolIds";
 import type { ToolCancellationToken, ToolExecutionContext, ToolHandler, ToolResult } from "../types";
-import { fileActionPolicyCoversDirectory } from "./filePathPolicy";
+import { hasControlSegment, targetsControlDirectory, fileActionPolicyCoversDirectory } from "./filePathPolicy";
 import {
 	createPathMatcher,
 	toPosixPath,
@@ -19,6 +19,7 @@ import {
 	replayMutationPathFailure,
 	resolvePath,
 } from "./filesystemToolSupport";
+import { managedAccess, virtualPath } from "./virtualPath";
 import { toolFailure } from "./toolActionResult";
 import {
 	objectArg,
@@ -30,7 +31,6 @@ import {
 } from "./toolInputReaders";
 
 type SearchGlobInput = {
-	nimblingsDir?: string;
 	pattern: string;
 	cwd?: string;
 	exclude: string[];
@@ -92,7 +92,6 @@ export function searchGlobHandler(
 				cwd,
 				globInput,
 				context.cancellation,
-				resolve(input.defaultCwd ?? process.cwd()),
 			);
 			const durationMs = Math.max(0, Date.now() - startedAt);
 			const returnedPaths = linesWithinBudget(matches.paths.slice(0, globInput.max_results), (path) => path);
@@ -126,7 +125,6 @@ export function searchGlobHandler(
 }
 
 type SearchGrepInput = {
-	nimblingsDir?: string;
 	query: string;
 	cwd?: string;
 	include: string[];
@@ -199,7 +197,6 @@ export function searchGrepHandler(
 				cwd,
 				grepInput,
 				context.cancellation,
-				resolve(input.defaultCwd ?? process.cwd()),
 			);
 			const durationMs = Math.max(0, Date.now() - startedAt);
 			const modelLine = (match: GrepMatch) => grepMatchLine({ ...match, text: match.line_text });
@@ -253,6 +250,9 @@ export function searchGrepHandler(
  * not run; the caller searches a directory it may read whole instead.
  */
 async function searchReadPolicyFailure(cwd: string, context: ToolExecutionContext, input: FileSystemToolHandlersInput): Promise<ToolResult | undefined> {
+	const access = await managedAccess(context, cwd, "read");
+	if (access === "allowed") return undefined;
+	if (access === "denied") return toolFailure("file_read_denied", "Unsafe managed search directory.");
 	const policy = context.effectivePolicy?.files.read;
 	if (!policy || await fileActionPolicyCoversDirectory(policy, cwd, { defaultCwd: input.defaultCwd ?? process.cwd() })) return undefined;
 	return toolFailure(
@@ -268,8 +268,13 @@ async function resolveSearchDirectory(
 	context: ToolExecutionContext,
 	input: FileSystemToolHandlersInput,
 ): Promise<string | ToolResult> {
-	const cwd = await resolveSearchCwd(cwdInput, input);
+	const cwd =
+		virtualPath({ path: cwdInput ?? "." }, context, false, { allowRoot: true }) ??
+		(await resolveSearchCwd(cwdInput, input));
 	if (typeof cwd !== "string") return cwd;
+	if (await targetsControlDirectory(cwd)) {
+		return toolFailure("search_cwd_denied", "Search skips .nimblings. Use the dedicated asset tools or Settings.");
+	}
 	const denied = await searchReadPolicyFailure(cwd, context, input);
 	if (denied) return denied;
 	try {
@@ -319,26 +324,28 @@ async function collectGlobMatches(
 	cwd: string,
 	input: SearchGlobInput,
 	cancellation: ToolCancellationToken | undefined,
-	root: string,
 ): Promise<{ paths: string[]; truncated: boolean; backend: "ripgrep" | "native"; searched: SearchIgnoreInput }> {
 	const paths: string[] = [];
 	let matchCount = 0;
 	const matcher = createPathMatcher(input.pattern);
 	const excludeMatchers = input.exclude.map(createPathMatcher);
-	const scope = await nimblingsScope(root, cwd, [input.pattern]);
-	const effective = scope.open ? { ...input, hidden: true, no_ignore: true } : input;
 	const listing = ["--files", "--null", "--color", "never", "--sort", "path"];
+	const staticRoots = await resolveStaticSearchRoots(cwd, [input.pattern]);
+	if (staticRoots === "missing") {
+		return { paths: [], truncated: false, backend: "ripgrep" as const, searched: input };
+	}
 	const args = [...listing];
-	appendIgnoreArgs(args, effective);
+	appendIgnoreArgs(args, input);
 	appendGlobArgs(args, [input.pattern], input.exclude);
 	// Last, so a user's glob that also matches them cannot bring these paths back.
-	for (const exclude of scope.excludes) args.push("--glob", exclude);
-	const collect = (prefix: string) => (chunk: string) => {
+	args.push("--iglob", "!.nimblings", "--iglob", "!**/.nimblings/**");
+	if (staticRoots) args.push("--", ...staticRoots);
+	const collect = (chunk: string, stop: () => void) => {
 		for (const listed of chunk.split("\0")) {
 			if (!listed) continue;
-			const path = prefix + listed;
+			const path = listed;
 			if (
-				!scope.keeps(prefix, listed) ||
+				hasControlSegment(listed) ||
 				!matcher(path) ||
 				excludeMatchers.some((exclude) => exclude(path))
 			) {
@@ -346,78 +353,75 @@ async function collectGlobMatches(
 			}
 			matchCount++;
 			keepSearchPrefix(paths, path, compareSearchPaths);
+			if (matchCount >= EARLY_STOP_MATCH_CAP) {
+				stop();
+				return;
+			}
 		}
 	};
 	let truncated: boolean;
 	try {
-		truncated = (await runRipgrep(cwd, args, cancellation, collect(""), "\0")).truncated;
-		// rg orders path components; keep the global byte-order prefix across both passes.
-		if (scope.pass) {
-			truncated = (await runRipgrep(scope.pass.dir, [...listing, ...scope.pass.args], cancellation, collect(`${NIMBLINGS_DIR}/`), "\0")).truncated || truncated;
-		}
+		truncated = (await runRipgrep(cwd, args, cancellation, collect, "\0")).truncated;
 	} catch (error) {
 		if (!ripgrepUnavailable(error)) throw error;
-		return { ...await collectGlobFallback(cwd, { ...effective, nimblingsDir: scope.dir }, cancellation), searched: effective };
+		return { ...await collectGlobFallback(cwd, input, cancellation), searched: input };
 	}
-	return { paths, truncated: truncated || matchCount >= MAX_GLOB_RESULTS, backend: "ripgrep" as const, searched: effective };
+	return { paths, truncated: truncated || matchCount >= MAX_GLOB_RESULTS, backend: "ripgrep" as const, searched: input };
 }
 
-const NIMBLINGS_DIR = ".nimblings";
 /**
- * Session databases, request artifacts, stored blobs and uploads (large), the settings file (it can hold API keys)
- * and the browser settings: searched only when cwd or a pattern names them.
+ * Extract concrete non-wildcard directory prefixes from glob patterns so ripgrep
+ * only walks those subtrees instead of scanning the entire workspace (e.g. giant
+ * NFS repos). Returns undefined to walk cwd normally, or "missing" when every
+ * targeted prefix directory does not exist.
  */
-const NIMBLINGS_PRIVATE_DIRS = ["sessions", "artifacts", "content_blobs", "input-uploads"];
-const NIMBLINGS_PRIVATE_FILES = ["config.json", "playwright.json"];
-
-/**
- * The Workspace's own .nimblings/ folder (work notes, Teammates, reviews) is searched whatever the ignore rules
- * say: a search inside it opens hidden and ignored paths, and a search from the Workspace root adds a second
- * ripgrep pass over it (skipped when .nimblings is a link, as in Replay). Its private entries stay out unless
- * cwd is inside one of them or a pattern names it.
- */
-async function nimblingsScope(root: string, cwd: string, patterns: readonly string[]): Promise<{
-	dir: string;
-	open: boolean;
-	excludes: string[];
-	pass?: { dir: string; args: string[] };
-	/** Whether a path a pass listed (relative to its own cwd, `prefix` naming the .nimblings pass) stays in the result. */
-	keeps: (prefix: string, path: string) => boolean;
-}> {
-	const dir = join(root, NIMBLINGS_DIR);
-	const within = relative(dir, cwd);
-	const named = (prefix: string) => (name: string) => patterns.some((pattern) => toPosixPath(pattern).replace(/^\.\//, "").startsWith(`${prefix}${name}`));
-	const hiddenPrivate = (isNamed: (name: string) => boolean) =>
-		[...NIMBLINGS_PRIVATE_DIRS, ...NIMBLINGS_PRIVATE_FILES].filter((name) => !isNamed(name));
-	const privateExcludes = (names: readonly string[]) =>
-		names.map((name) => NIMBLINGS_PRIVATE_DIRS.includes(name) ? `!/${name}/` : `!/${name}`);
-	const inEntry = (path: string, names: readonly string[]) => {
-		const first = toPosixPath(path).split("/")[0] ?? "";
-		return names.includes(first);
-	};
-	const keepAll = () => true;
-	if (within === "" || (!within.startsWith("..") && !isAbsolute(within))) {
-		if (within !== "") return { dir, open: true, excludes: [], keeps: keepAll };
-		const hidden = hiddenPrivate(named(""));
-		return { dir, open: true, excludes: privateExcludes(hidden), keeps: (ignoredPrefix, path) => !inEntry(path, hidden) };
+async function resolveStaticSearchRoots(
+	cwd: string,
+	patterns: readonly string[],
+): Promise<string[] | "missing" | undefined> {
+	if (patterns.length === 0) return undefined;
+	const prefixes: string[] = [];
+	for (const raw of patterns) {
+		const normalized = toPosixPath(raw).replace(/^(\.\/)+/, "");
+		if (!normalized || normalized.startsWith("/") || normalized.startsWith("!")) {
+			return undefined;
+		}
+		const segments = normalized.split("/");
+		const staticDirSegments: string[] = [];
+		for (let i = 0; i < segments.length - 1; i += 1) {
+			const seg = segments[i]!;
+			if (!seg || seg === "." || seg === ".." || /[*?[\]{}()!+@\\]/.test(seg)) {
+				break;
+			}
+			staticDirSegments.push(seg);
+		}
+		if (staticDirSegments.length === 0) return undefined;
+		if (staticDirSegments.some(hasControlSegment)) return undefined;
+		prefixes.push(staticDirSegments.join("/"));
 	}
-	if (relative(root, cwd) !== "") return { dir, open: false, excludes: [], keeps: keepAll };
-	try {
-		const entry = await lstat(dir);
-		if (!entry.isDirectory()) return { dir, open: false, excludes: [], keeps: keepAll };
-	} catch {
-		return { dir, open: false, excludes: [], keeps: keepAll };
+	const unique = Array.from(new Set(prefixes));
+	const existing: string[] = [];
+	for (const prefix of unique) {
+		try {
+			const directory = join(cwd, prefix);
+			if (await targetsControlDirectory(directory)) return undefined;
+			const st = await lstat(directory);
+			if (st.isDirectory() && !st.isSymbolicLink()) {
+				existing.push(prefix);
+			} else {
+				return undefined;
+			}
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+				continue;
+			}
+			return undefined;
+		}
 	}
-	const hidden = hiddenPrivate(named(`${NIMBLINGS_DIR}/`));
-	return {
-		dir,
-		open: false,
-		excludes: [`!/${NIMBLINGS_DIR}/`],
-		pass: { dir, args: ["--hidden", "--no-ignore", ...privateExcludes(hidden).flatMap((glob) => ["--glob", glob])] },
-		// The first pass never returns .nimblings/ (the second pass does), and the second never returns a private entry.
-		keeps: (prefix, path) => prefix ? !inEntry(path, hidden) : !inEntry(path, [NIMBLINGS_DIR]),
-	};
+	return existing.length > 0 ? existing : "missing";
 }
+
+const EARLY_STOP_MATCH_CAP = MAX_GLOB_RESULTS * 5;
 
 type GrepMatch = {
 	path: string;
@@ -451,38 +455,10 @@ function windowGrepLine(lineText: string, spans: SearchMatchSpan[]): Pick<GrepMa
 	};
 }
 
-/**
- * The include globs for the second ripgrep pass over .nimblings/, relative to that folder: undefined searches all
- * of it (the JS matchers still filter), an empty list skips the pass because no include can match inside it.
- */
-function nimblingsPassIncludes(include: readonly string[]): string[] | undefined {
-	if (include.length === 0) return undefined;
-	const globs: string[] = [];
-	for (const pattern of include.map((raw) => toPosixPath(raw).replace(/^(\.\/)+/, ""))) {
-		if (!ripgrepGlobSafe(pattern)) return undefined;
-		const segments = pattern.split("/");
-		const [first = ""] = segments;
-		if (!pattern.includes("/")) globs.push(pattern);
-		else if (first === "**") {
-			globs.push(pattern);
-			// The leading ** may match no folder, and the next segment then has to match .nimblings itself:
-			// that pass lists paths without the .nimblings/ part, so it also gets what follows that segment.
-			const index = segments.findIndex((segment) => segment !== "**");
-			const rest = segments.slice(index + 1).join("/");
-			if (index >= 0 && rest && segments[index] && createPathMatcher(segments[index])(NIMBLINGS_DIR)) globs.push(rest);
-		} else if (first === NIMBLINGS_DIR) globs.push(pattern.slice(NIMBLINGS_DIR.length + 1));
-		// A wildcard first segment can match .nimblings itself.
-		else if (/[*?[{]/.test(first)) return undefined;
-		// Otherwise the pattern names another top-level folder and nothing inside .nimblings/.
-	}
-	return globs.some((glob) => glob === "" || glob === "**" || glob === "**/*") ? undefined : globs;
-}
-
 async function collectGrepMatches(
 	cwd: string,
 	input: SearchGrepInput,
 	cancellation: ToolCancellationToken | undefined,
-	root: string,
 ): Promise<{
 	fileCount: number;
 	matches: GrepMatch[];
@@ -497,17 +473,19 @@ async function collectGrepMatches(
 			? input.include.map(createPathMatcher)
 			: [createPathMatcher("**/*")];
 	const excludeMatchers = input.exclude.map(createPathMatcher);
-	const scope = await nimblingsScope(root, cwd, input.include);
-	const passIncludes = nimblingsPassIncludes(input.include);
-	const effective = scope.open ? { ...input, hidden: true, no_ignore: true } : input;
+	const staticRoots = await resolveStaticSearchRoots(cwd, input.include);
+	if (staticRoots === "missing") {
+		return { fileCount: 0, matches: [], truncated: false, backend: "ripgrep" as const, searched: input };
+	}
 	// Later lines from one file cannot enter the global prefix after its first cap matches.
-	const query = ["--max-count", String(MAX_GLOB_RESULTS), input.case_sensitive ? "--case-sensitive" : "--ignore-case", ...(input.regex ? [] : ["--fixed-strings"]), "--regexp", input.query, "."];
+	const queryPrefix = ["--max-count", String(MAX_GLOB_RESULTS), input.case_sensitive ? "--case-sensitive" : "--ignore-case", ...(input.regex ? [] : ["--fixed-strings"]), "--regexp", input.query];
+	const query = [...queryPrefix, ...(staticRoots ? ["--", ...staticRoots] : ["."])];
 	const args = ["--json", "--color", "never", "--sort", "path"];
-	appendIgnoreArgs(args, effective);
+	appendIgnoreArgs(args, input);
 	appendGlobArgs(args, input.include, input.exclude);
-	for (const exclude of scope.excludes) args.push("--glob", exclude);
+	args.push("--iglob", "!.nimblings", "--iglob", "!**/.nimblings/**");
 	args.push(...query);
-	const collect = (prefix: string) => (chunk: string) => {
+	const collect = (chunk: string, stop: () => void) => {
 		for (const line of chunk.split("\n")) {
 			if (!line) continue;
 			// A line can be cut short when rg is stopped early at the result cap; a truncated
@@ -527,8 +505,8 @@ async function collectGrepMatches(
 			)
 				continue;
 			const listed = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath;
-			if (!scope.keeps(prefix, listed)) continue;
-			const path = prefix + listed;
+			if (hasControlSegment(listed)) continue;
+			const path = listed;
 			if (
 				!includeMatchers.some((include) => include(path)) ||
 				excludeMatchers.some((exclude) => exclude(path))
@@ -543,26 +521,25 @@ async function collectGrepMatches(
 				column: normalized.column + 1,
 				...windowGrepLine(lineText, normalized.spans),
 			}, compareGrepMatches);
+			if (matchCount >= EARLY_STOP_MATCH_CAP) {
+				stop();
+				return;
+			}
 		}
 	};
 	let truncated: boolean;
 	try {
-		truncated = (await runRipgrep(cwd, args, cancellation, collect(""))).truncated;
-		if (scope.pass && passIncludes?.length !== 0) {
-			// The include globs come before the private excludes, so those still win.
-			const narrowed = (passIncludes ?? []).flatMap((glob) => ["--glob", glob]);
-			truncated = (await runRipgrep(scope.pass.dir, ["--json", "--color", "never", "--sort", "path", ...narrowed, ...scope.pass.args, ...query], cancellation, collect(`${NIMBLINGS_DIR}/`))).truncated || truncated;
-		}
+		truncated = (await runRipgrep(cwd, args, cancellation, collect)).truncated;
 	} catch (error) {
 		if (!ripgrepUnavailable(error)) throw error;
-		return { ...await collectGrepFallback(cwd, { ...effective, nimblingsDir: scope.dir }, cancellation), searched: effective };
+		return { ...await collectGrepFallback(cwd, input, cancellation), searched: input };
 	}
 	return {
 		fileCount: new Set(matches.map(match => match.path)).size,
 		matches,
 		truncated: truncated || matchCount >= MAX_GLOB_RESULTS,
 		backend: "ripgrep",
-		searched: effective,
+		searched: input,
 	};
 }
 
@@ -586,29 +563,25 @@ function ripgrepUnavailable(error: unknown): boolean {
 /** Portable read-only fallback for hosts without ripgrep. It never follows symlinks. */
 async function walkFallback(cwd: string, input: SearchIgnoreInput, cancellation: ToolCancellationToken | undefined, onFile: (path: string) => Promise<boolean>): Promise<boolean> {
 	let visited = 0;
-	// Inside the Workspace's .nimblings/ folder ignore rules and hidden filtering do not apply; its private entries are skipped.
-	const nimblings = input.nimblingsDir ?? join(cwd, NIMBLINGS_DIR);
-	const walk = async (directory: string, inherited: IgnoreRule[], open: boolean): Promise<boolean> => {
+	const walk = async (directory: string, inherited: IgnoreRule[]): Promise<boolean> => {
 		if (cancellation?.aborted) throw { code: cancellation.reason ?? "cancelled", message: "Search execution was cancelled.", retryable: false };
-		const rules = input.no_ignore || open ? inherited : [...inherited, ...await loadIgnoreRules(cwd, directory)];
+		const rules = input.no_ignore ? inherited : [...inherited, ...await loadIgnoreRules(cwd, directory)];
 		const entries = await readdir(directory, { withFileTypes: true });
 		// A directory's slash participates in byte order: a.txt precedes a/file.txt.
 		entries.sort((a, b) => compareSearchPaths(a.name + (a.isDirectory() ? "/" : ""), b.name + (b.isDirectory() ? "/" : "")));
 		for (const entry of entries) {
 			if (++visited > 200_000) return true;
 			const absolute = join(directory, entry.name);
-			const enters = !open && absolute === nimblings && entry.isDirectory();
-			if (directory === nimblings && (NIMBLINGS_PRIVATE_DIRS.includes(entry.name) || NIMBLINGS_PRIVATE_FILES.includes(entry.name))) continue;
-			if (!input.hidden && !open && !enters && entry.name.startsWith(".")) continue;
+			if (hasControlSegment(entry.name) || (!input.hidden && entry.name.startsWith("."))) continue;
 			if (entry.name === ".git" && !input.no_ignore) continue;
 			const path = relative(cwd, absolute).split("\\").join("/");
 			if (entry.isSymbolicLink()) continue;
-			if (entry.isDirectory()) { if (await walk(absolute, enters ? [] : rules, open || enters)) return true; }
-			else if (entry.isFile() && (open || !ignoredByRules(path, rules)) && await onFile(path)) return true;
+			if (entry.isDirectory()) { if (await walk(absolute, rules)) return true; }
+			else if (entry.isFile() && !ignoredByRules(path, rules) && await onFile(path)) return true;
 		}
 		return false;
 	};
-	return walk(cwd, [], false);
+	return walk(cwd, []);
 }
 
 function compareSearchPaths(left: string, right: string): number {
@@ -716,7 +689,7 @@ async function collectGrepFallback(cwd: string, input: SearchGrepInput, cancella
 	return { fileCount: matchedFiles.size, matches, truncated: stopped || oversized, backend: "native" as const };
 }
 
-type SearchIgnoreInput = { hidden: boolean; no_ignore: boolean; nimblingsDir?: string };
+type SearchIgnoreInput = { hidden: boolean; no_ignore: boolean };
 
 function appendIgnoreArgs(args: string[], input: SearchIgnoreInput): void {
 	if (input.hidden) args.push("--hidden");
@@ -750,7 +723,7 @@ function ripgrepGlobSafe(pattern: string): boolean {
 function ignoredPathsHint(input: SearchIgnoreInput): string {
 	if (input.no_ignore && input.hidden) return "";
 	const skipped = [...(input.no_ignore ? [] : ["paths that .gitignore and similar files exclude"]), ...(input.hidden ? [] : ["dot-files and dot-folders"])];
-	return ` Not searched: ${skipped.join(" and ")} (the Workspace's .nimblings/ folder is always searched); set ${[...(input.no_ignore ? [] : ["no_ignore"]), ...(input.hidden ? [] : ["hidden"])].join(" and ")} to true to include them.`;
+	return ` Not searched: ${skipped.join(" and ")}; set ${[...(input.no_ignore ? [] : ["no_ignore"]), ...(input.hidden ? [] : ["hidden"])].join(" and ")} to true to include them.`;
 }
 
 function searchIgnoreMode(input: SearchIgnoreInput): string {

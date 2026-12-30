@@ -12,6 +12,7 @@ import {
 	filePathPolicyFailure,
 	validateImageReadInput,
 } from "./filesystemToolSupport";
+import { virtualPath } from "./virtualPath";
 import { toolFailure } from "./toolActionResult";
 import { inspectToolImageBytes, persistToolResultImage } from "./mcpImages";
 
@@ -62,7 +63,10 @@ export function imageReadHandler(
 					{ path: readInput.path },
 				);
 			}
-			const path = resolveFileReadAccessTarget(readInput, input).path;
+			const path =
+				virtualPath(readInput, context) ??
+				resolveFileReadAccessTarget(readInput, input).path;
+			if (typeof path !== "string") return path;
 			const denied = await filePathPolicyFailure(context, "read", path, input);
 			if (denied) return denied;
 			const failure = (code: string, message: string, extra: Record<string, JsonValue> = {}) =>

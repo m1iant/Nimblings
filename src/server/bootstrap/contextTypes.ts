@@ -38,6 +38,7 @@ import type { SessionKillCleanupService } from "../sessions/sessionKillCleanup";
 import type { ModelProviderAdapter, ModelProviderRef } from "../../model";
 import type {
 	ManagedShellProcessSnapshot,
+	ScratchDirectoryManager,
 	ToolInvocationService,
 	ToolRuntimeManifest,
 } from "../../tools";
@@ -48,6 +49,7 @@ import type { RuntimeModelSelections } from "../settings/modelSelectionContracts
 
 export type AppServerContext = {
 	runtimeModelSelections?: RuntimeModelSelections;
+	availableModelProviderIds?: readonly string[];
 	readCurrentSkillCatalogSnapshot?: () => import("../../skills").SkillCatalogSnapshot;
 	sessionId: string;
 	/** Shared runtime clock for durable command and execution transitions. */
@@ -82,6 +84,7 @@ export type AppServerContext = {
 		close(): Promise<void>;
 	};
 	projectRoot?: string;
+	scratchManager?: ScratchDirectoryManager;
 	teammateRegistry?: TeammateRegistry;
 	shellProcessController?: ShellProcessController;
 	graphPreviewStore?: GraphPreviewStore;

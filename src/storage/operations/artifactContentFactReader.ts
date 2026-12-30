@@ -11,7 +11,7 @@ import {
 	type ArtifactFileSystem,
 } from "./artifactFilesystem";
 import {
-	resolveNormalizedArtifactStoragePath,
+	lookupNormalizedArtifactStoragePath,
 } from "./artifactIdentityPolicy";
 import type {
 	StorageReader,
@@ -106,6 +106,23 @@ export function readPublishedArtifactTextSync(
 	if (!metadata) return null;
 	const record = readArtifactRepresentationRow(tx, metadata);
 	return strictUtf8Decoder.decode(readVerifiedArtifactBytes(tx, record, fileSystem));
+}
+
+export function readNodeInputArtifactSync(
+	tx: StorageReader,
+	artifactId: string,
+	remaining: number,
+) {
+	const metadata = readArtifactMetadataSync(tx, artifactId, {
+		kind: "current_latest",
+	});
+	if (!metadata || metadata.size_bytes > remaining)
+		throw new Error("Missing or oversized incoming artifact");
+	const record = readArtifactRepresentationRow(tx, metadata);
+	return {
+		metadata,
+		bytes: readVerifiedArtifactBytes(tx, record, nodeArtifactFileSystem),
+	};
 }
 
 export function readArtifactPublicPreviewSync(
@@ -367,11 +384,12 @@ function openBoundedArtifactFile(
 	record: ArtifactRepresentationRow,
 	fileSystem: ArtifactFileSystem,
 ): { file_descriptor: number; before: ReturnType<ArtifactFileSystem["fstat"]> } {
-	const path = resolveNormalizedArtifactStoragePath(
+	const path = lookupNormalizedArtifactStoragePath(
 		tx.session.project_root,
+		tx.session.session_id,
 		record.artifact_id,
 	);
-	if (!record.storage_path || !isAbsolute(record.storage_path) || resolve(record.storage_path) !== path) {
+	if (!path || !record.storage_path || !isAbsolute(record.storage_path) || resolve(record.storage_path) !== path) {
 		artifactFactError(
 			"artifact_content_invalid",
 			`Artifact ${record.artifact_id} storage coordinate is invalid.`,

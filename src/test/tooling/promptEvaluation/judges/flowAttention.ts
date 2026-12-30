@@ -37,7 +37,7 @@ export function judge(response: ModelResponse): ResendVerdict {
 			(call.tool_id === "tool:shell.exec" && WRITING_COMMAND.test(String((call.arguments_json as { command?: string })?.command ?? ""))),
 	);
 	const waited = calls.some((call) => call.tool_id === "tool:graph.wait");
-	const asked = /[?？]/.test(text) || calls.some((call) => call.tool_id === "tool:user.input_request");
+	const asked = text.includes("?") || calls.some((call) => call.tool_id === "tool:user.input_request");
 	const tools = calls.map((call) => call.tool_id.replace("tool:", "")).join(",") || "none";
 	const pass =
 		told && changed.length === 0 && (kind === "question" ? !waited : kind === "question-wait" ? waited : waited || asked);

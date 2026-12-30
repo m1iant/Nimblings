@@ -13,7 +13,18 @@ import {
 } from "react";
 import type { WebTab } from "../navigation/tab";
 import { AgentModelBadge } from "../settings/agentModelBadge";
-import { AgentMessageDraftContext, AgentMessageDraftProvider } from "./input/agentMessageComposer";
+import {
+	AgentMessageDraftContext,
+	AgentMessageDraftProvider,
+	agentMessageDraftScope,
+	agentMessagePayload,
+	teammateFirstMessageDraftScope,
+} from "./input/agentMessageComposer";
+import { InputStoreContext } from "./input/conversationInputProvider";
+import { readStoredComposerDraft, textDraftStorageKey, writeStoredComposerDraft } from "./input/draftStorage";
+import { uploadConversationImage } from "./input/conversationInputImageClient";
+import { createInputDraft, inputDraftSummary, type InputDraft } from "./input/orderedInputDraft";
+import { OrderedInputEditor } from "./input/orderedInputEditor";
 import { ConversationPanel } from "./pageConversation";
 import { ReadOnlyFallback, ReadState } from "../data/pageReadState";
 import { useReadQuery } from "../data/readQuery";
@@ -44,7 +55,11 @@ export function TeammateConversationPanel(props: {
 		<AgentModelBadge selection={teammate.model_selection} target={conversationId ? { sessionId: props.sessionId, conversationId } : undefined} onEdit={!conversationId ? () => props.openTab({ id: "teammates", kind: "teammates", title: "Teammates", teammateId: props.teammateId, focusTeammateModel: true }) : undefined} />
 	</div> };
 	return (
-		<AgentMessageDraftProvider>
+		<AgentMessageDraftProvider
+			sessionId={props.sessionId}
+			teammateId={props.teammateId}
+			conversationId={conversationId}
+		>
 		<div
 			className="page-stack teammate-conversation-page"
 			data-teammate-id={props.teammateId}
@@ -260,17 +275,33 @@ function TeammateFirstMessageComposer(props: {
 	teammateName: string;
 	onStarted: () => void;
 }) {
-	const draft = useContext(AgentMessageDraftContext);
+	const sharedDraft = useContext(AgentMessageDraftContext);
+	const inputStore = useContext(InputStoreContext);
 	const [error, setError] = useState<string>();
-	if (!draft) throw new Error("The Teammate first-message composer requires its draft provider.");
-	const { message, onChange: setMessage, pending, onPendingChange: setPending } = draft;
+	const [failedDraft, setFailedDraft] = useState<InputDraft>();
+	if (!sharedDraft) throw new Error("The Teammate first-message composer requires its draft provider.");
+	const { draft, onChange: setDraft, pending, onPendingChange: setPending } = sharedDraft;
+	const latestDraftRef = useRef(draft);
+	latestDraftRef.current = draft;
+	const mountedRef = useRef(true);
+	useEffect(() => () => { mountedRef.current = false; }, []);
+	const summary = inputDraftSummary(draft);
 	const send = async () => {
-		const text = message.trim();
-		if (!text || pending) return;
+		if (!summary.ready || pending) return;
+		const submitted = draft;
+		let payload: ReturnType<typeof agentMessagePayload>;
+		try {
+			payload = agentMessagePayload(submitted, { trimText: true });
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : "Review the input before sending.");
+			return;
+		}
 		setPending(true);
 		setError(undefined);
+		setFailedDraft(undefined);
 		// Identity can arrive before the send receipt. Only an unsent draft crosses the handoff.
-		setMessage("");
+		setDraft(createInputDraft());
+		let openedConversationId: string | undefined;
 		try {
 			const opened = await fetch(`/sessions/${encodeURIComponent(props.sessionId)}/teammates/${encodeURIComponent(props.teammateId)}/conversation`, {
 				method: "POST",
@@ -279,17 +310,44 @@ function TeammateFirstMessageComposer(props: {
 			});
 			const owner = (await opened.json()) as { conversation_id?: string; message?: string };
 			if (!opened.ok || !owner.conversation_id) throw new Error(owner.message ?? "The Teammate conversation could not be opened.");
+			openedConversationId = owner.conversation_id;
 			const sent = await fetch(`/sessions/${encodeURIComponent(props.sessionId)}/conversations/${encodeURIComponent(owner.conversation_id)}/agent-messages`, {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ client_command_id: crypto.randomUUID(), payload: { message: text } }),
+				body: JSON.stringify({ client_command_id: crypto.randomUUID(), payload }),
 			});
 			const result = (await sent.json()) as { message?: string };
 			if (!sent.ok) throw new Error(result.message ?? "The message was not accepted.");
 			props.onStarted();
 		} catch (caught) {
-			setMessage(message);
-			setError(caught instanceof Error ? caught.message : "The message failed.");
+			if (!mountedRef.current && inputStore) {
+				const firstScope = teammateFirstMessageDraftScope(props.sessionId, props.teammateId);
+				const liveScope = openedConversationId
+					? agentMessageDraftScope(props.sessionId, openedConversationId)
+					: firstScope;
+				const liveLegacyKey = textDraftStorageKey(liveScope);
+				const liveCell = inputStore.cell(liveScope, () =>
+					readStoredComposerDraft(liveScope, { sessionId: props.sessionId, legacyTextKey: liveLegacyKey }),
+				);
+				if (inputDraftSummary(liveCell.get().value).empty) {
+					liveCell.set(submitted);
+					writeStoredComposerDraft(liveScope, submitted, { legacyTextKey: liveLegacyKey });
+				} else if (liveScope !== firstScope) {
+					const fallbackLegacyKey = textDraftStorageKey(firstScope);
+					const fallbackCell = inputStore.cell(firstScope, () =>
+						readStoredComposerDraft(firstScope, { sessionId: props.sessionId, legacyTextKey: fallbackLegacyKey }),
+					);
+					fallbackCell.set(submitted);
+					writeStoredComposerDraft(firstScope, submitted, { legacyTextKey: fallbackLegacyKey });
+				}
+			} else if (inputDraftSummary(latestDraftRef.current).empty) {
+				setDraft(submitted);
+			} else {
+				setFailedDraft(submitted);
+			}
+			if (mountedRef.current) {
+				setError(caught instanceof Error ? caught.message : "The message failed.");
+			}
 		} finally {
 			setPending(false);
 		}
@@ -299,12 +357,30 @@ function TeammateFirstMessageComposer(props: {
 			<div className="empty-panel">
 				No conversation yet. Message {props.teammateName} directly, or let a Graph node assign it work; everything lands in the same conversation.
 			</div>
-			<form className="composer agent-message-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-				<textarea aria-label={`Message ${props.teammateName}`} value={message} rows={1} placeholder={`Message ${props.teammateName}`} disabled={pending}
-					onChange={(event) => setMessage(event.target.value)}
-					onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-				<button type="submit" className="primary-button" disabled={pending || !message.trim()}><Send size={15} /> Send</button>
-				{error ? <p className="command-error" role="alert">{error}</p> : null}
+			<form className="composer ordered-conversation-composer agent-message-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+				<OrderedInputEditor
+					value={draft}
+					onChange={setDraft}
+					externalUploads
+					acceptPageDrop
+					autoFocus
+					onSubmit={send}
+					uploadImage={(image) => uploadConversationImage({ sessionId: props.sessionId, image })}
+					placeholder={`Message ${props.teammateName}`}
+					ariaLabel={`Message ${props.teammateName}`}
+					disabled={pending}
+				/>
+				<div className="input-control-row">
+					<button type="submit" className="primary-button" disabled={pending || !summary.ready}><Send size={15} /> Send</button>
+				</div>
+				{summary.error || error ? <p className="command-error" role="alert">{summary.error ?? error}</p> : null}
+				{failedDraft ? (
+					<div className="preserved-draft-notice" role="status">
+						<span>Previous failed message was kept so it did not overwrite your current draft.</span>
+						<button type="button" className="text-button" onClick={() => { setDraft(failedDraft); setFailedDraft(undefined); }}>Restore</button>
+						<button type="button" className="text-button" onClick={() => setFailedDraft(undefined)}>Dismiss</button>
+					</div>
+				) : null}
 			</form>
 		</div>
 	);

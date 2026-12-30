@@ -7,6 +7,7 @@ import {
 	Search,
 	Settings2,
 	Save,
+	Server,
 	Play,
 	Image,
 } from "lucide-react";
@@ -21,10 +22,12 @@ import {
 	readSettings,
 	applySettings,
 	reconnectMcpServer,
+	refreshProviders,
 	type SettingsScope,
 	saveSettings,
 	settingsQueryKey,
 } from "./settingsClient";
+import { ModelsWorkbench, type ModelsTab } from "./modelsWorkbench";
 import { SettingsField } from "./settingsFields";
 import { prepareSettingsChanges, type SettingDraft, type SettingsDraft } from "./settingsDraft";
 import "./settings.css";
@@ -37,6 +40,21 @@ import {
 	sections,
 } from "./settingsSections";
 
+
+function mcpErrorDescription(code: string): string {
+	switch (code) {
+		case "timeout":
+			return "Connection timed out. Check network connectivity or increase the timeout, then reconnect.";
+		case "auth_failed":
+			return "Authentication failed (HTTP 401/403). Check the configured credentials or headers, then reconnect.";
+		case "http_error":
+			return "Remote MCP server returned an HTTP error. Check the server URL and status, then reconnect.";
+		case "unreachable":
+			return "Server could not be reached. Check the command, URL, or network/proxy settings, then reconnect.";
+		default:
+			return "Connection failed. Check the command or URL and credentials, then reconnect.";
+	}
+}
 
 export function McpRuntimeStatus(props: {
 	runtime: SettingsReadDTO["mcp_runtime"];
@@ -77,8 +95,7 @@ export function McpRuntimeStatus(props: {
 							) : null}
 							{server.error_code ? (
 								<span className="mcp-connection-error">
-									Connection failed. Check the command or URL and credentials,
-									then reconnect.
+									{mcpErrorDescription(server.error_code)}
 								</span>
 							) : null}
 						</li>
@@ -208,6 +225,9 @@ export function SettingsPage(props: { onClose: () => void }) {
 		}
 	});
 	const [section, setSection] = useState<Section>("models");
+	const [modelsTab, setModelsTab] = useState<ModelsTab>(() =>
+		scope === "project" ? "project" : "global",
+	);
 	const [search, setSearch] = useState("");
 	const [drafts, setDrafts] = useState<Record<SettingsScope, SettingsDraft>>({
 		global: emptyDraft(),
@@ -306,10 +326,29 @@ export function SettingsPage(props: { onClose: () => void }) {
 			void query.refetch();
 		},
 	});
+	const refreshProvidersMutation = useMutation({
+		mutationFn: () => refreshProviders(),
+		onMutate: () => client.cancelQueries({ queryKey: settingsQueryKey }),
+		onSuccess: async (next) => {
+			await client.cancelQueries({ queryKey: settingsQueryKey });
+			client.setQueryData(settingsQueryKey, next);
+			setError("");
+			setNotice("Provider model lists refreshed.");
+		},
+		onError: (reason) => {
+			setError(
+				reason instanceof Error
+					? reason.message
+					: "Unable to refresh provider models.",
+			);
+			setNotice("");
+		},
+	});
 	const busy =
 		mutation.isPending ||
 		applyMutation.isPending ||
 		reconnectMutation.isPending ||
+		refreshProvidersMutation.isPending ||
 		data?.runtime?.state === "applying";
 
 	useEffect(() => {
@@ -335,17 +374,25 @@ export function SettingsPage(props: { onClose: () => void }) {
 		if (confirmClose) closeRef.current?.focus();
 	}, [confirmClose]);
 
-	function changeField(key: string, draft: SettingDraft) {
+	function changeFieldForScope(
+		targetScope: SettingsScope,
+		key: string,
+		draft: SettingDraft,
+	) {
 		if (!data || busy) return;
 		setDrafts((previous) => ({
 			...previous,
-			[scope]: {
-				revision: previous[scope].revision ?? data.scopes[scope].revision,
-				fields: { ...previous[scope].fields, [key]: draft },
+			[targetScope]: {
+				revision:
+					previous[targetScope].revision ?? data.scopes[targetScope].revision,
+				fields: { ...previous[targetScope].fields, [key]: draft },
 			},
 		}));
 		setError("");
 		setNotice("");
+	}
+	function changeField(key: string, draft: SettingDraft) {
+		changeFieldForScope(scope, key, draft);
 	}
 	const hasPendingSettings = Boolean(data?.restart_required || data?.runtime?.state === "pending");
 	const showsApply = hasPendingSettings || applyMutation.isPending || data?.runtime?.state === "applying";
@@ -532,39 +579,66 @@ export function SettingsPage(props: { onClose: () => void }) {
 							className="settings-scope-tabs"
 							aria-label="Configuration scope"
 						>
-							{(["global", "project"] as const).map((item) => (
+							{section === "models" && !normalizedSearch ? (
 								<button
 									type="button"
-									key={item}
-									aria-pressed={scope === item}
-									className={scope === item ? "selected" : ""}
+									key="providers"
+									aria-pressed={modelsTab === "providers"}
+									className={modelsTab === "providers" ? "selected" : ""}
 									disabled={busy}
 									onClick={() => {
-										setScope(item);
+										setModelsTab("providers");
+										setScope("global");
 										setError("");
 										setNotice("");
 									}}
 								>
-									{item === "global" ? (
-										<Globe2 size={15} />
-									) : (
-										<FolderOpen size={15} />
-									)}
-									{item === "global" ? "Global" : "Project"}
-									{Object.keys(drafts[item].fields).length ? (
-										<span
-											className="settings-draft-dot"
-											role="img"
-											aria-label="Unsaved changes"
-										/>
-									) : null}
+									<Server size={15} />
+									Providers & Aliases
 								</button>
-							))}
+							) : null}
+							{(["global", "project"] as const).map((item) => {
+								const isSelected =
+									section === "models" && !normalizedSearch
+										? modelsTab === item
+										: scope === item;
+								return (
+									<button
+										type="button"
+										key={item}
+										aria-pressed={isSelected}
+										className={isSelected ? "selected" : ""}
+										disabled={busy}
+										onClick={() => {
+											setScope(item);
+											setModelsTab(item);
+											setError("");
+											setNotice("");
+										}}
+									>
+										{item === "global" ? (
+											<Globe2 size={15} />
+										) : (
+											<FolderOpen size={15} />
+										)}
+										{item === "global" ? "Global" : "Project"}
+										{Object.keys(drafts[item].fields).length ? (
+											<span
+												className="settings-draft-dot"
+												role="img"
+												aria-label="Unsaved changes"
+											/>
+										) : null}
+									</button>
+								);
+							})}
 						</fieldset>
 						<span className="settings-scope-description">
-							{scope === "global"
-								? "Defaults for every project"
-								: "Inherit Global unless overridden"}
+							{section === "models" && !normalizedSearch && modelsTab === "providers"
+								? "Configure Local OAuth, custom URLs, API keys, and model aliases"
+								: scope === "global"
+									? "Global defaults for all projects"
+									: "Inherit Global unless overridden in this project"}
 						</span>
 					</div> : null}
 					<div className="settings-scroll" ref={scrollRef}>
@@ -675,13 +749,27 @@ export function SettingsPage(props: { onClose: () => void }) {
 												<p>
 													Project <code>{data.skill_paths.project}</code>
 												</p>
+												<p>
+													Project local <code>{data.skill_paths.projectLocal}</code>
+												</p>
 												<span>
-													Both folders are enabled by default. Place each skill
+													These folders are enabled by default. Place each skill
 													in its own folder with a SKILL.md file.
 												</span>
 											</div>
 										) : null}
-										{groupFields(fields).map((group) => (
+										{item.id === "models" && !normalizedSearch && data ? (
+											<ModelsWorkbench
+												tab={modelsTab}
+												data={data}
+												globalDrafts={drafts.global.fields}
+												projectDrafts={drafts.project.fields}
+												busy={busy}
+												refreshingProviders={refreshProvidersMutation.isPending}
+												onChangeField={changeFieldForScope}
+												onRefreshProviders={() => refreshProvidersMutation.mutate()}
+											/>
+										) : groupFields(fields).map((group) => (
 											<SettingsGroup
 												key={group.name}
 												name={group.name}

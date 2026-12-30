@@ -14,7 +14,7 @@ import { resumeQueuedFlowRun } from "../sessions/sessionExecutionCommands";
 import { checkOrphanAsyncSourcesAfterStartup } from "../runtime/orphanAsyncCheck";
 import { checkCaptainReminders } from "../runtime/reminderWatch";
 import { createConfiguredSkillContextFactory } from "../operations/skillCapability";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { warnIfRipgrepMissing } from "../../tools";
 import type {
@@ -23,7 +23,7 @@ import type {
 } from "../../config";
 import {
 	createTeammateRegistry,
-	ensureNimblingsGitignore,
+	lookupWorkspaceStoragePaths,
 	executionLimitsFromConfig,
 	loadProjectConfig,
 	resolveDefaultProductModelRuntimeConfig,
@@ -73,8 +73,8 @@ import {
 } from "../http/nodeListener";
 import { createProductImageRuntimeCapabilities } from "../settings/imageRuntimeCapabilities";
 import { createSettingsService, SettingsServiceError } from "../settings/settingsService";
-import { applyHostModelLimits, applyRemoteModelLimits, applySettingsModelLimits, type ModelLimitsOverrides } from "../../core";
-import { fetchCodexModelCatalog } from "../../codexAccount";
+import { applyHostModelLimits, applySettingsModelLimits, mergeRemoteModelLimits, type ModelLimitsOverrides } from "../../core";
+import { fetchCodexModelCatalog, readCodexModelCatalogCache } from "../../codexAccount";
 import { assertSettingsSessionIdle, createSettingsRuntimeGate, waitForSettingsRuntimeIdle } from "../settings/settingsRuntime";
 import { createInMemoryServerPushBus } from "../live";
 import { publishConversationTargetUpdated, publishFlowRunTargetUpdated } from "../live/publish";
@@ -88,6 +88,7 @@ import { createProductHostFlowRunScheduler } from "../runtime/runtimeKick";
 import { createDraftSessionAdmission } from "../../storage";
 import { createWorkspaceSessionCatalog } from "../../storage";
 import { createWorkspaceRouteHandler } from "../http/workspaceRoutes";
+import { createWorkspaceFileRouteHandler } from "../http/workspaceFileRoutes";
 import { createWorkspaceTeammateService } from "../settings/workspaceTeammateService";
 import { captureRuntimeModelSelection } from "../settings/modelSelection";
 import { resolveRuntimeModelRefs } from "../../model";
@@ -182,6 +183,8 @@ export type StartNimblingsServerInput = {
 	>[0]["aiNodeRecordingRequestMatchKey"];
 	/** Replay-only shell ownership seam; absent during ordinary product startup. */
 	shellSupervisor?: ShellProcessSupervisor;
+	/** Replay/embedding-only managed scratch root override; normal startup uses OS tmpdir. */
+	scratchBaseDir?: string;
 	/** Replay-only File mutation boundary; absent during ordinary product startup. */
 	replayMutationBoundary?: FileSystemToolHandlersInput["replayMutationBoundary"];
 	/** Replay-only close policy; waits for runtime quiescence before returning. */
@@ -404,8 +407,6 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const sessionId = lazy ? requestedInitialId : requestedInitialId ?? DEFAULT_SESSION_ID;
 	const workspaceRoot = resolve(input.workspaceRoot ?? process.cwd());
 	const nimblingsDir = join(workspaceRoot, ".nimblings");
-	mkdirSync(nimblingsDir, { recursive: true });
-	ensureNimblingsGitignore(nimblingsDir);
 	let config = await loadProjectConfig({
 		projectRoot: workspaceRoot,
 		configPath: input.configPath,
@@ -512,6 +513,9 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const graphLayoutEngine = createDotLayoutEngine();
 	const sessions = new Map<string, ProductSessionRuntime>();
 	const openingSessions = new Map<string, Promise<ProductSessionRuntime>>();
+	if (!input.modelAdapters && input.liveProviderCalls !== false) {
+		await settingsService.warmupProviderCatalog?.();
+	}
 	// Transfer accepted storage ownership before asynchronous context construction.
 	const openingDbs = new Map<string, SessionDbHandle>();
 	const getOpenDb = (id: string) => sessions.get(id)?.db ?? openingDbs.get(id);
@@ -658,6 +662,11 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				sessionCreationService,
 				shellSupervisor: replacement?.previous.context.shellProcessSnapshotSource instanceof ShellProcessSupervisor
 					? replacement.previous.context.shellProcessSnapshotSource : input.shellSupervisor,
+				...(replacement?.previous.context.scratchManager
+					? { scratchManager: replacement.previous.context.scratchManager }
+					: input.scratchBaseDir
+						? { scratchBaseDir: input.scratchBaseDir }
+						: {}),
 				extraHandlers: createFileSystemToolHandlers({
 					defaultCwd: workspaceRoot,
 					replayMutationBoundary: input.replayMutationBoundary,
@@ -836,6 +845,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	try {
 		listener = await listenAppServerNodeHttpServer(initial?.context, {
 			...listenerInput(input, replayCancellationSignal), settingsService, settingsRuntimeGate,
+			workspaceFileRoute: createWorkspaceFileRouteHandler({ projectRoot: workspaceRoot }),
 			workspaceRoute: createWorkspaceRouteHandler({
 				projectRoot: workspaceRoot,
 				allowDrafts: lazy, initialDraftSessionId: lazy && !initial ? sessionId : undefined,
@@ -1002,14 +1012,16 @@ async function applyCodexModelCatalogLimits(
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 5_000);
 	try {
-		const catalog = await fetchCodexModelCatalog({ signal: controller.signal });
+		const live = await fetchCodexModelCatalog({ signal: controller.signal });
+		const catalog = live.ok ? live : readCodexModelCatalogCache();
 		if (!catalog.ok) {
-			console.warn(`[nimblings] Model catalog unavailable; using built-in model limits. ${catalog.message}`);
+			console.warn(`[nimblings] Model catalog unavailable; using built-in model limits. ${live.ok ? catalog.message : live.message}`);
 			return;
 		}
-		applyRemoteModelLimits(catalog.models);
+		mergeRemoteModelLimits(catalog.models, "openai");
 		const current = catalog.models.find((model) => model.model_id === modelRuntime.config?.defaultModelId);
-		console.log(`Model catalog: ${catalog.models.length} models from Codex ChatGPT${current?.context_window ? ` (${current.model_id}: ${current.context_window.toLocaleString("en-US")} token window)` : ""}.`);
+		const sourceLabel = live.ok ? "Codex ChatGPT" : "local Codex cache";
+		console.log(`Model catalog: ${catalog.models.length} models from ${sourceLabel}${current?.context_window ? ` (${current.model_id}: ${current.context_window.toLocaleString("en-US")} token window)` : ""}.`);
 	} catch (error) {
 		console.warn(`[nimblings] Model catalog unavailable; using built-in model limits. ${error instanceof Error ? error.message : String(error)}`);
 	} finally {
@@ -1038,8 +1050,8 @@ function persistedSessionExists(
 	sessionId: string,
 ): boolean {
 	if (!isProductSessionId(sessionId)) return false;
-	const sessionsDir = join(workspaceRoot, ".nimblings", "sessions");
-	if (!existsSync(sessionsDir)) return false;
+	const sessionsDir = lookupWorkspaceStoragePaths(workspaceRoot)?.sessionsDir;
+	if (!sessionsDir || !existsSync(sessionsDir)) return false;
 	const expectedName = `${sessionId}.sqlite`;
 	return readdirSync(sessionsDir, { withFileTypes: true }).some(
 		(entry) => entry.isFile() && entry.name === expectedName,
@@ -1061,8 +1073,8 @@ function assertNoCaseVariantSessionDb(
 	workspaceRoot: string,
 	sessionId: string,
 ): void {
-	const sessionsDir = join(workspaceRoot, ".nimblings", "sessions");
-	if (!existsSync(sessionsDir)) return;
+	const sessionsDir = lookupWorkspaceStoragePaths(workspaceRoot)?.sessionsDir;
+	if (!sessionsDir || !existsSync(sessionsDir)) return;
 	const expectedName = `${sessionId}.sqlite`;
 	const alias = readdirSync(sessionsDir, { withFileTypes: true }).find(
 		(entry) =>
@@ -1113,7 +1125,7 @@ class UnconfiguredModelProviderAdapter implements ModelProviderAdapter {
 			error: {
 				code: "adapter_configuration_error",
 				message:
-					"Model runtime is not configured. Add models config to .nimblings/config.json before running AI work.",
+					"Model runtime is not configured. Add models config to .nimblings/project.json or ~/.nimblings/config.json before running AI work.",
 				retryable: false,
 				provider_id: input.request.model.provider_id,
 				model_id: input.request.model.model_id,

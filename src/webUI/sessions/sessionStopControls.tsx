@@ -148,11 +148,11 @@ export function SessionStopButtons(props: { sessionId: string; session?: Session
 	return (
 		<>
 			<span className="session-stop-buttons">
-				<button type="button" className={`text-button session-stop-action${failed ? " danger" : ""}`} data-testid="session-stop" disabled={disabled} title={why ?? "Stop every agent's current reply and cancel the FlowRun. Background shells and reminders keep running."} onClick={open("stop")}>
-					<Square size={14} /><span>Stop</span>
+				<button type="button" className={`text-button session-stop-action session-control-icon-btn${failed ? " danger" : ""}`} data-testid="session-stop" disabled={disabled} aria-label="Stop" title={why ?? "Stop — Stop every agent's current reply and cancel the FlowRun. Background shells and reminders keep running."} onClick={open("stop")}>
+					<Square size={13} aria-hidden="true" /><span className="sr-only">Stop</span>
 				</button>
-				<button type="button" className={`text-button session-stop-action${failed ? " danger" : ""}`} data-testid="session-kill" disabled={disabled} title={why ?? "Stop everything, and also kill background shells and remove all reminders."} onClick={open("kill")}>
-					<Skull size={14} /><span>Kill</span>
+				<button type="button" className={`text-button session-stop-action session-control-icon-btn${failed ? " danger" : ""}`} data-testid="session-kill" disabled={disabled} aria-label="Kill" title={why ?? "Kill — Stop everything, and also kill background shells and remove all reminders."} onClick={open("kill")}>
+					<Skull size={14} aria-hidden="true" /><span className="sr-only">Kill</span>
 				</button>
 			</span>
 			{killRunning ? <span className="muted session-stop-note">A Kill is still running; Stop and Kill wait for it.</span> : null}

@@ -33,6 +33,7 @@ type CaptainTurnService
 import { type JsonObject, type JsonValue, materializeUserVisibleRuntimeText } from "../../core";
 import type { ModelInputContentPart } from "../../core";
 import { baselineContextVersions, deliverTurnNotices, deliverRuntimeNoticesForTurn, readToolResultFollowups, rebaseTurnContext, receivedContextChanges, settleTurnContext } from "../../execution";
+import { turnScratchScopeKey } from "../../tools";
 import { ExecutionIntentionalYieldError, isExecutionIntentionalYieldError, SESSION_RUNTIME_CLOSING_MESSAGE } from "../../execution";
 import { isDurableModelCallIntentionalYieldError, modelFinalText, ModelEmptyResponseError } from "../../model";
 import { ModelContextBudgetError, type ModelContextBudgetDetail, contextToolResultSource, estimateContextItemTokens, estimateModelRequestFixedParts, estimateModelRequestInputTokens, estimateModelRequestProjectContextTokens, markToolResultBatch, markRequiredContextItem, type ModelInputItem, type ToolResultFollowupSnapshot } from "../../modelContext";
@@ -356,9 +357,30 @@ class CaptainTurnRound {
 	countedUpdateAfterSave!: boolean;
 }
 
+const TERMINAL_CAPTAIN_TURN_STATUSES: ReadonlySet<string> = new Set([
+	"completed",
+	"failed",
+	"cancelled",
+	"interrupted",
+]);
+
 function runCaptainMessage(input: CaptainTurnInput): Promise<CaptainUserMessageServiceResult> {
 	const owner = new CaptainTurnOwner(input);
-	return runModelTurn(owner);
+	return runModelTurn(owner).finally(() => {
+		const scratchManager = input.input.context.scratchManager;
+		const turnId = input.persisted.turnId;
+		if (!scratchManager || !turnId) return;
+		try {
+			const row = input.input.context.db.sqlite
+				.prepare("SELECT status FROM turns WHERE turn_id=?")
+				.get(turnId) as { status: string } | undefined;
+			if (row && TERMINAL_CAPTAIN_TURN_STATUSES.has(row.status)) {
+				scratchManager.endScope(turnScratchScopeKey(turnId));
+			}
+		} catch {
+			// Best effort: DB may be closing; Session close runs disposeAll().
+		}
+	});
 }
 
 class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceResult, CaptainTurnResponse> {
@@ -545,8 +567,12 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 		// the service default and may change between calls of one Turn, so it is re-read before every call.
 		const readEffectiveCaptainModel = () => {
 			const override = readConversationModelOverride(input.input.context.db.session.db_path, this.conversationId);
-			return override.model_id && override.model_id !== this.captainAgentService.model.model_id
-				? { ...this.captainAgentService.model, model_id: override.model_id } : this.captainAgentService.model;
+			const nextProviderId = override.provider_id ?? this.captainAgentService.model.provider_id;
+			const nextModelId = override.model_id ?? this.captainAgentService.model.model_id;
+			return nextProviderId !== this.captainAgentService.model.provider_id ||
+				nextModelId !== this.captainAgentService.model.model_id
+				? { ...this.captainAgentService.model, provider_id: nextProviderId, model_id: nextModelId }
+				: this.captainAgentService.model;
 		};
 		let effectiveCaptainModel = readEffectiveCaptainModel();
 		const limitsFor = (model: typeof effectiveCaptainModel) => model === this.captainAgentService.model
@@ -562,7 +588,10 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 		/** Re-read the conversation's model before a call and refresh its limits when it changes. */
 		const refreshCaptainBudget = (): void => {
 			const next = readEffectiveCaptainModel();
-			if (next.model_id === effectiveCaptainModel.model_id) return;
+			if (
+				next.provider_id === effectiveCaptainModel.provider_id &&
+				next.model_id === effectiveCaptainModel.model_id
+			) return;
 			effectiveCaptainModel = next;
 			modelLimits = limitsFor(next);
 			compactionThresholdTokens = thresholdFor(modelLimits);

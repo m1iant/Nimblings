@@ -43,7 +43,7 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("project and bundled Graph template catalog", () => {
-	it("lists compact ranked metadata, supports Chinese keywords, and returns bodies only on demand", async () => {
+	it("lists compact ranked metadata, supports keyword search, and returns bodies only on demand", async () => {
 		const catalog = createGraphTemplateCatalog(project, builtin);
 		const result = await catalog.list("repeat");
 		expect(result).toMatchObject({ total: 1, items: [{ id: "step", source: "builtin", version: expect.stringMatching(/^[a-f0-9]{12}$/) }] });
@@ -170,4 +170,23 @@ describe("project and bundled Graph template catalog", () => {
 		expect(result.diagnostics).toMatchObject([{ line: 7, template: "lane", instance: 1, message: expect.stringContaining("unknown field reads_variables") }, { line: 8, instance: 2 }]);
 		expect((await catalog.list()).diagnostics).toHaveLength(1);
 	});
+});
+
+it("prefers frozen, local, team and bundled versions in order and protects local ids", async () => {
+	const catalog = createGraphTemplateCatalog(project, builtin);
+	const frozen = await catalog.get("step");
+	const local = join(project, ".nimblings/graphTemplates.local");
+	const team = join(project, ".nimblings/graphTemplates");
+	for (const dir of [team, local]) await mkdir(dir, { recursive: true });
+	await writeFile(join(team, "step.yaml"), fixtureYaml(template("step", "team")));
+	const shared = await catalog.get("step");
+	await writeFile(join(local, "step.yaml"), fixtureYaml(template("step", "personal")));
+	expect((await catalog.get("step")).source).toBe("local");
+	expect((await catalog.list()).items).toMatchObject([{ source: "local", summary: "personal" }]);
+	expect((await catalog.get("step@" + shared.snapshot.version)).source).toBe("project");
+	expect((await catalog.get("step", { step: frozen.snapshot })).source).toBe("snapshot");
+	await writeFile(join(local, "mine.yaml"), fixtureYaml(template("mine")));
+	await expect(catalog.save(template("mine"))).rejects.toThrow(/already exists/);
+	await catalog.save(template("shared"));
+	expect(await readFile(join(project, ".nimblings/.gitignore"), "utf8")).toContain("!/graphTemplates/");
 });

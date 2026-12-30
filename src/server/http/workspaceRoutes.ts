@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { methodNotAllowedWithAllowHeader } from "./errorResponses";
 import { type IncomingMessage } from "node:http";
 import { ConversationInputError, commandResultDTOSchema, conversationInputText, idSchema } from "../../core";
-import { DURABLE_SESSION_ID_PATTERN, type createDraftSessionAdmission, type createWorkspaceSessionCatalog, resolveSessionDbRef } from "../../storage";
+import { DURABLE_SESSION_ID_PATTERN, type createDraftSessionAdmission, type createWorkspaceSessionCatalog, lookupSessionDbRef, resolveSessionDbRef } from "../../storage";
 import { type ModelSelectionDTO } from "../settings/modelSelectionContracts";
 import { withConversationModelSelection } from "../settings/modelSelection";
 import { saveConversationModelSelection } from "../settings/modelSelectionCommands";
@@ -40,6 +41,10 @@ export function createWorkspaceRouteHandler(input: {
 			if (route.method !== "GET") return methodNotAllowedWithAllowHeader("GET");
 			return jsonResponse(200, {
 				status: "ok",
+				...(input.projectRoot ? {
+					workspace_root: input.projectRoot,
+					workspace_scope: createHash("sha256").update(input.projectRoot).digest("hex"),
+				} : {}),
 				captain_model_selection: input.captainModelSelection(),
 				...(input.initialDraftSessionId &&
 					input.catalog.read(input.initialDraftSessionId, () => true) ===
@@ -150,9 +155,10 @@ export function createWorkspaceRouteHandler(input: {
 			if (s[3] !== "conversation_captain") return jsonResponse(404, { status: "not_found", code: "conversation_not_found" });
 			if (route.method !== "GET" && route.method !== "PATCH") return methodNotAllowedWithAllowHeader("GET, PATCH");
 			if (route.query.size) return invalid("Model selection does not accept query fields.");
-			const dbPath = resolveSessionDbRef({ project_root: input.projectRoot, session_id: sessionId }).db_path;
+			const target = { project_root: input.projectRoot, session_id: sessionId };
+			const dbPath = (route.method === "GET" ? lookupSessionDbRef(target) : resolveSessionDbRef(target))?.db_path;
 			const selection = withConversationModelSelection(dbPath, sessionId, "conversation_captain", input.captainModelSelection());
-			if (route.method === "GET") return jsonResponse(200, { status: "ok", model_selection: selection });
+			if (!dbPath || route.method === "GET") return jsonResponse(200, { status: "ok", model_selection: selection });
 			const body = await readJsonBody(request);
 			if (body.error) return body.error;
 			return saveConversationModelSelection({ dbPath, selection, body: body.value });

@@ -12,6 +12,7 @@ export type ModelSelectionTarget = {
 };
 export type ModelSelectionChange = {
 	expected_revision: number;
+	provider_id?: string | null;
 	model_id: string | null;
 	reasoning_effort: string | null;
 };

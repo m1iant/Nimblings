@@ -24,7 +24,7 @@ nodes:
     loop_label: Fix failing tests
     nonzero_exit: result
     command: |
-      mkdir -p .nimblings/work/fix-tests; npm test > .nimblings/work/fix-tests/test.log 2>&1; s=$?; grep -E 'FAIL' .nimblings/work/fix-tests/test.log | head -n 30; exit $s
+      mkdir -p "$NIMBLINGS_RUN_DIR/out/fix-tests"; f="$(mktemp "$NIMBLINGS_RUN_DIR/out/fix-tests/test-XXXXXX")"; npm test > "$f" 2>&1; s=$?; echo "Full log at @run/in/fix-tests/$(basename "$f")"; grep -E 'FAIL' "$f" | head -n 30; exit $s
   passed_1:
     kind: DecisionNode
     label: Go on when the tests pass, retry within the budget, or stop
@@ -41,7 +41,7 @@ nodes:
       const n = (ctx.variables.get("attempts") ?? 0) + 1;
       ctx.variables.set("attempts", n);
       const r = ctx.handoff as any;
-      return \`Attempt \${n}. Failing tests:\\n\${r && r.text ? r.text : "(none printed)"}\\nFull log: .nimblings/work/fix-tests/test.log\`;
+      return \`Attempt \${n}. Failing tests:\\n\${r && r.text ? r.text : "(none printed)"}\`;
   fix_1:
     kind: AINode
     label: Fix the code so the failing tests pass
@@ -112,7 +112,7 @@ templates:
         label: Write the task for the file lane <%_n_%> took
         code: |
           const file = ctx.handoffText ?? "";
-          return \`Summarize \${file} in five sentences into .nimblings/work/summaries/\${file.replace(/\\//g, "_")}.md.\`;
+          return \`Summarize \${file} in five sentences into @run/out/summaries/\${file.replace(/\\//g, "_")}.md.\`;
       summarize_<%_n_%>:
         kind: AINode
         label: Summarize the file named in the message
@@ -262,7 +262,7 @@ describe("Graph source (YAML)", () => {
 		const parsed = parseGraphSource(text);
 		expect(parsed.ok).toBe(true);
 		const has2 = parsed.ok ? parsed.revision.draft_graph.nodes.find((node) => node.graph_node_id === "has_2")! : undefined;
-		expect((has2?.config as { code: string }).code).toContain("const t = `${ctx.handoffText}`; void '{{var.board}} <%_n_%> 2 ${{n}}';");
+		expect((has2?.config as { code: string } | undefined)?.code).toContain("const t = `${ctx.handoffText}`; void '{{var.board}} <%_n_%> 2 ${{n}}';");
 	});
 
 	it("exports a revision and reads it back to the same Graph", () => {

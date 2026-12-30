@@ -328,6 +328,7 @@ export function createExecutionServices(deps: ExecutionServicesDeps): {
 		loadedSkillFragmentProvider: resolvedDeps.loadedSkillFragmentProvider,
 		beforeFlowExecutionStart: resolvedDeps.beforeFlowExecutionStart,
 		afterFlowExecutionStart: resolvedDeps.afterFlowExecutionStart,
+		scratchManager: resolvedDeps.scratchManager,
 		modelCancellationRegistry: resolvedDeps.modelCancellationRegistry,
 		aiNodeTurnRunner: resolvedDeps.aiNodeTurnRunner,
 		toolInvocationService: resolvedDeps.toolInvocationService,
@@ -401,6 +402,7 @@ type ExecutionServiceDependencies = Pick<
 	| "runtimeLimits"
 	| "beforeFlowExecutionStart"
 	| "afterFlowExecutionStart"
+	| "scratchManager"
 >;
 
 export type CreateAINodeExecutionServicesInput =
@@ -473,6 +475,7 @@ export function createAINodeExecutionServices(
 	const toolRuntimeBuild =
 		createRuntimeToolCapabilityManifest(toolRuntimeInput);
 	const toolInvocationService = createToolInvocationService({
+		scratchManager: input.scratchManager,
 		registry: createToolRegistry(toolRuntimeBuild.handlers, {
 			runtime_capability_id_by_tool_id:
 				toolRuntimeBuild.manifest.runtime_capability_id_by_tool_id,
@@ -592,6 +595,7 @@ export function createAINodeExecutionServices(
 		skillCandidateProvider: input.agentSkillCandidateProvider,
 		loadedSkillFragmentProvider: input.agentLoadedSkillFragmentProvider,
 		policyResolver: input.policyResolver,
+		scratchManager: input.scratchManager,
 	});
 	const executionServices = createExecutionServices({
 		...input,

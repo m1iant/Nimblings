@@ -172,9 +172,26 @@ const messageRehypePlugins = Object.entries(defaultRehypePlugins).map(([name, pl
 	name === "sanitize" ? sanitizeKeepingHeadingDepth(plugin) : plugin);
 const staticMessageRehypePlugins = [rehypeHeadingDepth, ...messageRehypePlugins];
 
-export function MessageContent(props: { text: string; streaming?: boolean }) {
+export function MessageContent(props: {
+	text: string;
+	streaming?: boolean;
+	baseDir?: string;
+}) {
 	const [tracker] = useState(createHeadingTracker);
 	const streaming = props.streaming === true;
+	const baseDir = props.baseDir;
+	const remarkPlugins = useMemo(
+		() =>
+			baseDir
+				? [
+						...Object.values(defaultRemarkPlugins),
+						[remarkWorkspaceFileReferences, { baseDir }] as NonNullable<
+							BlockProps["remarkPlugins"]
+						>[number],
+					]
+				: messageRemarkPlugins,
+		[baseDir],
+	);
 	return (
 		<div className="message-content">
 			<HeadingTrackerContext.Provider value={tracker}>
@@ -192,7 +209,7 @@ export function MessageContent(props: { text: string; streaming?: boolean }) {
 					parseMarkdownIntoBlocksFn={tracker.parse}
 					plugins={messageMarkdownPlugins}
 					rehypePlugins={streaming ? messageRehypePlugins : staticMessageRehypePlugins}
-					remarkPlugins={messageRemarkPlugins}
+					remarkPlugins={remarkPlugins}
 					remend={messageMarkdownRemend}
 				>
 					{props.text}

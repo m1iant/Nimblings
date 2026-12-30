@@ -84,6 +84,7 @@ export async function closeProductSessionRuntime(
 	phase("drainer and Captain settled", `drainer=${drainerStopResult} captain=${captainStopped ? "idle" : "busy"}`);
 	if (drainerStopResult === "stopped" && agentStopResult?.status === "stopped" && captainStopped && cleanupErrors.length === 0) {
 		await closePhase(`${input.sessionId} shell exit observer`, () => runtime.context.shellProcessExitObserver?.close());
+		runtime.context.scratchManager?.disposeAll();
 		detachWorkspaceMcpContext(runtime.context);
 		completeSessionRuntimeClose(runtime.db);
 		await closePhase(`${input.sessionId} database`, () => closeSessionDb(runtime.db));
@@ -127,6 +128,7 @@ async function closeReplayProductSessionRuntime(
 		stopSubagents: () => runtime.agentRuntime.stop(),
 		waitForSubagents: () => runtime.agentRuntime.waitForIdle(),
 		cleanupShell: () => cleanupProductSessionShellProcesses(runtime.context),
+		disposeScratch: () => runtime.context.scratchManager?.disposeAll(),
 		async closeDatabase() {
 			await runtime.context.captainInteractionService?.waitForIdle?.();
 			await runtime.context.shellProcessExitObserver?.close();
@@ -382,6 +384,7 @@ export async function settleReplaySessionCloseTasks(tasks: {
 	stopSubagents(): Promise<unknown>;
 	waitForSubagents(): Promise<unknown>;
 	cleanupShell(): Promise<unknown>;
+	disposeScratch?: () => void;
 	closeDatabase(): Promise<unknown>;
 }): Promise<void> {
 	const failures: unknown[] = [];
@@ -400,6 +403,13 @@ export async function settleReplaySessionCloseTasks(tasks: {
 		Promise.resolve().then(tasks.cleanupShell),
 	]);
 	failures.push(...rejectedReasons(shell));
+	if (failures.length === 0) {
+		try {
+			tasks.disposeScratch?.();
+		} catch (error) {
+			failures.push(error);
+		}
+	}
 	const database = await Promise.allSettled([
 		Promise.resolve().then(tasks.closeDatabase),
 	]);

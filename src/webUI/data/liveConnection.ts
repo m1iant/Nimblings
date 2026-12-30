@@ -16,6 +16,8 @@ type LiveSource = {
 /** One connection and retry timer. A closed/frozen source can never publish into its replacement. */
 export function createLiveConnection(input: {
 	sessionId: string;
+	initialCursor?: string;
+	onCursorChange?(cursor: string | undefined): void;
 	connect(url: string): LiveSource;
 	status(status: LiveStatus): void;
 	refresh(): Promise<unknown>;
@@ -26,7 +28,11 @@ export function createLiveConnection(input: {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 	let silenceTimer: ReturnType<typeof setTimeout> | undefined;
-	let cursor: string | undefined;
+	let cursor: string | undefined = input.initialCursor;
+	const setCursor = (next: string | undefined) => {
+		cursor = next;
+		input.onCursorChange?.(next);
+	};
 	let frozen = false;
 	let disposed = false;
 	let connected = false;
@@ -156,10 +162,10 @@ export function createLiveConnection(input: {
 				)
 					return;
 				if (push.kind === "heartbeat") return;
-				cursor = push.server_message_id;
+				setCursor(push.server_message_id);
 				if (push.kind === "server_notice") {
 					input.clear();
-					cursor = undefined;
+					setCursor(undefined);
 					input.status("Reload needed");
 					refresh();
 				} else input.push(push);

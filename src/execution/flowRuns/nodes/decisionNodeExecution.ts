@@ -1,4 +1,4 @@
-import type { GraphNode } from "../../../graph";
+import { visibleVariablesForNode, type GraphNode } from "../../../graph";
 import { assertSessionRuntimeOpen } from "../../../storage";
 import {
 	completeDecisionNode,
@@ -14,7 +14,7 @@ import { evaluateOutputGuard, typeScriptInputsWithTypedViews } from "./guardRunt
 import { nodeExceptionValue } from "./nodeException";
 import { selectDecisionEdge } from "./nodeRuntimeValues";
 import { readFlowRun } from "../flowRunReaders";
-import { readFlowRunVariableValues } from "./flowVariableValues";
+import { readScopedFlowRunVariableValues } from "./flowVariableValues";
 import type { NodeExecutionInput } from "./nodeExecutionInput";
 import { incomingHandoffValue } from "./nodeIncomingResults";
 
@@ -42,6 +42,7 @@ export async function executeDecisionNode(
 	let outcome: Awaited<
 		ReturnType<TypeScriptExecutionService["runTypeScriptDecision"]>
 	>;
+	const visible = visibleVariablesForNode(node, input.graph.contract.variables);
 	try {
 		outcome = await service.runTypeScriptDecision({
 			code: node.config.code,
@@ -50,19 +51,17 @@ export async function executeDecisionNode(
 				operationId: operation.typescript_execution_id,
 			},
 			compileBindings: {
-				variables: input.graph.contract.variables.map(({ name, type }) => ({
-					name,
+				variables: visible.map(({ localName, type }) => ({
+					name: localName,
 					type,
 				})),
-				readableVariables: input.graph.contract.variables.map(
-					(variable) => variable.name,
-				),
+				readableVariables: visible.map((variable) => variable.localName),
 				writableVariables: [],
 			},
 			handoffText: input.incoming.at(-1)?.resultText,
 			handoffValue: incomingHandoffValue(input.incoming),
 			inputs: typeScriptInputsWithTypedViews(input.incoming, input.typedViews),
-			variableSnapshot: readFlowRunVariableValues(input.deps.db, input.flowRunId),
+			variableSnapshot: readScopedFlowRunVariableValues(input.deps.db, input.flowRunId, node),
 			cancellation,
 		});
 	} catch (error) {

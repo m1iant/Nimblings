@@ -1,4 +1,4 @@
-import { isConversationReopenNoticePendingSync } from "../conversations/conversationReopenPolicy";
+import { readFlowRunNoticeReopenBlockSync } from "../conversations/conversationReopenPolicy";
 import { captainFlowRunTerminalCommandId } from "../../core";
 import { submitCommandOwned } from "../commands/commandStore";
 import { appendAcceptedItemInTx } from "../conversations/conversationItemWriter";
@@ -101,7 +101,8 @@ function queueBlockerInTx(source: Source, flowRunId: string): { reason: "not_owe
 	// A Kill that has not finished its cleanup starts nothing new, a notice Turn included.
 	if (readSessionKillInProgressSync(source)) return { reason: "kill_in_progress", conversation_id: conversationId };
 	// A Session-wide Stop or Kill holds the end of a Flow that existed when it asked back until Captain's next real input (session-stop-deferral.ts).
-	if (isConversationReopenNoticePendingSync(source, conversationId) || isFlowRunTerminalDeferredSync(source, conversationId, flowRunId)) return { reason: "deferred", conversation_id: conversationId };
+	const reopenBlocked = Boolean(readFlowRunNoticeReopenBlockSync(source, flowRunId, conversationId));
+	if (reopenBlocked || isFlowRunTerminalDeferredSync(source, conversationId, flowRunId)) return { reason: "deferred", conversation_id: conversationId };
 	if (readCaptainFlowRunWatchSync(source, flowRunId).live) return { reason: "captain_waiting", conversation_id: conversationId };
 	// A running Turn reads the news before its next request, or the hook after the Turn queues it.
 	if (captainTurnIsRunning(source, conversationId)) return { reason: "captain_turn_active", conversation_id: conversationId };

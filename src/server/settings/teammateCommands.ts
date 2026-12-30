@@ -1,6 +1,10 @@
 import type { TeammateMutationContext, TeammateRegistry } from "../../config";
 import { type CommandResultDTO } from "../../core";
-import { teammateModelSelection, currentModelSelection } from "./modelSelection";
+import {
+	teammateModelSelection,
+	currentModelSelection,
+	validateTeammateModelSelection,
+} from "./modelSelection";
 import {
 	parseTeammateCreateRouteBody,
 	parseTeammateDeleteRouteBody,
@@ -251,6 +255,17 @@ export async function createTeammateCommand(
 	const projectRoot = resolveTeammateProjectRoot(context, input.projectRoot);
 	try {
 		const registry = requireTeammateRegistry(context);
+		const validation = validateTeammateModelSelection(context, {
+			model: input.model,
+			reasoningEffort: input.reasoningEffort,
+			validateExisting: true,
+		});
+		if (!validation.ok) {
+			const error = Object.assign(new Error(validation.message), {
+				code: validation.code,
+			});
+			throw error;
+		}
 		const teammate = await registry.create(
 			{
 				projectRoot,
@@ -295,6 +310,23 @@ export async function updateTeammateCommand(
 	const projectRoot = resolveTeammateProjectRoot(context, input.projectRoot);
 	try {
 		const registry = requireTeammateRegistry(context);
+		if (
+			input.patch.model !== undefined ||
+			input.patch.reasoningEffort !== undefined
+		) {
+			const existing = await registry.get(projectRoot, input.teammateId);
+			const validation = validateTeammateModelSelection(context, {
+				model: input.patch.model,
+				reasoningEffort: input.patch.reasoningEffort,
+				existing,
+			});
+			if (!validation.ok) {
+				const error = Object.assign(new Error(validation.message), {
+					code: validation.code,
+				});
+				throw error;
+			}
+		}
 		await registry.update(
 			{
 				projectRoot,

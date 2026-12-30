@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../config";
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, existsSync } from "node:fs";
 import {
@@ -9,7 +10,6 @@ import {
 	readdir,
 	realpath,
 	rm,
-	symlink,
 	writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -283,18 +283,13 @@ export function createProductionReplayResourceSandboxBackend(
 				for (const portGrant of portGrants) {
 					scope.declareAndGrantPort(portGrant);
 				}
-				await withAcquisitionBudget(
-					symlink(scope.ownedPaths.session, join(scope.ownedPaths.workspace, ".nimblings")),
-					request.abort_signal,
-					2_000,
-				);
 				binding = await createReplayResourceRuntimeBinding({
 					scope,
 					listener: productListener,
 					observation_interval_ms: input.observation_interval_ms,
 					host_environment: input.host_environment,
 					abort_signal: request.abort_signal,
-					shell_cwd_root_ids: ["workspace", "session"],
+					shell_cwd_root_ids: ["workspace"],
 				});
 				authority = createReplayResourceExecutionAuthority({
 					binding,
@@ -1171,9 +1166,10 @@ function defaultAttemptId(): string {
 
 function defaultOwnedPaths(identity: ReplayResourceIdentity): ReplayResourceOwnedPaths {
 	const prefix = `nimblings-replay-${identity.run_id}-${identity.attempt_id}`;
+	const workspace = join(tmpdir(), `${prefix}-workspace`);
 	return {
-		workspace: join(tmpdir(), `${prefix}-workspace`),
-		session: join(tmpdir(), `${prefix}-session`),
+		workspace,
+		session: ensureWorkspaceStoragePaths(workspace).workspaceDir,
 		home: join(tmpdir(), `${prefix}-home`),
 		tmpdir: join(tmpdir(), `${prefix}-tmpdir`),
 	};

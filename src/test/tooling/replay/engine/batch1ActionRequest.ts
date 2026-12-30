@@ -38,12 +38,17 @@ export function buildCaptainPromptRequest(state: CommandState & {
 	} };
 }
 
-/** The plain Teammate composer sends no requested_by; state still identifies its owner. */
+/** Unified Teammate composer sends structured input_content + command_result + requested_by. */
 export function buildTeammateQueueRequest(state: CommandState & {
 	conversation_id: string; text: unknown;
 }): AppServerRequest {
 	return { method: "POST", path: `${sessionPath(state)}/conversations/${encodeURIComponent(state.conversation_id)}/agent-messages`, body: {
-		client_command_id: state.client_command_id, payload: { message: state.text },
+		client_command_id: state.client_command_id,
+		payload: {
+			input_content: { parts: [{ type: "text", text: state.text }] },
+			command_result: true,
+			requested_by: state.requested_by,
+		},
 	} };
 }
 

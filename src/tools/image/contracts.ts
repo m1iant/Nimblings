@@ -14,6 +14,7 @@ export const IMAGE_RESPONSE_MAX_BYTES = 48 * 1024 * 1024;
 export const IMAGE_GENERATION_TIMEOUT_MS = 5 * 60 * 1_000;
 
 export type ImageGenerationInput = Readonly<{
+	outputPath?: string;
 	prompt: string;
 	referencedImagePaths: readonly string[];
 	referencedArtifactIds: readonly string[];
@@ -73,6 +74,7 @@ export function validateImageGenerationInput(
 	const allowed = new Set([
 		"prompt",
 		"referenced_image_paths",
+		"output_path",
 		"referenced_artifact_ids",
 	]);
 	for (const key of Object.keys(record)) {
@@ -110,7 +112,20 @@ export function validateImageGenerationInput(
 			`image generation accepts at most ${IMAGE_MAX_REFERENCES} references`,
 		);
 	}
-	return { prompt, referencedImagePaths, referencedArtifactIds };
+	const outputPath = record.output_path;
+	if (
+		outputPath !== undefined &&
+		(typeof outputPath !== "string" ||
+			!outputPath.trim() ||
+			outputPath.length > IMAGE_PATH_MAX_CHARS)
+	)
+		throw new Error("Invalid output_path");
+	return {
+		prompt,
+		referencedImagePaths,
+		referencedArtifactIds,
+		...(outputPath ? { outputPath } : {}),
+	};
 }
 
 export function imageFailureResult(error: unknown): ToolResult {

@@ -1,6 +1,7 @@
-import type {
-	GraphDefinition,
-	GraphVariableType,
+import {
+	isScopedSubgraphStorageVariable,
+	type GraphDefinition,
+	type GraphVariableType,
 } from "../../graph";
 import {
 	flowVariableValueSizeViolation,
@@ -15,6 +16,7 @@ import {
 export function validateFlowRunInitialVariables(
 	graph: GraphDefinition,
 	initialVariables: Record<string, JsonValue> | undefined,
+	options?: { allowScopedVariables?: boolean },
 ): void {
 	if (initialVariables === undefined) return;
 	if (
@@ -25,7 +27,9 @@ export function validateFlowRunInitialVariables(
 		throw new Error("flow_initial_variables_invalid: initial_variables must be a JSON object keyed by declared variable names.");
 	}
 	const declarations = new Map(
-		graph.contract.variables.map((variable) => [variable.name, variable]),
+		graph.contract.variables
+			.filter((variable) => options?.allowScopedVariables || !isScopedSubgraphStorageVariable(variable.name))
+			.map((variable) => [variable.name, variable]),
 	);
 	for (const [name, value] of Object.entries(initialVariables)) {
 		const declaration = declarations.get(name);

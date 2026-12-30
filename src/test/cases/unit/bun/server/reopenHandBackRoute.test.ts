@@ -153,7 +153,7 @@ describe("reopen report hand-back through the server boundary", () => {
 			const before = handBackEvents(scene);
 			const response = await postHandBack(scene);
 			expect(response.statusCode).toBe(409);
-			expect(response.body).toMatch(blocker === "pause" ? /paus|\u6682\u505c/i : /kill|\u6e05\u7406/i);
+			expect(response.body).toMatch(blocker === "pause" ? /paus/i : /kill|clean/i);
 			expect(handBackEvents(scene)).toEqual(before);
 			expect(isConversationReopenNoticePendingSync(scene.world.db, CAPTAIN_HANDLE.conversationId)).toBe(true);
 			expect(scene.world.model.requests).toEqual([]);

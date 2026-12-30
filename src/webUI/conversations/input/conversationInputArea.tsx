@@ -7,7 +7,7 @@ import { ConversationQueuePanel } from "./conversationQueuePanel";
 import { type OptimisticConversationInput } from "../pageConversationTranscript";
 import { useReadQuery } from "../../data/readQuery";
 import { qk } from "../../data/queryKeys";
-import { isActiveTurn } from "../conversationStatus";
+import { shouldPresentAgentSendImmediately } from "./agentMessageComposer";
 
 
 export function SessionGraphQueue(props: {
@@ -46,6 +46,8 @@ export function CaptainComposer(props: {
 	conversationId: string;
 	actorId: string;
 	conversation?: ConversationPageDTO;
+	sessionStatus?: string;
+	queueHeld?: boolean;
 	openTab: (tab: WebTab) => void;
 	onOptimisticSubmit: (text: string, clientCommandId: string) => OptimisticConversationInput;
 	onSubmitted?: () => void;
@@ -67,7 +69,11 @@ export function CaptainComposer(props: {
 				<ConversationInterruptButton sessionId={props.sessionId} conversationId={props.conversationId} interrupt={props.conversation?.turn_interrupt}
 					requestedBy={{ actor_id: props.actorId, conversation_id: props.conversationId }} />
 			</>}
-			immediatePresentation={Boolean(props.conversation) && !props.conversation?.recent_turns.some(turn => isActiveTurn(turn.status)) && !props.conversation?.queued_inputs.length && !props.conversation?.has_more_queued_inputs}
+			immediatePresentation={Boolean(props.conversation) && shouldPresentAgentSendImmediately({
+				conversation: props.conversation!,
+				sessionStatus: props.sessionStatus,
+				queueHeld: props.queueHeld,
+			})}
 			onOptimisticSubmit={props.onOptimisticSubmit}
 			onSubmitted={props.onSubmitted}
 		/>

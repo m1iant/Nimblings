@@ -76,10 +76,12 @@ describe("skills", () => {
 	});
 
 	it("builds body-free runtime catalog snapshots from configured project roots", async () => {
-		const root = tempDir();
+		const container = tempDir();
+		const root = join(container, "project");
+		const userHome = join(container, "user-home");
 		mkdirSync(join(root, ".nimblings"), { recursive: true });
 		writeFileSync(
-			join(root, ".nimblings", "config.json"),
+			join(root, ".nimblings", "project.json"),
 			JSON.stringify({
 				skills: {
 					roots: [".nimblings/skills"],
@@ -94,8 +96,8 @@ describe("skills", () => {
 
 		const captainConfig = await loadProjectConfig({
 			projectRoot: root,
-			userHome: join(root, "user-home"),
-			globalConfigPath: join(root, "user-home", ".nimblings", "config.json"),
+			userHome,
+			globalConfigPath: join(userHome, ".nimblings", "config.json"),
 		});
 		const runtime = await buildSkillRuntimeCatalog({
 			roots: captainConfig.config.skills.roots,

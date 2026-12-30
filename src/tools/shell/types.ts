@@ -39,6 +39,21 @@ export type ShellOutputSnapshot = {
 	truncated: boolean;
 };
 
+export type ShellOutputSpillSnapshot = {
+	path: string;
+	bytes: number;
+	total_bytes: number;
+	truncated: boolean;
+};
+
+export type ShellOutputSpillOptions = {
+	spillDir: string;
+	fileId: string;
+	maxSpillBytes?: number;
+	/** Re-verifies managed directory identities before opening a deferred spill file. */
+	verifySpillDir?: () => boolean;
+};
+
 export type ShellOutputStreamName = "stdout" | "stderr";
 
 export type ShellOutputChunk = {
@@ -94,6 +109,8 @@ export type ShellSupervisorResult = {
 	stderr: ShellOutputSnapshot;
 	/** Foreground runs: stdout and stderr together in arrival order, head and tail kept when long. */
 	output?: ShellOutputSnapshot;
+	/** Full pre-truncation output written to disk when output exceeded in-memory limits. */
+	spill?: ShellOutputSpillSnapshot;
 	timed_out: boolean;
 	duration_ms: number;
 	readiness?: ShellReadinessResult;
@@ -132,6 +149,7 @@ export type ManagedShellProcessSnapshot = {
 	signal: string | null;
 	stdout: ShellOutputSnapshot;
 	stderr: ShellOutputSnapshot;
+	spill?: ShellOutputSpillSnapshot;
 	duration_ms: number;
 };
 
@@ -145,6 +163,7 @@ export type ShellSupervisorStopResult = {
 	signal: string | null;
 	stdout: ShellOutputSnapshot;
 	stderr: ShellOutputSnapshot;
+	spill?: ShellOutputSpillSnapshot;
 	duration_ms: number;
 };
 

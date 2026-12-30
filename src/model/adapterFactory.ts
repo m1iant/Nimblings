@@ -35,34 +35,40 @@ export type ModelProviderAdapterSelection =
 	| { ok: true; adapter: ModelProviderAdapter }
 	| { ok: false; error: ModelError };
 
-const REAL_PROVIDER_IDS = ["openai", "anthropic"] as const;
-
 export function createRuntimeModelProviderAdapters(
 	input: RuntimeModelAdapterFactoryInput,
 ): ModelProviderAdapter[] {
 	const adapters: ModelProviderAdapter[] = [];
-	for (const providerId of REAL_PROVIDER_IDS) {
-		const provider = input.runtimeConfig?.providers[providerId];
+	const providers = input.runtimeConfig?.providers ?? {};
+	for (const [providerId, provider] of Object.entries(providers)) {
 		if (!provider) continue;
 		adapters.push(
 			new HttpModelProviderAdapter({
 				provider_id: providerId,
+				protocol: provider.protocol,
 				api_key_env: provider.apiKeyEnv,
 				liveProviderCalls: input.liveProviderCalls,
 				readEnv: input.readEnv,
 				fetch: input.fetch,
 				now: input.now,
-				baseUrl: input.baseUrl,
+				baseUrl: input.baseUrl ?? provider.baseUrl,
 				defaultReasoningEffort: provider.reasoningEffort,
 				authSource:
 					input.authSources?.[providerId] ??
 					(provider.authSource === "codex_chatgpt"
 						? { type: "codex_chatgpt" }
-						: {
-								type: "api_key_env",
-								api_key_env: provider.apiKeyEnv,
-								api_key: provider.apiKey,
-							}),
+						: provider.authSource === "claude_oauth"
+							? { type: "claude_oauth" }
+							: provider.authSource === "api_key"
+								? {
+										type: "api_key",
+										api_key: provider.apiKey,
+									}
+								: {
+										type: "api_key_env",
+										api_key_env: provider.apiKeyEnv,
+										api_key: provider.apiKey,
+									}),
 				usageCostRates: provider.pricing,
 			}),
 		);
@@ -88,5 +94,32 @@ export function selectModelProviderAdapter(
 			`No model provider adapter registered for ${selection.provider_id}.`,
 			selection,
 		),
+	};
+}
+
+export function createRoutingModelProviderAdapter(
+	adapters: readonly ModelProviderAdapter[],
+	fallback: ModelProviderAdapter,
+): ModelProviderAdapter {
+	const resolve = (selection: ModelProviderRef) => {
+		const selected = selectModelProviderAdapter(adapters, selection);
+		return selected.ok ? selected.adapter : undefined;
+	};
+	return {
+		id: fallback.id,
+		capabilities(selection) {
+			return (resolve(selection) ?? fallback).capabilities(selection);
+		},
+		validateRequest(request) {
+			(resolve(request.model) ?? fallback).validateRequest?.(request);
+		},
+		async *stream(input) {
+			const selected = selectModelProviderAdapter(adapters, input.request.model);
+			if (!selected.ok) {
+				yield { kind: "failed", error: selected.error };
+				return;
+			}
+			yield* selected.adapter.stream(input);
+		},
 	};
 }

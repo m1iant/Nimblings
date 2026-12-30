@@ -1,7 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { ensureWorkspaceStoragePaths, lookupWorkspaceStoragePaths } from "../../config";
+import { trashPaths } from "../trashPaths";
 import { randomUUID } from "node:crypto";
 import {
 	type Stats,
+	constants,
+	fstatSync,
 	closeSync,
 	existsSync,
 	fsyncSync,
@@ -13,7 +16,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
 	CONVERSATION_INPUT_LIMITS,
 	ConversationInputError,
@@ -52,6 +55,7 @@ type Entry = {
 type Cache = {
 	entries: Map<string, Entry>;
 	uploading: number;
+	uploadingBytes: number;
 	now: () => number;
 };
 const caches = new Map<string, Cache>();
@@ -66,10 +70,14 @@ export async function stageInputImageUpload(
 		now?: () => number;
 	} = {},
 ): Promise<StagedInputUpload> {
-	const cache = getCache(db, options.now);
+	const session = ownerSession(db);
+	const root = ensureWorkspaceStoragePaths(session.project_root).inputUploadsDir;
+	const directory = uploadScope(session, root);
+	const cache = getCache(db, options.now, directory);
 	prune(db, cache);
-	assertUploadCapacity(cache, options.contentLength);
+	const reservedBytes = assertUploadCapacity(cache, options.contentLength);
 	cache.uploading++;
+	cache.uploadingBytes += reservedBytes;
 	try {
 		const chunks: Uint8Array[] = [];
 		let length = 0;
@@ -100,16 +108,17 @@ export async function stageInputImageUpload(
 				cache.now() + INPUT_UPLOAD_LIMITS.ttlMs,
 			).toISOString(),
 		};
-		const { storagePath, metadataPath } = writeStagedUploadFiles(db, upload, bytes);
+		const { storagePath, metadataPath } = writeStagedUploadFiles(directory, session.session_id, upload, bytes);
 		registerStagedUpload(db, cache, upload, storagePath, metadataPath);
 		return { ...upload };
 	} finally {
 		cache.uploading--;
+		cache.uploadingBytes = Math.max(0, cache.uploadingBytes - reservedBytes);
 	}
 }
 
 /** Refuses an upload that is too large or would overflow this Session's staging cache. */
-function assertUploadCapacity(cache: Cache, contentLength: number | undefined): void {
+function assertUploadCapacity(cache: Cache, contentLength: number | undefined): number {
 	if (
 		contentLength !== undefined &&
 		(!Number.isSafeInteger(contentLength) ||
@@ -117,6 +126,7 @@ function assertUploadCapacity(cache: Cache, contentLength: number | undefined): 
 			contentLength > CONVERSATION_INPUT_LIMITS.maxImageBytes)
 	)
 		fail("INPUT_IMAGE_TOO_LARGE", "Image must contain at most 20 MiB.");
+	const reservedBytes = contentLength ?? CONVERSATION_INPUT_LIMITS.maxImageBytes;
 	const reserved = cache.uploading + cache.entries.size;
 	const bytesInUse = [...cache.entries.values()].reduce(
 		(total, entry) => total + entry.upload.size_bytes,
@@ -124,24 +134,24 @@ function assertUploadCapacity(cache: Cache, contentLength: number | undefined): 
 	);
 	if (
 		reserved >= INPUT_UPLOAD_LIMITS.maxSessionImages ||
-		bytesInUse +
-			(cache.uploading + 1) * CONVERSATION_INPUT_LIMITS.maxImageBytes >
+		bytesInUse + cache.uploadingBytes + reservedBytes >
 			INPUT_UPLOAD_LIMITS.maxSessionBytes
 	)
 		fail(
 			"INPUT_UPLOAD_CAPACITY",
 			"Session image upload cache is full; submit or wait for older uploads to expire.",
 		);
+	return reservedBytes;
 }
 
 /** Writes the staged bytes and their metadata file, both fsynced; on failure neither is left behind. */
 function writeStagedUploadFiles(
-	db: InputUploadOwner,
+	directory: string,
+	sessionId: string,
 	upload: StagedInputUpload,
 	bytes: Buffer,
 ): { storagePath: string; metadataPath: string } {
-	const directory = stagingDirectory(db);
-	mkdirSync(directory, { recursive: true });
+	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	if (
 		!lstatSync(directory).isDirectory() ||
 		lstatSync(directory).isSymbolicLink()
@@ -166,7 +176,7 @@ function writeStagedUploadFiles(
 				metadataFd,
 				JSON.stringify({
 					version: 1,
-					session_id: ownerSession(db).session_id,
+					session_id: sessionId,
 					upload,
 				}),
 			);
@@ -214,18 +224,14 @@ function registerStagedUpload(
 	});
 }
 
-/** Only command admission sees the file descriptor; callers cannot choose a filesystem path. */
+/** Only a live pin may read the staged bytes for publication. */
 export function pinStagedInputUpload(
 	db: InputUploadOwner,
 	artifactId: string,
 	token: string,
 ): {
 	image: Omit<StoredImageInputPart, "detail">;
-	file: {
-		storage_path: string;
-		expected_sha256: string;
-		expected_size: number;
-	};
+	readBytes(): Buffer;
 	release(committed: boolean): void;
 } {
 	const cache = getCache(db);
@@ -250,10 +256,22 @@ export function pinStagedInputUpload(
 	} = entry.upload;
 	return {
 		image: { type: "image", ...metadata },
-		file: {
-			storage_path: entry.storagePath,
-			expected_sha256: entry.upload.sha256,
-			expected_size: entry.upload.size_bytes,
+		readBytes() {
+			if (released) throw new Error("Upload pin has been released.");
+			if (!lstatSync(entry.storagePath).isFile())
+				throw new Error("Staged image must be a regular file.");
+			const fd = openSync(entry.storagePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+			try {
+				const stat = fstatSync(fd);
+				if (!stat.isFile() || stat.size !== entry.upload.size_bytes)
+					throw new Error("Artifact file size changed before publication.");
+				const bytes = readFileSync(fd);
+				if (bytes.length !== entry.upload.size_bytes || sha256Hex(bytes) !== entry.upload.sha256)
+					throw new Error("Artifact file checksum changed before publication.");
+				return bytes;
+			} finally {
+				closeSync(fd);
+			}
 		},
 		release(committed) {
 			if (released) return;
@@ -269,7 +287,9 @@ export function pinStagedInputUpload(
 
 /** Explicit discard of this exact scope. Workspace startup must preserve live uploads. */
 export function cleanupStagedInputUploads(db: InputUploadOwner): string[] {
-	const cache = caches.get(stagingDirectory(db));
+	const directory = stagingDirectory(db);
+	if (!directory) return [];
+	const cache = caches.get(directory);
 	if (
 		cache &&
 		(cache.uploading > 0 ||
@@ -278,8 +298,7 @@ export function cleanupStagedInputUploads(db: InputUploadOwner): string[] {
 		throw new Error("Cannot clear uploads while admission is active.");
 	if (cache)
 		for (const entry of cache.entries.values()) clearTimeout(entry.timer);
-	caches.delete(stagingDirectory(db));
-	const directory = stagingDirectory(db);
+	caches.delete(directory);
 	if (!existsSync(directory)) return [];
 	if (
 		!lstatSync(directory).isDirectory() ||
@@ -294,14 +313,14 @@ export function cleanupStagedInputUploads(db: InputUploadOwner): string[] {
 			removed.push(path);
 	}
 	if (removed.length)
-		execFileSync("/usr/bin/trash", removed, { stdio: "pipe" });
+		trashPaths(removed);
 	return removed;
 }
 
 /** Startup keeps valid target-scoped receipts, including uploads from a browser draft. */
 export function pruneStagedInputUploads(db: InputUploadOwner): string[] {
 	const directory = stagingDirectory(db);
-	if (!existsSync(directory)) return [];
+	if (!directory || !existsSync(directory)) return [];
 	const before = readdirSync(directory)
 		.filter((name) => /^upload_[a-f0-9]{32}\.stage(?:\.json)?$/.test(name))
 		.map((name) => join(directory, name));
@@ -332,8 +351,8 @@ export function pruneWorkspaceStagedInputUploads(
 	projectRoot: string,
 	now = Date.now(),
 ): string[] {
-	const root = resolve(projectRoot, ".nimblings", "input-uploads");
-	if (!existsSync(root)) return [];
+	const root = lookupWorkspaceStoragePaths(projectRoot)?.inputUploadsDir;
+	if (!root || !existsSync(root)) return [];
 	const rootStat = lstatSync(root);
 	if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return [];
 	const removed: string[] = [];
@@ -383,7 +402,7 @@ export function pruneWorkspaceStagedInputUploads(
 	for (let index = 0; index < removed.length; index += 64) {
 		const batch = removed.slice(index, index + 64);
 		try {
-			execFileSync("/usr/bin/trash", batch, { stdio: "pipe" });
+			trashPaths(batch);
 		} catch (error) {
 			console.error("[nimblings] Failed to clean expired workspace input uploads", batch, error);
 		}
@@ -394,6 +413,7 @@ export function pruneWorkspaceStagedInputUploads(
 /** Release in-memory timers on host shutdown while preserving restartable metadata. */
 export function releaseInputUploadCache(db: InputUploadOwner): void {
 	const directory = stagingDirectory(db);
+	if (!directory) return;
 	const cache = caches.get(directory);
 	if (!cache) return;
 	if (
@@ -404,11 +424,11 @@ export function releaseInputUploadCache(db: InputUploadOwner): void {
 	for (const entry of cache.entries.values()) clearTimeout(entry.timer);
 	caches.delete(directory);
 }
-function getCache(db: InputUploadOwner, now?: () => number): Cache {
-	const directory = stagingDirectory(db);
+function getCache(db: InputUploadOwner, now?: () => number, directory = stagingDirectory(db)): Cache {
+	if (!directory) fail("INPUT_UPLOAD_EXPIRED", "Image upload is unavailable.");
 	let cache = caches.get(directory);
 	if (cache) return cache;
-	cache = { entries: new Map(), uploading: 0, now: now ?? Date.now };
+	cache = { entries: new Map(), uploading: 0, uploadingBytes: 0, now: now ?? Date.now };
 	caches.set(directory, cache);
 	if (!existsSync(directory)) return cache;
 	loadStagedUploadsFromDisk(db, directory, cache);
@@ -523,7 +543,7 @@ function remove(cache: Cache, token: string, entry: Entry): void {
 		return;
 	if (paths.length) {
 		try {
-			execFileSync("/usr/bin/trash", paths, { stdio: "pipe" });
+			trashPaths(paths);
 		} catch (error) {
 			// A consumed receipt stays unusable in this cache while a later prune retries cleanup.
 			console.error("[nimblings] Failed to clean consumed or expired input upload", paths, error);
@@ -535,19 +555,23 @@ function remove(cache: Cache, token: string, entry: Entry): void {
 function ownerSession(owner: InputUploadOwner): SessionDbRef {
 	return "session" in owner ? owner.session : owner;
 }
-function stagingDirectory(db: InputUploadOwner): string {
+function stagingDirectory(db: InputUploadOwner): string | undefined {
 	const session = ownerSession(db);
+	const root = lookupWorkspaceStoragePaths(session.project_root)?.inputUploadsDir;
+	return root && uploadScope(session, root);
+}
+function uploadScope(session: SessionDbRef, root: string): string {
 	const scope = sha256Hex(
 		new TextEncoder().encode(`${session.db_path}\n${session.session_id}`),
 	);
-	return join(session.project_root, ".nimblings", "input-uploads", scope);
+	return join(root, scope);
 }
 function trashStagedFile(path: string): boolean {
 	if (!existsSync(path)) return true;
 	const stat = lstatSync(path);
 	if (!stat.isFile() || stat.isSymbolicLink()) return false;
 	try {
-		execFileSync("/usr/bin/trash", [path], { stdio: "pipe" });
+		trashPaths([path]);
 		return true;
 	} catch (error) {
 		console.error("[nimblings] Failed to clean unused input upload staging file", path, error);

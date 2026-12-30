@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureWorkspaceStoragePaths, lookupWorkspaceStoragePaths } from "../../../../config";
+import { describe, expect, it, vi } from "vitest";
 
 import {
 	clearNimblingsProxyEnvironment,
 	nimblingsCommandUsage,
+	runNimblingsCommand,
 	parseNimblingsCommandArgs,
 	sharedBrowserChromiumArgs,
 } from "../../../../launcher/nimblingsCommand";
@@ -84,5 +89,101 @@ describe("nimblings command", () => {
 			"--remote-allow-origins=http://127.0.0.1:49158",
 			"--no-proxy-server",
 		]);
+	});
+});
+
+describe("launcher workspace state", () => {
+	it.each(["replacement", "symlink", "corrupt"])("leaves %s state alone on shutdown", async kind => {
+		const root = mkdtempSync(join(tmpdir(), "launcher-owner-"));
+		const signals = vi.spyOn(process, "once");
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		const exitCode = process.exitCode;
+		const close = vi.fn(async () => {});
+		let port = 4321;
+		vi.doMock("../../../../launcher/app", () => ({
+			startNimblingsProduct: async () => ({ appServer: { workspaceRoot: root }, webUrl: `http://localhost:${port++}`, close }),
+		}));
+		try {
+			await runNimblingsCommand(["--no-playwright"], root);
+			const path = ensureWorkspaceStoragePaths(root).playwrightFile;
+			const stop = signals.mock.calls.find(([name]) => name === "SIGTERM")?.[1];
+			if (!stop) throw new Error("Missing shutdown listener");
+			const target = join(root, "external.json");
+			const original = readFileSync(path, "utf8");
+			if (kind === "replacement") {
+				await runNimblingsCommand(["--no-playwright"], root);
+				expect(JSON.parse(readFileSync(path, "utf8")).web_url).toBe("http://localhost:4322");
+			} else if (kind === "symlink") {
+				writeFileSync(target, original);
+				rmSync(path);
+				symlinkSync(target, path);
+			} else writeFileSync(path, "{broken");
+			const expected = readFileSync(path, "utf8");
+			stop();
+			await new Promise<void>(done => setImmediate(done));
+			expect(close).toHaveBeenCalledOnce();
+			expect(errors).not.toHaveBeenCalled();
+			expect(process.exitCode).toBe(exitCode);
+			expect(readFileSync(path, "utf8")).toBe(expected);
+			if (kind === "symlink") {
+				expect(lstatSync(path).isSymbolicLink()).toBe(true);
+				expect(readFileSync(target, "utf8")).toBe(original);
+			}
+		} finally {
+			for (const [name, handler] of signals.mock.calls)
+				if (name === "SIGINT" || name === "SIGTERM") process.removeListener(name, handler);
+			signals.mockRestore();
+			errors.mockRestore();
+			process.exitCode = exitCode;
+			vi.doUnmock("../../../../launcher/app");
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("does not register a workspace when product startup rejects", async () => {
+		const root = mkdtempSync(join(tmpdir(), "launcher-rejected-"));
+		vi.doMock("../../../../launcher/app", () => ({
+			startNimblingsProduct: async () => { throw new Error("invalid startup"); },
+		}));
+		try {
+			await expect(runNimblingsCommand(["--no-playwright"], root)).rejects.toThrow("invalid startup");
+			expect(lookupWorkspaceStoragePaths(root)).toBeUndefined();
+		} finally {
+			vi.doUnmock("../../../../launcher/app");
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("publishes private state outside the project and removes it on shutdown", async () => {
+		const root = mkdtempSync(join(tmpdir(), "launcher-workspace-"));
+		const close = vi.fn(async () => {});
+		const signals = vi.spyOn(process, "once");
+		vi.doMock("../../../../launcher/app", () => ({
+			startNimblingsProduct: async () => ({ appServer: { workspaceRoot: root }, webUrl: "http://localhost:4321", close }),
+		}));
+		try {
+			await runNimblingsCommand(["--no-playwright"], root);
+			const paths = ensureWorkspaceStoragePaths(root);
+			expect(statSync(paths.playwrightFile).mode & 0o777).toBe(0o600);
+			expect(statSync(paths.workspaceDir).mode & 0o777).toBe(0o700);
+			expect(existsSync(join(root, ".nimblings", "playwright.json"))).toBe(false);
+			const stop = signals.mock.calls.find(([name]) => name === "SIGTERM")?.[1];
+			if (!stop) throw new Error("Missing shutdown listener");
+			stop();
+			await vi.waitFor(() => expect(existsSync(paths.playwrightFile)).toBe(false));
+			expect(close).toHaveBeenCalledOnce();
+			// A failed parent creation must close the product without publishing a state file.
+			rmSync(paths.workspaceDir, { recursive: true });
+			writeFileSync(paths.workspaceDir, "blocked");
+			await expect(runNimblingsCommand(["--no-playwright"], root)).rejects.toThrow();
+			expect(close).toHaveBeenCalledTimes(2);
+			expect(existsSync(paths.playwrightFile)).toBe(false);
+		} finally {
+			for (const [name, handler] of signals.mock.calls)
+				if (name === "SIGINT" || name === "SIGTERM") process.removeListener(name, handler);
+			signals.mockRestore();
+			vi.doUnmock("../../../../launcher/app");
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });

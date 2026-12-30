@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { CODEX_CHATGPT_BACKEND_BASE_URL, type CodexChatGptAuthSource, type ModelProviderClock, type ModelProviderEnvReader, type ModelProviderFetch, resolveCodexChatGptAuth } from "../../../codexAccount";
-import type { RealModelProviderAuthSource, RealModelProviderFamily } from "./httpProviderAdapter";
+import type { RealModelProviderAuthSource, RealModelProviderFamily, RealModelProviderProtocol } from "./httpProviderAdapter";
 
 export type ResolvedRealProviderRequestAuth = {
 	headers: Record<string, string>;
@@ -42,6 +45,7 @@ function isTestRuntime(): boolean {
 export async function resolveRealProviderRequestAuth(input: {
 	signal?: AbortSignal;
 	providerId: RealModelProviderFamily;
+	protocol?: RealModelProviderProtocol;
 	authSource: RealModelProviderAuthSource;
 	apiKeyEnv: string;
 	readEnv: ModelProviderEnvReader;
@@ -61,55 +65,178 @@ export async function resolveRealProviderRequestAuth(input: {
 			baseUrl: input.baseUrl,
 		});
 	}
+	if (input.authSource.type === "claude_oauth") {
+		return resolveClaudeOAuthRequestAuth({
+			providerId: input.providerId,
+			authSource: input.authSource,
+			readEnv: input.readEnv,
+			fetchWasInjected: input.fetchWasInjected,
+			now: input.now,
+			baseUrl: input.baseUrl,
+		});
+	}
 	return resolveApiKeyRequestAuth({
 		providerId: input.providerId,
+		protocol: input.protocol,
 		authSource: input.authSource,
 		apiKeyEnv: input.apiKeyEnv,
 		readEnv: input.readEnv,
 		fetchWasInjected: input.fetchWasInjected,
+		baseUrl: input.baseUrl,
 	});
 }
 
 function resolveApiKeyRequestAuth(input: {
 	providerId: RealModelProviderFamily;
-	authSource: Extract<RealModelProviderAuthSource, { type: "api_key_env" }>;
+	protocol?: RealModelProviderProtocol;
+	authSource: Extract<RealModelProviderAuthSource, { type: "api_key" | "api_key_env" }>;
 	apiKeyEnv: string;
 	readEnv: ModelProviderEnvReader;
 	fetchWasInjected: boolean;
+	baseUrl?: string;
 }): ResolveRealProviderRequestAuthResult {
-	const apiKeyEnv = input.authSource.api_key_env?.trim() || input.apiKeyEnv;
-	if (!apiKeyEnv && !input.authSource.api_key) {
-		return {
-			ok: false,
-			message: `Live ${input.providerId} model calls require a configured API key environment variable name.`,
-		};
-	}
-
-	const apiKey =
-		input.authSource.api_key?.trim() || input.readEnv(apiKeyEnv)?.trim();
-	if (!apiKey) {
-		return {
-			ok: false,
-			message: `Live ${input.providerId} model calls require an API Key.`,
-			recoveryHint: `Enter an API Key in Settings or set ${apiKeyEnv}.`,
-		};
+	const directApiKey = input.authSource.api_key?.trim() || "";
+	let apiKey = directApiKey;
+	let apiKeyEnv = "";
+	if (input.authSource.type === "api_key") {
+		if (!apiKey) {
+			return {
+				ok: false,
+				message: `Live ${input.providerId} model calls require an API Key.`,
+				recoveryHint: "Enter an API Key in Settings.",
+			};
+		}
+	} else {
+		apiKeyEnv =
+			input.authSource.api_key_env !== undefined
+				? input.authSource.api_key_env.trim()
+				: input.apiKeyEnv;
+		if (!apiKeyEnv && !apiKey) {
+			return {
+				ok: false,
+				message: `Live ${input.providerId} model calls require a configured API key environment variable name.`,
+			};
+		}
+		if (!apiKey && apiKeyEnv) {
+			apiKey = input.readEnv(apiKeyEnv)?.trim() || "";
+		}
+		if (!apiKey) {
+			return {
+				ok: false,
+				message: `Live ${input.providerId} model calls require an API Key.`,
+				recoveryHint: `Enter an API Key in Settings or set ${apiKeyEnv}.`,
+			};
+		}
 	}
 
 	if (!input.fetchWasInjected && isTestRuntime()) {
 		return testRuntimeFetchRequired(input.providerId);
 	}
 
+	const isOpenAiWire =
+		input.protocol !== undefined
+			? input.protocol === "openai_responses"
+			: input.providerId !== "anthropic";
+	const baseUrlEnvName = isOpenAiWire ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
+	let envBaseUrl: string | undefined;
+	if (!input.baseUrl?.trim()) {
+		try {
+			envBaseUrl = input.readEnv(baseUrlEnvName)?.trim();
+		} catch {
+			envBaseUrl = undefined;
+		}
+	}
+	const baseUrl =
+		input.baseUrl?.trim() ||
+		(envBaseUrl && /^https?:\/\//i.test(envBaseUrl) ? envBaseUrl : undefined);
+
+	if (input.providerId !== "openai" && input.providerId !== "anthropic" && !baseUrl) {
+		return {
+			ok: false,
+			message: `Custom provider '${input.providerId}' requires a configured base URL.`,
+			recoveryHint: "Set the provider Base URL in Providers & Aliases (for example https://gateway.example.com/v1).",
+		};
+	}
+
 	return {
 		ok: true,
 		auth: {
-			headers:
-				input.providerId === "openai"
-					? { authorization: `Bearer ${apiKey}` }
-					: { "x-api-key": apiKey },
-			redactionReason:
-				input.providerId === "openai"
-					? "authorization_header_omitted"
-					: "x-api-key_header_omitted",
+			...(baseUrl ? { baseUrl } : {}),
+			headers: isOpenAiWire
+				? { authorization: `Bearer ${apiKey}` }
+				: { "x-api-key": apiKey },
+			redactionReason: isOpenAiWire
+				? "authorization_header_omitted"
+				: "x-api-key_header_omitted",
+		},
+	};
+}
+
+function resolveClaudeOAuthRequestAuth(input: {
+	providerId: RealModelProviderFamily;
+	authSource: Extract<RealModelProviderAuthSource, { type: "claude_oauth" }>;
+	readEnv: ModelProviderEnvReader;
+	fetchWasInjected: boolean;
+	now: ModelProviderClock;
+	baseUrl?: string;
+}): ResolveRealProviderRequestAuthResult {
+	if (input.providerId !== "anthropic") {
+		return {
+			ok: false,
+			message: "Local Claude OAuth can only be used with the anthropic provider.",
+		};
+	}
+	if (!input.fetchWasInjected && isTestRuntime()) {
+		return testRuntimeFetchRequired(input.providerId);
+	}
+	const claudeHome =
+		input.authSource.claude_home?.trim() ||
+		input.readEnv("CLAUDE_CONFIG_DIR")?.trim() ||
+		join(homedir(), ".claude");
+	const credPath = join(claudeHome, ".credentials.json");
+	let accessToken = "";
+	let expiresAt: number | undefined;
+	try {
+		const parsed = JSON.parse(readFileSync(credPath, "utf8")) as {
+			claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown };
+		};
+		if (typeof parsed?.claudeAiOauth?.accessToken === "string") {
+			accessToken = parsed.claudeAiOauth.accessToken.trim();
+		}
+		if (typeof parsed?.claudeAiOauth?.expiresAt === "number") {
+			expiresAt = parsed.claudeAiOauth.expiresAt;
+		}
+	} catch {
+		return {
+			ok: false,
+			message: `Could not read local Claude OAuth credentials from ${credPath}.`,
+			recoveryHint: "Run 'claude login' in the same OS account, or switch Anthropic access to API Key.",
+		};
+	}
+	if (!accessToken) {
+		return {
+			ok: false,
+			message: "Local Claude OAuth credentials do not contain an access token.",
+			recoveryHint: "Run 'claude login' to authenticate Claude Code, or switch Anthropic access to API Key.",
+		};
+	}
+	if (expiresAt !== undefined && expiresAt > 0 && expiresAt <= input.now()) {
+		return {
+			ok: false,
+			message: "Local Claude OAuth access token has expired.",
+			recoveryHint: "Run 'claude login' to refresh your Claude Code OAuth session.",
+		};
+	}
+	const baseUrl = input.baseUrl?.trim() || undefined;
+	return {
+		ok: true,
+		auth: {
+			...(baseUrl ? { baseUrl } : {}),
+			headers: {
+				authorization: `Bearer ${accessToken}`,
+				"anthropic-beta": "oauth-2025-04-20",
+			},
+			redactionReason: "authorization_header_omitted",
 		},
 	};
 }

@@ -195,8 +195,9 @@ describe("acceptance UI corrections", () => {
 		expect(drained).not.toContain("Queued FlowRuns");
 		expect(drained).not.toContain("session-graph-queue");
 	});
-	it("keeps real Graph queue read failures visible once the Session owns a Graph", () => {
+	it.each([false, true])("distinguishes initial Graph queue failures from cached refreshes (cached=%s)", (cached) => {
 		const client = clientFor(session(true));
+		client.setQueryDefaults(graphQueueKey, { retryOnMount: false });
 		client.setQueryData(graphQueueKey, queue("session:flow"));
 		root(client);
 		const query = client
@@ -207,8 +208,10 @@ describe("acceptance UI corrections", () => {
 			status: "error",
 			fetchStatus: "idle",
 			error: new Error("Queue route returned 404"),
+			...(!cached ? { data: undefined } : {}),
 		});
 		const html = root(client);
+		if (cached) return expect(html).not.toContain("The queue changed or could not be read.");
 		expect(html).toContain("Queued FlowRuns");
 		expect(html).toContain("The queue changed or could not be read.");
 	});

@@ -1,42 +1,24 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { GraphPreviewReadDTO, GraphVersionPageRouteReadDTO } from "../../server";
 import type { GraphVisualNodeDTO } from "../../graphCanvas";
 import { useReadQuery } from "../data/readQuery";
 import { qk } from "../data/queryKeys";
 import { ReadState } from "../data/pageReadState";
-import { aiNodeDraftKey, AINodeEditor, hasAINodeDraft, subscribeAINodeDraft } from "./graphAINodeEditor";
+import { AINodeEditorBody, type AINodeEditController } from "./graphAINodeEditor";
 import type { NodeDefinitionCoordinate } from "./pageGraphInspector";
 
-type AINodeTaskProps = {
-	/** Bumped by the header's Edit task: opens the editor when editing is allowed. */
-	editRequest?: number;
-	node: GraphVisualNodeDTO;
-	coordinate?: NodeDefinitionCoordinate;
-	/** The latest revision the user is looking at; only then can the task be edited. */
-	baseSnapshotId?: string;
-	nodeLabel?: (nodeId: string) => string;
-	onLocateNode?: (nodeId: string) => void;
-};
+const TASK_INLINE_MAX_CHARS = 12_000;
+const TASK_INLINE_MAX_LINES = 120;
 
-export function AINodeTaskDetail(props: AINodeTaskProps) {
-	if (!props.coordinate) return <details className="graph-inspector-code ai-node-task"><summary>Initial task</summary><pre>{props.node.config_preview?.text ?? "Initial task unavailable."}</pre></details>;
-	return <FullAINodeTask {...props} />;
-}
-
-function FullAINodeTask(props: AINodeTaskProps) {
-	// Explicitly opening an unchanged editor is local. A persisted draft also
-	// opens a remounted editor, and saving it closes whichever instance is current.
-	const [editing, setEditing] = useState(false);
-	const coordinate = props.coordinate;
+export function useAINodeDefinition(
+	node: GraphVisualNodeDTO | undefined,
+	coordinate: NodeDefinitionCoordinate | undefined,
+) {
+	const isAINode = node?.node_kind === "AINode";
 	const sessionId = coordinate?.sessionId ?? "";
-	const draftKey = aiNodeDraftKey(sessionId, coordinate?.graphId ?? "", props.node.graph_node_id);
-	const subscribe = useCallback((listener: () => void) => subscribeAINodeDraft(draftKey, listener), [draftKey]);
-	const getDraftSnapshot = useCallback(() => hasAINodeDraft(draftKey), [draftKey]);
-	const hasDraft = useSyncExternalStore(subscribe, getDraftSnapshot, getDraftSnapshot);
-	const editorOpen = editing || hasDraft;
 	const snapshotId = coordinate?.graphVersionId;
 	const previewId = coordinate?.graphPreviewId;
-	const exactCoordinate = Boolean(snapshotId) !== Boolean(previewId);
+	const exactCoordinate = Boolean(isAINode && coordinate) && Boolean(snapshotId) !== Boolean(previewId);
 	const snapshot = useReadQuery(
 		qk.graphVersion(sessionId, snapshotId ?? "__no_snapshot__"),
 		({ readClient }) => readClient.graphVersion(sessionId, snapshotId ?? ""),
@@ -47,61 +29,91 @@ function FullAINodeTask(props: AINodeTaskProps) {
 		({ readClient }) => readClient.graphPreview(sessionId, previewId ?? ""),
 		{ enabled: exactCoordinate && Boolean(previewId) },
 	);
+	const source = snapshotId ? snapshot.displayData : preview.displayData;
 	const fullPrompt =
-		coordinate && exactCoordinate
-			? aiNodeDefinitionPrompt(
-					coordinate,
-					props.node.graph_node_id,
-					snapshotId ? snapshot.displayData : preview.displayData,
+		node && coordinate && exactCoordinate
+			? aiNodeDefinitionPrompt(coordinate, node.graph_node_id, source)
+			: undefined;
+	const authored =
+		node && fullPrompt !== undefined && source && (source.status === "ok" || source.status === "invalid")
+			? ("graph_payload" in source ? source.graph_payload : "draft_graph" in source ? source.draft_graph : undefined)?.nodes.find(
+					(candidate) => candidate.graph_node_id === node.graph_node_id,
 				)
 			: undefined;
-	const source = snapshotId ? snapshot.displayData : preview.displayData;
-	const authored = fullPrompt !== undefined && source && (source.status === "ok" || source.status === "invalid")
-		? ("graph_payload" in source ? source.graph_payload : "draft_graph" in source ? source.draft_graph : undefined)?.nodes.find(node => node.graph_node_id === props.node.graph_node_id)
-		: undefined;
-	const canEdit = Boolean(coordinate && props.baseSnapshotId);
-	const [seenEditRequest, setSeenEditRequest] = useState(props.editRequest ?? 0);
-	// A request made while the task is still loading waits for it; one that cannot be served is dropped.
-	if ((props.editRequest ?? 0) !== seenEditRequest && (!canEdit || fullPrompt !== undefined)) {
-		setSeenEditRequest(props.editRequest ?? 0);
-		if (canEdit) setEditing(true);
+	return {
+		fullPrompt,
+		authored,
+		query: snapshotId ? snapshot : preview,
+		teammateId: authored?.kind === "AINode" ? authored.teammate_ref?.teammateId : undefined,
+		visitScope: authored?.kind === "AINode" && authored.config.conversation_scope === "visit",
+		contextMode: authored?.kind === "AINode" ? authored.config.context_mode : undefined,
+	};
+}
+
+function truncateLongText(text: string): { display: string; clipped: boolean } {
+	const lines = text.split("\n");
+	if (text.length <= TASK_INLINE_MAX_CHARS && lines.length <= TASK_INLINE_MAX_LINES) {
+		return { display: text, clipped: false };
 	}
-	// Playback or a newer revision takes the edit away: close the editor rather than leave a dead Save.
-	if (editing && !canEdit) setEditing(false);
-	return <>
-		{authored?.kind === "AINode" ? <p className="inspector-context">Context: {authored.config.context_mode === "fresh" ? "Fresh" : "Fork Captain"}</p> : null}
-		{editorOpen && coordinate && props.baseSnapshotId && fullPrompt !== undefined ? (
-			<AINodeEditor
-				sessionId={coordinate.sessionId}
-				graphId={coordinate.graphId}
-				baseSnapshotId={props.baseSnapshotId}
-				graphNodeId={props.node.graph_node_id}
-				prompt={fullPrompt}
-				teammateId={authored?.kind === "AINode" ? authored.teammate_ref?.teammateId : undefined}
-				visitScope={authored?.kind === "AINode" && authored.config.conversation_scope === "visit"}
-				nodeLabel={props.nodeLabel ?? ((nodeId) => nodeId)}
-				onLocateNode={props.onLocateNode}
-				onCancel={() => setEditing(false)}
-				onSaved={() => setEditing(false)}
-			/>
-		) : (
-			<details className="graph-inspector-code ai-node-task">
-				<summary>Initial task · Read full task</summary>
-				<pre>{fullPrompt ?? props.node.config_preview?.text ?? "Initial task unavailable."}</pre>
-				{fullPrompt === undefined ? <><ReadState query={snapshotId ? snapshot : preview} label="Initial task" />{!(snapshotId ? snapshot : preview).isLoading ? <p className="muted">Full task is unavailable for this view.</p> : null}</> : null}
-			</details>
-		)}
-		{canEdit && !editorOpen ? (
-			<button
-				type="button"
-				className="text-button graph-prompt-edit"
-				disabled={!fullPrompt || authored?.kind !== "AINode"}
-				onClick={() => setEditing(true)}
-			>
-				Edit task or Teammate
-			</button>
-		) : null}
-	</>;
+	const byLines = lines.slice(0, TASK_INLINE_MAX_LINES).join("\n");
+	const display = byLines.length > TASK_INLINE_MAX_CHARS ? byLines.slice(0, TASK_INLINE_MAX_CHARS) : byLines;
+	return { display, clipped: true };
+}
+
+export function AINodeTaskDetail(props: {
+	node: GraphVisualNodeDTO;
+	coordinate?: NodeDefinitionCoordinate;
+	definition?: ReturnType<typeof useAINodeDefinition>;
+	editController?: AINodeEditController;
+	nodeLabel?: (nodeId: string) => string;
+	onLocateNode?: (nodeId: string) => void;
+}) {
+	const [expandedLong, setExpandedLong] = useState(false);
+	const definition = props.definition;
+	if (!props.coordinate || !definition) {
+		return (
+			<section className="graph-inspector-code ai-node-task" aria-label="Initial task">
+				<h4 className="graph-inspector-section-title">Initial task</h4>
+				<pre>{props.node.config_preview?.text ?? "Initial task unavailable."}</pre>
+			</section>
+		);
+	}
+	const text = definition.fullPrompt ?? props.node.config_preview?.text ?? "Initial task unavailable.";
+	const { display, clipped } = expandedLong ? { display: text, clipped: false } : truncateLongText(text);
+	return (
+		<>
+			{definition.contextMode ? (
+				<p className="inspector-context">
+					Context: {definition.contextMode === "fresh" ? "Fresh" : "Fork Captain"}
+				</p>
+			) : null}
+			{props.editController?.showingEditor ? (
+				<AINodeEditorBody
+					controller={props.editController}
+					nodeLabel={props.nodeLabel ?? ((nodeId) => nodeId)}
+					onLocateNode={props.onLocateNode}
+				/>
+			) : (
+				<section className="graph-inspector-code ai-node-task" aria-label="Initial task">
+					<h4 className="graph-inspector-section-title">Initial task</h4>
+					<pre>{display}</pre>
+					{clipped ? (
+						<button type="button" className="text-button" onClick={() => setExpandedLong(true)}>
+							Show full task
+						</button>
+					) : null}
+					{definition.fullPrompt === undefined ? (
+						<>
+							<ReadState query={definition.query} label="Initial task" />
+							{!definition.query.isLoading ? (
+								<p className="muted">Full task is unavailable for this view.</p>
+							) : null}
+						</>
+					) : null}
+				</section>
+			)}
+		</>
+	);
 }
 
 /** A viewed definition cannot borrow a different Graph's or revision's task. */

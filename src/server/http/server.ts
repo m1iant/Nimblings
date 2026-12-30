@@ -1,5 +1,4 @@
 import { routeMethodNotAllowedResponse } from "./errorResponses";
-import { once } from "node:events";
 import { SettingsServiceError, type SettingsService } from "../settings/settingsService";
 import { type SettingsRuntimeGate } from "../settings/settingsRuntime";
 import { handleSettingsRoute } from "./settingsRoutes";
@@ -93,6 +92,8 @@ const SETTINGS_PREFIX = ["settings"] as const;
 export type AppServerNodeHttpServerInput = {
 	/** Workspace routes run before resolving a real Session runtime. */
 	workspaceRoute?: (request: IncomingMessage) => Promise<AppHttpJsonResponse | undefined>;
+	/** Read-only workspace file streaming route (runs before resolving a Session runtime). */
+	workspaceFileRoute?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 	settingsService?: SettingsService;
 	settingsRuntimeGate?: SettingsRuntimeGate;
 	readFacades?: Partial<AppServerReadRouteFacades>;
@@ -225,6 +226,9 @@ async function handleAdmittedAppServerNodeHttpRequest(
 	const parsed = parseAppHttpRouteRequest({ method, path });
 	if (matchAppServerHttpRoutePattern(SETTINGS_PREFIX, parsed.segments, true)) {
 		writeJsonNodeResponse(response, await handleSettingsRoute(input.settingsService, request, parsed.segments));
+		return;
+	}
+	if (await input.workspaceFileRoute?.(request, response)) {
 		return;
 	}
 	const workspaceResponse = await input.workspaceRoute?.(request);
@@ -373,6 +377,37 @@ function isWrongSessionScopedRoute(context: AppServerContext, segments: readonly
 	return session !== null && session.sessionId !== context.sessionId;
 }
 
+export function waitForSseDrainOrClose(
+	request: Pick<IncomingMessage, "destroyed" | "on" | "off">,
+	response: Pick<ServerResponse, "destroyed" | "writableEnded" | "on" | "off">,
+): Promise<boolean> {
+	if (request.destroyed || response.destroyed || response.writableEnded) {
+		return Promise.resolve(false);
+	}
+	return new Promise<boolean>((resolve) => {
+		const cleanup = () => {
+			response.off("drain", onDrain);
+			response.off("close", onClose);
+			response.off("error", onClose);
+			request.off("aborted", onClose);
+			request.off("close", onClose);
+		};
+		const onDrain = () => {
+			cleanup();
+			resolve(true);
+		};
+		const onClose = () => {
+			cleanup();
+			resolve(false);
+		};
+		response.on("drain", onDrain);
+		response.on("close", onClose);
+		response.on("error", onClose);
+		request.on("aborted", onClose);
+		request.on("close", onClose);
+	});
+}
+
 async function writeLiveSseResponse(
 	request: IncomingMessage,
 	response: ServerResponse,
@@ -406,7 +441,9 @@ async function writeLiveSseResponse(
 	try {
 		for await (const frame of body) {
 			if (request.destroyed || response.destroyed) break;
-			if (!response.write(frame)) await once(response, "drain");
+			if (!response.write(frame)) {
+				if (!(await waitForSseDrainOrClose(request, response))) break;
+			}
 		}
 	} finally {
 		request.off("aborted", close);

@@ -3,7 +3,7 @@ import { claimCaptainReportPendingInTx, assertCaptainReportBoundarySync } from "
 import { restartReportBypassesReopenHoldSync } from "../reopening/reopenReportInput";
 import { claimFlowRunReopenRetriesInTx } from "../flowRuns/flowReopenRetry";
 import { queuedChatParentSql } from "../agents/directChatParent";
-import { isConversationReopenNoticePendingSync, reopenReminderSnapshotInTx } from "../conversations/conversationReopenPolicy";
+import { readNoticeCommandReopenBlockSync, reopenReminderSnapshotInTx } from "../conversations/conversationReopenPolicy";
 import { confirmReopenedNodeInterruptsInTx, interruptNodeConversationInTx } from "../flowRuns/nodeConversationInterrupt";
 import { readCaptainFlowRunAdmissionBlock, messageAdmissionRejection } from "../sessions/runtimeAdmissionRules";
 import { readReminderCommandFlowRunBlockSync, REMINDER_NOTICE_FLOW_HELD_CODE, REMINDER_NOTICE_FLOW_HELD_MESSAGE } from "../notices/reminderFlowPolicy";
@@ -488,7 +488,11 @@ function effectiveConversationInputHeadInTx(tx: StorageReader, orderedCommandIds
 
 function isOwedNoticeReopenHeldInTx(tx: StorageReader, commandId: string): boolean {
 	const command = requiredCommand(readCommandByIdSync(tx, commandId), commandId);
-	return Boolean(command.target_conversation_id && isRuntimeNoticeCommand(tx, command) && isConversationReopenNoticePendingSync(tx, command.target_conversation_id));
+	return Boolean(
+		command.target_conversation_id &&
+		isRuntimeNoticeCommand(tx, command) &&
+		readNoticeCommandReopenBlockSync(tx, command),
+	);
 }
 
 /** A Teammate's queued runtime notice whose Conversation is in a graph node's room right now. */

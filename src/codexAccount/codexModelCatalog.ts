@@ -1,3 +1,11 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+	normalizeReasoningEffort,
+	normalizeSupportedReasoningEfforts,
+	type ModelReasoningEffort,
+} from "../core";
 import { CODEX_CHATGPT_BACKEND_BASE_URL, resolveCodexChatGptAuth } from "./codexChatgptAuth";
 import type { ModelProviderFetch } from "./types";
 
@@ -14,6 +22,9 @@ export type CodexCatalogModelLimits = {
 	/** `truncation_policy.limit` when the backend expresses tool output caps in tokens. */
 	tool_output_token_limit?: number;
 	supports_reasoning_summaries?: boolean;
+	supports_reasoning_effort?: boolean;
+	supported_reasoning_efforts?: ModelReasoningEffort[];
+	default_reasoning_effort?: ModelReasoningEffort;
 	/** `effective_context_window_percent`: the share of the window a request may use. */
 	usable_percent?: number;
 	/** `auto_compact_token_limit` as a percent of the window, at most 90 (Codex's own default). */
@@ -47,6 +58,18 @@ export function parseCodexModelCatalog(body: unknown): CodexCatalogModelLimits[]
 		if (toolLimit !== undefined) limits.tool_output_token_limit = toolLimit;
 		if (typeof entry.supports_reasoning_summary_parameter === "boolean")
 			limits.supports_reasoning_summaries = entry.supports_reasoning_summary_parameter;
+		if (Array.isArray(entry.supported_reasoning_levels)) {
+			const rawEfforts = entry.supported_reasoning_levels.map((level) =>
+				isRecord(level) ? level.effort : level,
+			);
+			const efforts = normalizeSupportedReasoningEfforts(rawEfforts);
+			if (efforts !== undefined) {
+				limits.supported_reasoning_efforts = efforts;
+				limits.supports_reasoning_effort = efforts.length > 0;
+			}
+		}
+		const defaultEffort = normalizeReasoningEffort(entry.default_reasoning_level);
+		if (defaultEffort !== undefined) limits.default_reasoning_effort = defaultEffort;
 		if (entry.support_verbosity === true && (entry.default_verbosity === "low" || entry.default_verbosity === "medium" || entry.default_verbosity === "high"))
 			limits.default_verbosity = entry.default_verbosity;
 		if (Array.isArray(entry.input_modalities))
@@ -95,6 +118,28 @@ export async function fetchCodexModelCatalog(input: {
 	if (models.length === 0) return { ok: false, message: "Model catalog response listed no models." };
 	const etag = response.headers.get("etag");
 	return { ok: true, models, ...(etag ? { etag } : {}) };
+}
+
+/** Read local Codex CLI cache (`~/.codex/models_cache.json`) when the live catalog endpoint is unavailable. */
+export function readCodexModelCatalogCache(input: { codexHome?: string } = {}): FetchCodexModelCatalogResult {
+	const configured = input.codexHome?.trim() || process.env.CODEX_HOME?.trim();
+	const codexHome = resolve(configured || join(homedir(), ".codex"));
+	const cachePath = join(codexHome, "models_cache.json");
+	if (!existsSync(cachePath)) {
+		return { ok: false, message: `Codex model cache not found at ${cachePath}.` };
+	}
+	try {
+		const body = JSON.parse(readFileSync(cachePath, "utf8")) as unknown;
+		const models = parseCodexModelCatalog(body);
+		return models.length > 0
+			? { ok: true, models }
+			: { ok: false, message: "Codex model cache listed no models." };
+	} catch (error) {
+		return {
+			ok: false,
+			message: `Codex model cache could not be read: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

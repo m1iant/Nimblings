@@ -1,5 +1,5 @@
 import { resultObjectReadableText, type JsonValue } from "../../core";
-import { getArtifactTextSync } from "../operations/artifactStore";
+import { getArtifactSync, getArtifactTextSync } from "../operations/artifactStore";
 import type {
 	FlowRunRow,
 	FlowVariableRow,
@@ -485,6 +485,12 @@ function nodeRunFromRow(row: NodeRunSqlRow): NodeRunRow {
 	};
 }
 
+function resultArtifactText(tx: StorageReader, id: string) {
+	const mime = getArtifactSync(tx, id)?.mime;
+	return mime?.startsWith("text/") || mime === "application/json"
+		? getArtifactTextSync(tx, id)
+		: `[artifact:${id}]`;
+}
 function nodeResultFromRow(
 	tx: StorageReader,
 	row: NodeResultSqlRow,
@@ -494,7 +500,7 @@ function nodeResultFromRow(
 			.prepare(`
 				SELECT artifact_id FROM artifact_links
 				WHERE node_result_id = ?
-				ORDER BY role, ordinal, artifact_link_id
+				ORDER BY CASE WHEN role='result' THEN 0 ELSE 1 END, role, ordinal, artifact_link_id
 			`)
 			.all(row.node_result_id) as Array<{ artifact_id: string }>
 	).map((link) => link.artifact_id);
@@ -502,7 +508,7 @@ function nodeResultFromRow(
 	const resultText =
 		row.text_body ??
 		(jsonBody !== undefined ? (resultObjectReadableText(jsonBody) ?? stableJson(jsonBody)) : undefined) ??
-		(artifactIds[0] ? getArtifactTextSync(tx, artifactIds[0]) : undefined) ??
+		(artifactIds[0] ? resultArtifactText(tx, artifactIds[0]) : undefined) ??
 		undefined;
 	if (resultText === undefined) {
 		throw new Error(`node_result_body_unavailable: ${row.node_result_id}`);

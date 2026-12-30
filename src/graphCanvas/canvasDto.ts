@@ -118,6 +118,51 @@ export type GraphNodeGuardDTO = {
 	code_truncated?: boolean;
 };
 
+export type GraphVisualNodeSubgraphOriginDTO = {
+	call_site_id: string;
+	call_path: string[];
+	source_graph_id: string;
+	source_graph_name: string;
+	source_preview_id: string;
+	source_snapshot_id: string;
+	source_node_id: string;
+};
+
+export type GraphVisualSubgraphVariableBindingDTO = {
+	local_name: string;
+	storage_name: string;
+	type?: GraphVariableType;
+};
+
+export type GraphVisualNodeSubgraphBoundaryDTO = {
+	role: "enter" | "exit";
+	call_site_id: string;
+	call_path: string[];
+	target_graph_id: string;
+	target_graph_name: string;
+	target_preview_id: string;
+	target_snapshot_id: string;
+	target_variables?: GraphVisualSubgraphVariableBindingDTO[];
+};
+
+export type GraphVisualNodeSubgraphCallSummaryDTO = {
+	call_site_id: string;
+	call_path: string[];
+	target_graph_id: string;
+	target_graph_name: string;
+	target_preview_id: string;
+	target_snapshot_id: string;
+	target_variables?: GraphVisualSubgraphVariableBindingDTO[];
+	inner_node_count: number;
+	inner_node_ids: string[];
+	enter_node_id?: string;
+	exit_node_id?: string;
+	active_node_label?: string;
+	blocked_reason?: string;
+	needs_user_input?: boolean;
+	visit_count?: number;
+};
+
 export type GraphVisualNodeDTO = {
 	graph_node_id: string;
 	node_kind: GraphNodeKind;
@@ -132,6 +177,9 @@ export type GraphVisualNodeDTO = {
 	runtime?: GraphNodeRuntimeOverlayDTO;
 	badges?: GraphVisualBadgeDTO[];
 	markers?: GraphNodeMarkerDTO[];
+	subgraph_origin?: GraphVisualNodeSubgraphOriginDTO;
+	subgraph_boundary?: GraphVisualNodeSubgraphBoundaryDTO;
+	subgraph_call_summary?: GraphVisualNodeSubgraphCallSummaryDTO;
 };
 
 export type GraphVisualEdgeDTO = {

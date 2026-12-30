@@ -8,7 +8,10 @@ import {
 export default defineConfig({
 	plugins: [preserveProjectExcludes()],
 	test: {
-		setupFiles: ["src/test/support/common/unitDiagnostics.ts"],
+		setupFiles: [
+			"src/test/support/common/isolatedNimblingsHome.ts",
+			"src/test/support/common/unitDiagnostics.ts",
+		],
 		// A full run keeps eight Bun workers busy; tests that drive a real Flow or host need more than the 5 s default.
 		// NIMBLINGS_TEST_TIME_SCALE multiplies these limits on a busy machine. See docs/dev/testing.md.
 		testTimeout: testTime(30_000),

@@ -1,6 +1,5 @@
 import { type ProcessSupervisorObservedChild, type ProcessSupervisorSpawnObserver, ShellProcessSupervisor } from "../../../../tools/shell/processSupervisor";
 import type {
-	ShellCancellationSignal,
 	ShellExecInput,
 	ShellSupervisorResult,
 } from "../../../../tools/shell/types";
@@ -293,7 +292,7 @@ class ReplayProcessSupervisor extends ShellProcessSupervisor {
 
 	override async runForeground(
 		input: ShellExecInput,
-		options: { cancellation?: ShellCancellationSignal } = {},
+		options: Parameters<ShellProcessSupervisor["runForeground"]>[1] = {},
 	): Promise<ShellSupervisorResult> {
 		const normalized = await this.normalizedInput(input);
 		if (!normalized.ok) return rejectedCwdResult(input);
@@ -302,7 +301,7 @@ class ReplayProcessSupervisor extends ShellProcessSupervisor {
 
 	override async startAsync(
 		input: ShellExecInput,
-		options: { processRef: string; cancellation?: ShellCancellationSignal },
+		options: Parameters<ShellProcessSupervisor["startAsync"]>[1],
 	): Promise<ShellSupervisorResult> {
 		const normalized = await this.normalizedInput(input);
 		if (!normalized.ok) return rejectedCwdResult(input, options.processRef);

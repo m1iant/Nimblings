@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync } from "node:fs";
+import { type Dirent, existsSync, lstatSync, readdirSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 
 export const TEST_ROOT = "src/test";
@@ -450,6 +450,13 @@ function scanActiveRepository(rootDir: string): ActiveRepositoryScan {
 			) {
 				continue;
 			}
+			// Independent reference checkouts own their tests. Loose files remain in scope.
+			if (
+				entry.isDirectory() &&
+				/^\.tmp\/ref-sources\/[^/]+$/u.test(repositoryPath) &&
+				lstatSync(join(fullPath, ".git"), { throwIfNoEntry: false })?.isDirectory() &&
+				lstatSync(join(fullPath, ".git", "HEAD"), { throwIfNoEntry: false })?.isFile()
+			) continue;
 			if (entry.isDirectory()) {
 				const child = visit(fullPath);
 				result.files.push(...child.files);

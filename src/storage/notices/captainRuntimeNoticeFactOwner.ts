@@ -1,4 +1,9 @@
-import { isConversationReopenNoticePendingSync, reopenedNoticeSourceInTurnSql } from "../conversations/conversationReopenPolicy";
+import {
+	readAgentSpawnNoticeReopenBlockSync,
+	readConversationReopenBarrierSync,
+	readRuntimeNoticeReopenBlockSync,
+	reopenedNoticeSourceInTurnSql,
+} from "../conversations/conversationReopenPolicy";
 import { REDELIVERY_ID_MARKER, captainRuntimeNoticeBatchCommandId, captainRuntimeNoticeCommandId, SHELL_EXIT_NOTICE_ID_PREFIX, REMINDER_NOTICE_ID_PREFIX } from "../../core";
 import { createHash } from "node:crypto";
 import { readAgentSpawnNoticeInterruptBlockSync, readRuntimeNoticeInterruptBlockSync } from "../conversations/conversationInterruptNoticePolicy";
@@ -205,7 +210,7 @@ export function deliverRuntimeNoticesIntoTurn(
 	return db.transaction((tx) => {
 		const turn = tx.sqlite.prepare(`SELECT conversation_id FROM turns WHERE turn_id=? AND status NOT IN ${TERMINAL}`)
 			.get(input.turn_id) as { conversation_id: string } | undefined;
-		if (!turn || isConversationReopenNoticePendingSync(tx, turn.conversation_id)) return [];
+		if (!turn || readConversationReopenBarrierSync(tx, turn.conversation_id)?.closing) return [];
 		const at = input.at ?? nowIso();
 		appendRuntimeNoticeEndCorrectionsInTx(tx, input.turn_id, at);
 		const delivered: string[] = [];
@@ -245,7 +250,7 @@ export function deliverRuntimeNoticeAsInput(
 }
 
 function deliverRuntimeNoticeInputInTx(db: SessionDbHandle, input: Parameters<typeof deliverRuntimeNoticeAsInput>[1]): ReturnType<typeof deliverRuntimeNoticeAsInput> {
-	if (isConversationReopenNoticePendingSync(db, input.conversation_id)) return { kind: "held" };
+	if (readRuntimeNoticeReopenBlockSync(db, input.notice_id)) return { kind: "held" };
 	// A notice is owed until a delivery still counts; three deliveries that never reached the model end the sending.
 	if (alreadyDeliveredInTx(db, input.notice_id)) return { kind: "already_delivered" };
 	if (!underDeliveryLimitInTx(db, input.notice_id)) return { kind: "delivery_limit_reached" };
@@ -331,7 +336,6 @@ function deliverNoticeInputBatchesInTx(
 	db: SessionDbHandle,
 	input: Parameters<typeof deliverNoticeSourcesAsInputBatch>[1],
 ): ReturnType<typeof deliverRuntimeNoticesAsInputBatch> {
-	if (isConversationReopenNoticePendingSync(db, input.conversation_id)) return { kind: "held" };
 	if (input.sources.length === 0) return { kind: "already_delivered" };
 	// Owed members only: one a delivery still counts for, or one already sent three times, is left out.
 	const pendingSources = input.sources.filter((source) => {
@@ -345,11 +349,17 @@ function deliverNoticeInputBatchesInTx(
 		if (!caller) throw new Error(`${prefix}_unknown: ${source.id}`);
 		if (caller.conversation_id !== input.conversation_id) throw new Error(`${prefix}_target_mismatch: ${source.id}`);
 	}
+	const reopenAllowed = pendingSources.filter((source) => !(
+		source.kind === "runtime_notice"
+			? readRuntimeNoticeReopenBlockSync(db, source.id)
+			: readAgentSpawnNoticeReopenBlockSync(db, source.id)
+	));
+	if (reopenAllowed.length === 0) return { kind: "held" };
 	// One input cannot carry both an Interrupt-held old source and eligible newer work: the former must not
 	// escape with the latter, nor stop the latter starting. Partition here, where the source facts and delivery
 	// writes are owned, so every caller (including restart) gets the same batches. Preserve encounter/member order.
 	const groups: Array<{ held: boolean; sources: QueuedNoticeSource[] }> = [];
-	for (const source of pendingSources) {
+	for (const source of reopenAllowed) {
 		const held = !!(source.kind === "runtime_notice" ? readRuntimeNoticeInterruptBlockSync(db, source.id) : readAgentSpawnNoticeInterruptBlockSync(db, source.id));
 		const previous = groups.at(-1);
 		if (previous?.held === held) previous.sources.push(source);
@@ -360,7 +370,7 @@ function deliverNoticeInputBatchesInTx(
 		return results.find(result => result.kind === "queued") ?? results.find(result => result.kind === "turn_limit_reached") ?? results[0]!;
 	}
 	// The text covers exactly these sources, built from their own rows in the order given.
-	const pending = pendingSources.map((source) => {
+	const pending = reopenAllowed.map((source) => {
 		if (source.kind === "runtime_notice") {
 			const notice = readUndeliveredNoticeInTx(db, source.id);
 			if (!notice) throw new Error(`captain_runtime_notice_not_owed: ${source.id} has not ended or is already delivered`);
@@ -380,8 +390,8 @@ function deliverNoticeInputBatchesInTx(
 		});
 		return { kind: result.kind === "delivery_limit_reached" ? "already_delivered" : result.kind };
 	}
-	const deliveryNos = new Map(pendingSources.map(source => [noticeSourceKey(source), nextNoticeDeliveryNoSync(db, source.kind === "runtime_notice" ? RUNTIME_NOTICE_DELIVERIES : AGENT_SPAWN_DELIVERIES, source.id)]));
-	const clientCommandId = captainRuntimeNoticeBatchClientCommandId(pendingSources.map(noticeSourceKey), deliveryNos);
+	const deliveryNos = new Map(reopenAllowed.map(source => [noticeSourceKey(source), nextNoticeDeliveryNoSync(db, source.kind === "runtime_notice" ? RUNTIME_NOTICE_DELIVERIES : AGENT_SPAWN_DELIVERIES, source.id)]));
+	const clientCommandId = captainRuntimeNoticeBatchClientCommandId(reopenAllowed.map(noticeSourceKey), deliveryNos);
 	if (db.sqlite.prepare("SELECT 1 FROM commands WHERE client_command_id=?").get(clientCommandId))
 		throw new Error(`captain_runtime_notice_inconsistent: batch of ${pending.length} has a queued command and no delivery`);
 	const deliveredAt = input.now ?? nowIso();

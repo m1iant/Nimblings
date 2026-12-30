@@ -97,6 +97,8 @@ export type PolicyCheckContext = {
 
 export type ResolveNodePolicyInput = {
 	projectPolicy?: RequestedAbilityPolicy;
+	/** Monotonic outer policies inherited from enclosing GraphCall call sites (outermost -> innermost). */
+	inheritedGuardPolicies?: readonly RequestedAbilityPolicy[];
 	nodeGuardPolicy?: RequestedAbilityPolicy;
 	nodeKind: GraphNodeKind;
 	graphNodeId: string;
@@ -279,6 +281,7 @@ export function resolveNodeAbilityPolicy(input: ResolveNodePolicyInput): Resolve
 	const nodeCaps = nodeKindCapsFor(input.nodeKind);
 	const layers = [
 		input.projectPolicy ?? createFullAutoAbilityPolicy(),
+		...(input.inheritedGuardPolicies ?? []),
 		input.nodeGuardPolicy,
 		nodeCaps.policy,
 	].filter(

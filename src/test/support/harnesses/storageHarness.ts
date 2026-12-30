@@ -586,7 +586,7 @@ export function skillCatalogSnapshotFixture(input: {
 		built_at: "2026-05-17T00:00:00.000Z",
 		source: {
 			project_root: "/workspace/project",
-			config_path: "/workspace/project/.nimblings/config.json",
+			config_path: "/workspace/project/.nimblings/project.json",
 			found: true,
 		},
 		roots: [

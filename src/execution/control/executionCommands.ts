@@ -5,6 +5,7 @@ import {
 	submitCommand,
 } from "../../storage";
 import { flowRunControlTarget } from "./controlResult";
+import { reconcileTerminalScratchScopes } from "./scratchScopeCleanup";
 import { nodeRunLimit } from "../constants";
 import {
 	type FlowRunControlCommandInput,
@@ -124,6 +125,9 @@ export async function cancelFlowRun(
 	input: FlowRunControlCommandInput,
 ): Promise<ExecutionControlCommandResult & { endedTurnIds?: string[] }> {
 	const result = submitFlowRunControl(deps, input, "flow.stop");
+	if (result.kind === "accepted" || result.kind === "idempotent") {
+		reconcileTerminalScratchScopes(deps.db, deps.scratchManager);
+	}
 	return {
 		...controlResult(deps, result, "flow_run.cancel", input.flowRunId, undefined, input.clientCommandId),
 		...(result.kind === "accepted" && result.ended_turn_ids ? { endedTurnIds: result.ended_turn_ids } : {}),
@@ -166,6 +170,7 @@ export async function interruptConversation(
 	if (result.kind === "conflict" || result.kind === "rejected") {
 		return { ...controlResult(deps, result, "conversation.interrupt", "", undefined, input.clientCommandId), conversationId: input.conversationId };
 	}
+	reconcileTerminalScratchScopes(deps.db, deps.scratchManager);
 	const read = readInterruptedConversationTurn(deps, result.command.target_turn_id);
 	// The Turns this Interrupt ended (the clicked Turn and the children it waited for); none on an idempotent retry.
 	const interruptedTurn = read && result.kind === "accepted" && result.ended_turn_ids ? { ...read, endedTurnIds: result.ended_turn_ids } : read;
@@ -245,7 +250,11 @@ async function applyFlowRunControl(
 	commandType: "flow.continue" | "flow.stop",
 	resultType: "flow_run.resume" | "flow_run.cancel" | "recovery.cancel",
 ): Promise<ExecutionControlCommandResult> {
-	return controlResult(deps, submitFlowRunControl(deps, input, commandType), resultType, input.flowRunId, undefined, input.clientCommandId);
+	const result = submitFlowRunControl(deps, input, commandType);
+	if (commandType === "flow.stop" && (result.kind === "accepted" || result.kind === "idempotent")) {
+		reconcileTerminalScratchScopes(deps.db, deps.scratchManager);
+	}
+	return controlResult(deps, result, resultType, input.flowRunId, undefined, input.clientCommandId);
 }
 
 function submitFlowRunControl(deps: ExecutionServicesDeps, input: FlowRunControlCommandInput, commandType: "flow.continue" | "flow.stop"): SubmitCommandResult {

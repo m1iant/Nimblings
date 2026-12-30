@@ -1,5 +1,5 @@
 import { notifyCommandProgress } from "../../storage";
-import { reconcileCompletedAINodeQueues } from "../../storage";
+import { reconcileQueuedNodeArtifacts } from "../../execution";
 import type { AppServerContext } from "../bootstrap/contextTypes";
 import { resumeQueuedFlowRun } from "../sessions/sessionExecutionCommands";
 
@@ -24,7 +24,7 @@ export async function wakeSessionQueueRuntime(context: AppServerContext, queueSc
 		WHERE turn_row.conversation_id=? AND flow.status NOT IN ('succeeded','failed','cancelled','interrupted')
 	`).all(conversationId) as Array<{ flow_run_id: string }>;
 	for (const flowRun of flowRuns) {
-		reconcileCompletedAINodeQueues(context.db, flowRun.flow_run_id, context.now?.());
+		reconcileQueuedNodeArtifacts(context.db, flowRun.flow_run_id, context.now?.(), context.scratchManager);
 		if (context.wakeFlowRuntime) context.wakeFlowRuntime(flowRun.flow_run_id);
 		else await context.flowRuntimeService?.kick({ flowRunId: flowRun.flow_run_id });
 	}

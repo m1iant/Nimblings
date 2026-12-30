@@ -86,10 +86,10 @@ const NOTICE_RULE_PHRASES = [
 // the AINode only framework tools, and the Nimbling's allowed tools exclude
 // agent.spawn. The Captain request and agent.spawn schema tests pin the tool.
 const BASELINE_DIGESTS = {
-	delegated: "171475350085e0c00cca4a6aef3c5fa7d8d8d5e762abb1ab59c3b432b008a880",
-	direct: "86278f5fcac2df7133bf4a28a2f7341fe1bf725e20ede56eda3af59ed6bf5038",
-	node: "d5dc7dedc31cde039e3f01e04df5981b51c21544bc4297cc814c05d63f1d7fc1",
-	nimbling: "f7d70eb63e880bcf19692f24a50638231cf31d39c23abfbbd9eacaf82df03cd7",
+	delegated: "bcc312cde1952e7e4e00e4d4ec2d739c2bcc4f1af38b002ab4c38b41378baefd",
+	direct: "d911c9ecf0f7a5bbf85ce687874da8e60b9056fadec86c0762eb95622fd12c88",
+	node: "61e533a82eb2060b54f964ecc1e94d5cb77a3a007e82ea24d50143f422406c13",
+	nimbling: "af51ec32833443ba6d6073033c8b5a1e4feee90c55b69cdb7f257421b4b2d22d",
 } as const;
 
 function requestDigest(request: ModelRequest, without?: (item: ModelRequest["input"][number]) => boolean): string {

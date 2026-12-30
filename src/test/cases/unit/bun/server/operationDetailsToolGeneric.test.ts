@@ -306,7 +306,7 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 	it("retains near-limit Generic bodies and a non-empty sanitized prefix over the limit", () => {
 		const context = {
 			sessionId: "session_app_server",
-			projectRoot: "/Users/alice/private/project",
+			projectRoot: "/Users/test-user/private/project",
 		} as AppServerContext;
 		const near = toolInvocationRow();
 		near.result_json = {
@@ -445,12 +445,12 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 	it("shows generic Tool paths, links and credential-shaped values exactly as recorded", () => {
 		const invocation = toolInvocationRow();
 		invocation.input_json = {
-			path: "/Users/alice/private/project/secret.txt",
+			path: "/Users/test-user/private/project/secret.txt",
 			url: "https://example.com/public?access_token=TOPSECRET&view=full",
 			nested: {
 				authorization: "Bearer TOPSECRET2",
 				public_url: "https://example.com/docs?view=full",
-				note: "Saved /Users/alice/private/project/nested.txt with api_key=TOPSECRET8 and Bearer TOPSECRET9",
+				note: "Saved /Users/test-user/private/project/nested.txt with api_key=TOPSECRET8 and Bearer TOPSECRET9",
 				prose_basic: "Authorization: Basic TOPSECRET_BASIC TAIL_BASIC",
 				prose_cookie:
 					"Cookie: session=TOPSECRET_COOKIE_A; auth=TOPSECRET_COOKIE_B TAIL_COOKIE",
@@ -459,10 +459,10 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 				prose_quoted: 'password="TOP SECRET QUOTED TAIL_QUOTED"',
 				prose_single_quoted: "api_key='TOP SECRET SINGLE TAIL_SINGLE'",
 				windows:
-					"Copied C:\\Users\\alice\\private\\windows.txt and \\\\server\\share\\unc.txt",
+					"Copied C:\\Users\\test-user\\private\\windows.txt and \\\\server\\share\\unc.txt",
 				files: {
-					"/Users/alice/private/project/map-posix.txt": { ok: true },
-					"C:\\Users\\alice\\private\\map-windows.txt": { ok: true },
+					"/Users/test-user/private/project/map-posix.txt": { ok: true },
+					"C:\\Users\\test-user\\private\\map-windows.txt": { ok: true },
 					"\\\\server\\share\\map-unc.txt": { ok: true },
 					"https://user:TOPSECRET14@example.com/map?token=TOPSECRET15": {
 						ok: true,
@@ -474,32 +474,32 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 		invocation.result_json = {
 			ok: true,
 			summary:
-				"Saved /Users/alice/private/project/summary.txt via https://example.com/result?api_key=TOPSECRET4",
+				"Saved /Users/test-user/private/project/summary.txt via https://example.com/result?api_key=TOPSECRET4",
 			uiText:
-				"Fetched https://example.com/public?access_token=TOPSECRET5&view=full to /Users/alice/private/project/cache.txt",
+				"Fetched https://example.com/public?access_token=TOPSECRET5&view=full to /Users/test-user/private/project/cache.txt",
 			structured: {
-				path: "/Users/alice/private/result.txt",
+				path: "/Users/test-user/private/result.txt",
 				url: "https://user:password@example.com/result?api_key=TOPSECRET3&format=json",
-				note: "Read /Users/alice/private/project/structured.txt from https://user:TOPSECRET10@example.com/data?token=TOPSECRET11",
-				"/Users/alice/private/project/structured-key.txt": true,
+				note: "Read /Users/test-user/private/project/structured.txt from https://user:TOPSECRET10@example.com/data?token=TOPSECRET11",
+				"/Users/test-user/private/project/structured-key.txt": true,
 			},
 		};
 		invocation.detail_json = {
-			note: "Detail /Users/alice/private/project/detail.txt secret=TOPSECRET12 via https://example.com/?signature=TOPSECRET13",
+			note: "Detail /Users/test-user/private/project/detail.txt secret=TOPSECRET12 via https://example.com/?signature=TOPSECRET13",
 			"\\\\server\\share\\detail-key.txt": true,
 		};
 		invocation.error_json = {
 			code: "adverse_generic_error",
 			message:
-				"Could not read /Users/alice/private/project/error.txt from https://example.com/error?token=TOPSECRET6",
+				"Could not read /Users/test-user/private/project/error.txt from https://example.com/error?token=TOPSECRET6",
 			reason:
-				"Fallback /Users/alice/private/project/reason.txt used access_token=TOPSECRET7",
+				"Fallback /Users/test-user/private/project/reason.txt used access_token=TOPSECRET7",
 		};
 
 		const detail = toolOperationDetailDTO(
 			{
 				sessionId: "session_app_server",
-				projectRoot: "/Users/alice/private/project",
+				projectRoot: "/Users/test-user/private/project",
 			} as AppServerContext,
 			operationRow(),
 			operationDTO(),
@@ -525,7 +525,7 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 	it("keeps malformed URL-shaped free strings verbatim", () => {
 		const invocation = toolInvocationRow();
 		invocation.input_json = {
-			note: "Malformed https://alice:TOPSECRET_MALFORMED_1@[bad/path and //bob:TOPSECRET_PROTOCOL_RELATIVE@example.com/path",
+			note: "Malformed https://test-user:TOPSECRET_MALFORMED_1@[bad/path and //test-peer:TOPSECRET_PROTOCOL_RELATIVE@example.com/path",
 			authority: "Authorization=Basic TOPSECRET_EQUALS TAIL_EQUALS",
 		};
 		invocation.result_json = {
@@ -542,7 +542,7 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 		const detail = toolOperationDetailDTO(
 			{
 				sessionId: "session_app_server",
-				projectRoot: "/Users/alice/private/project",
+				projectRoot: "/Users/test-user/private/project",
 			} as AppServerContext,
 			operationRow(),
 			operationDTO(),
@@ -569,14 +569,14 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 			invocation.result_json = {
 				ok: false,
 				summary:
-					"MCP saved /Users/alice/private/project/mcp-summary.txt with token=TOPSECRET_MCP_1",
+					"MCP saved /Users/test-user/private/project/mcp-summary.txt with token=TOPSECRET_MCP_1",
 				contentRefs: ["content_mcp_safe"],
 				structured: {
 					server_id:
-						"provider /Users/alice/private/project/mcp-server.txt api_key=TOPSECRET_MCP_2",
+						"provider /Users/test-user/private/project/mcp-server.txt api_key=TOPSECRET_MCP_2",
 					tool_name:
 						"https://user:TOPSECRET_MCP_3@example.com/tool?access_token=TOPSECRET_MCP_4",
-					kind: "kind /Users/alice/private/project/mcp-kind.txt secret=TOPSECRET_MCP_5",
+					kind: "kind /Users/test-user/private/project/mcp-kind.txt secret=TOPSECRET_MCP_5",
 					items_ref: "content_mcp_safe",
 					"https://user:TOPSECRET_MCP_6@example.com/key?token=TOPSECRET_MCP_7": true,
 				},
@@ -590,7 +590,7 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 			const detail = toolOperationDetailDTO(
 				{
 					sessionId: "session_app_server",
-					projectRoot: "/Users/alice/private/project",
+					projectRoot: "/Users/test-user/private/project",
 				} as AppServerContext,
 				operationRow(),
 				operationDTO(),
@@ -599,11 +599,11 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 			expect(detail.view).toMatchObject({
 				kind: "tool",
 				mcp: {
-					server_id: "provider /Users/alice/private/project/mcp-server.txt api_key=TOPSECRET_MCP_2",
+					server_id: "provider /Users/test-user/private/project/mcp-server.txt api_key=TOPSECRET_MCP_2",
 					tool_name:
 						"https://user:TOPSECRET_MCP_3@example.com/tool?access_token=TOPSECRET_MCP_4",
-					result_summary: "MCP saved /Users/alice/private/project/mcp-summary.txt with token=TOPSECRET_MCP_1",
-					structured_kind: "kind /Users/alice/private/project/mcp-kind.txt secret=TOPSECRET_MCP_5",
+					result_summary: "MCP saved /Users/test-user/private/project/mcp-summary.txt with token=TOPSECRET_MCP_1",
+					structured_kind: "kind /Users/test-user/private/project/mcp-kind.txt secret=TOPSECRET_MCP_5",
 					structured_keys: expect.arrayContaining(["items_ref"]),
 					content_ref_fields: [
 						{
@@ -731,15 +731,15 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 				kind: "session_summary",
 				filter: {
 					relative_path:
-						"/Users/alice/private/project/a.txt?token=TOPSECRET_INTROSPECTION_4",
+						"/Users/test-user/private/project/a.txt?token=TOPSECRET_INTROSPECTION_4",
 					tool_name:
-						"Read C:\\Users\\alice\\private\\b.txt with Bearer TOPSECRET_INTROSPECTION_5",
+						"Read C:\\Users\\test-user\\private\\b.txt with Bearer TOPSECRET_INTROSPECTION_5",
 					skill_name: "https://example.com/?api_key=TOPSECRET_INTROSPECTION_6",
 					graph_node_id: "\\\\private-server\\share\\c.txt",
 				},
 			},
 			reason:
-				"Inspect /Users/alice/private/project/introspection.txt with token=TOPSECRET_INTROSPECTION_1",
+				"Inspect /Users/test-user/private/project/introspection.txt with token=TOPSECRET_INTROSPECTION_1",
 		};
 		invocation.result_json = {
 			ok: true,
@@ -749,7 +749,7 @@ describe("server OperationDetail generic ToolDetail renderer", () => {
 		const detail = toolOperationDetailDTO(
 			{
 				sessionId: "session_app_server",
-				projectRoot: "/Users/alice/private/project",
+				projectRoot: "/Users/test-user/private/project",
 			} as AppServerContext,
 			operationRow(),
 			operationDTO(),

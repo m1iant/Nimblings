@@ -335,7 +335,7 @@ class InMemoryServerPushSubscription implements ServerPushSubscription {
 		if (index < 0) return false;
 		const existing = this.queue[index];
 		if (existing?.kind !== "target_updated") return false;
-		this.queue[index] = createTargetUpdatedPush({
+		const merged = createTargetUpdatedPush({
 			sessionId: push.session_id,
 			serverMessageId: push.server_message_id,
 			sentAt: push.sent_at,
@@ -356,6 +356,8 @@ class InMemoryServerPushSubscription implements ServerPushSubscription {
 				...push.read_model_hints,
 			]),
 		});
+		this.queue.splice(index, 1);
+		this.queue.push(merged);
 		return true;
 	}
 
@@ -366,7 +368,7 @@ class InMemoryServerPushSubscription implements ServerPushSubscription {
 		if (index < 0) return false;
 		const existing = this.queue[index];
 		if (existing?.kind !== "heartbeat") return false;
-		this.queue[index] = createHeartbeatPush({
+		const merged = createHeartbeatPush({
 			sessionId: push.session_id,
 			serverMessageId: push.server_message_id,
 			sentAt: push.sent_at,
@@ -375,6 +377,8 @@ class InMemoryServerPushSubscription implements ServerPushSubscription {
 				push.latest_event_seq,
 			),
 		});
+		this.queue.splice(index, 1);
+		this.queue.push(merged);
 		return true;
 	}
 

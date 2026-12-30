@@ -4,7 +4,8 @@ import { type ConversationCommandContext, type PreparedConversationCommand, prep
 export type OrderedSendInput = Readonly<{
 	target:
 		| { kind: "captain"; conversationId: string }
-		| { kind: "ainode"; conversationId: string; nodeRunId: string };
+		| { kind: "ainode"; conversationId: string; nodeRunId: string }
+		| { kind: "agent"; conversationId: string; guideDelegationTurnId?: string };
 	inputContent: TransportConversationInput;
  captainPendingTurn?: CaptainPendingTurnChoice;
 }>;
@@ -23,6 +24,21 @@ export function prepareOrderedSend(
 			return {
 				path: `${sessionPath(ctx)}/captain-turns`,
 				payload: { conversation_id: conversationId, input_content: inputContent, ...(value.captainPendingTurn ? { captain_pending_turn: captainPendingTurnChoiceSchema.parse(value.captainPendingTurn) } : {}) },
+				conversationId,
+			};
+		}
+		if (value.target.kind === "agent") {
+			exactKeys(value.target, ["kind", "conversationId", "guideDelegationTurnId"]);
+			const expectedTurnId = value.target.guideDelegationTurnId !== undefined
+				? idSchema.parse(value.target.guideDelegationTurnId)
+				: undefined;
+			return {
+				path: `${sessionPath(ctx)}/conversations/${enc(conversationId)}/agent-messages`,
+				payload: {
+					input_content: inputContent,
+					command_result: true,
+					...(expectedTurnId ? { guide_delegation: true, expected_turn_id: expectedTurnId } : {}),
+				},
 				conversationId,
 			};
 		}

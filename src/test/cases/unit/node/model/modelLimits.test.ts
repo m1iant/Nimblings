@@ -4,6 +4,8 @@ import {
 	applyRemoteModelLimits,
 	applySettingsModelLimits,
 	clearRemoteModelLimits,
+	listRemoteProviderModelIds,
+	replaceRemoteProviderModels,
 	modelCompactionThreshold,
 	modelInputTokenBudget,
 	outputReserveTokens,
@@ -18,6 +20,22 @@ import { createProviderToolMappings } from "../../../../../model/providers/http/
 import { parseCodexModelCatalog } from "../../../../../codexAccount/codexModelCatalog";
 
 describe("per-model limits table", () => {
+	it("removes stale IDs and capabilities only for the refreshed provider", () => {
+		try {
+			replaceRemoteProviderModels("sample-a", [{ model_id: "old" }, { model_id: "shared", context_window: 8192 }]);
+			replaceRemoteProviderModels("sample-b", [{ model_id: "shared", context_window: 16384 }]);
+			replaceRemoteProviderModels("sample-a", [{ model_id: "shared" }]);
+			expect(listRemoteProviderModelIds("sample-a")).toEqual(["shared"]);
+			expect(resolveModelLimits({ provider_id: "sample-a", model_id: "shared" }).context_window).toBe(UNKNOWN_MODEL_LIMITS.context_window);
+			expect(resolveModelLimits({ provider_id: "sample-b", model_id: "shared" }).context_window).toBe(16384);
+			replaceRemoteProviderModels("sample-a", []);
+			expect(listRemoteProviderModelIds("sample-a")).toBeUndefined();
+		} finally {
+			replaceRemoteProviderModels("sample-a", []);
+			replaceRemoteProviderModels("sample-b", []);
+		}
+	});
+
 	it.each([
 		["gpt-6.2-sol", 500_000],
 		["gpt-6.2-astra", 272_000],

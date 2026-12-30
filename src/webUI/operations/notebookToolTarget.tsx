@@ -22,6 +22,13 @@ export function NotebookFamilyTarget(props: {
 	const revision = props.target?.graph_revision ?? props.revision;
 	const teammate = props.toolId.startsWith("tool:teammate.");
 	const graph = props.toolId.startsWith("tool:graph.") || props.toolId === "tool:introspection.graph";
+	if (props.label.mcpServer && props.label.mcpTool) {
+		return <span className="tool-primary notebook-family-target">
+			<span className="tool-mcp-server">{props.label.mcpServer}</span>
+			<span className="tool-object-name tool-mcp-name">{props.label.mcpTool}</span>
+			{props.text ? <span className="tool-object-text">{props.text}</span> : null}
+		</span>;
+	}
 	return <span className="tool-primary notebook-family-target">
 		{props.label.verb ? <span className="tool-verb">{props.label.verb}</span> : null}
 		{teammate && props.target?.teammate_id

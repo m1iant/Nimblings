@@ -253,11 +253,11 @@ type ReadRequestOptions = {
 
 type DetailReadOptions = ReadRequestOptions & DetailReadCoordinate;
 
-export const OPERATION_READ_TIMEOUT_MS = 8_000;
+export const OPERATION_READ_TIMEOUT_MS = 30_000;
 // An unresponsive page read must release the query before later live updates queue behind it.
-export const DEFAULT_READ_TIMEOUT_MS = 8_000;
-export const RETRY_READ_TIMEOUT_MS = 30_000;
-export const DEFAULT_MUTATION_TIMEOUT_MS = 30_000;
+export const DEFAULT_READ_TIMEOUT_MS = 30_000;
+export const RETRY_READ_TIMEOUT_MS = 60_000;
+export const DEFAULT_MUTATION_TIMEOUT_MS = 60_000;
 
 export async function readJson<T>(
 	path: string,

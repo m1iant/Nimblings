@@ -6,6 +6,7 @@ import { createInMemoryServerPushBus } from "../../../../../server/live/serverPu
 import { getConversationModelSelectionRoute, saveConversationModelSelection } from "../../../../../server/settings/modelSelectionCommands";
 import { currentModelSelection, readConversationModelSelection, withConversationModelSelection } from "../../../../../server/settings/modelSelection";
 import { readConversationPage, readElementTree, type AppServerContext } from "../../../../../server";
+import { clearRemoteModelLimits, mergeRemoteModelLimits } from "../../../../../core";
 import { conversationModelOverridePath, readConversationModelOverride, writeConversationModelOverride } from "../../../../../config/conversationModelOverride";
 import { createStorageModelCallPersistence, createActorConversation, closeConversation } from "../../../../../storage";
 import { createFileSystemToolHandlers } from "../../../../../tools";
@@ -160,20 +161,51 @@ describe("inline Conversation model selection", () => {
 	it("rejects invalid/unsupported fields, distinguishes stale CAS from repeated receipt, and reports unreadable/save failure truthfully", async () => {
 		const db = await openTempSessionDb("inline-validation");
 		const context = await steerCaptainContext(db, new SteerAdapter(async function* () { yield* steerText("done"); }), { shellRuntime: "disabled" });
-		for (const invalid of [{}, {expected_revision:0,model_id:" ",reasoning_effort:null}, {expected_revision:0,model_id:"x",reasoning_effort:"ultra"}, {expected_revision:0,model_id:"x",reasoning_effort:null,provider_id:"another"}])
+		for (const invalid of [{}, {expected_revision:0,model_id:" ",reasoning_effort:null}, {expected_revision:0,model_id:"x",reasoning_effort:"unsupported-tier"}, {expected_revision:0,model_id:"x",reasoning_effort:null,provider_id:"another"}])
 			expect((await patch(context, invalid)).statusCode).toBe(400);
 		expect((await patch(context, { expected_revision: 0, model_id: "one", reasoning_effort: null })).statusCode).toBe(200);
 		expect((await patch(context, { expected_revision: 0, model_id: "one", reasoning_effort: null })).statusCode).toBe(200);
 		expect((await patch(context, { expected_revision: 0, model_id: "two", reasoning_effort: null })).statusCode).toBe(409);
 		const current = (await readConversationModelSelection(context, "conversation_captain"))!;
-		expect(saveConversationModelSelection({dbPath:db.session.db_path, selection:{...current,provider_id:"anthropic"},body:{expected_revision:1,model_id:null,reasoning_effort:"high"}}).statusCode).toBe(400);
-		const router = createAppServerHttpMutationRouter(context);
-		expect((await router.handle({method:"PATCH",path:route(context,"missing"),body:JSON.stringify({expected_revision:0,model_id:null,reasoning_effort:null})})).statusCode).toBe(404);
-		expect((await router.handle({method:"PATCH",path:route(context).replace(context.sessionId,"wrong"),body:"{}"})).statusCode).toBe(404);
-		await patch(context,{expected_revision:1,model_id:"one",reasoning_effort:"high"});
-		const conflict = saveConversationModelSelection({dbPath:db.session.db_path,selection:{...current,provider_id:"anthropic"},body:{expected_revision:0,model_id:null,reasoning_effort:null}});
-		expect(conflict.statusCode).toBe(409);
-		expect(JSON.parse(conflict.body).model_selection).toMatchObject({reasoning_effort:null,control:{reasoning_effort:"high"}});
+		try {
+			mergeRemoteModelLimits(
+				[
+					{ model_id: "claude-no-effort", supported_reasoning_efforts: [] },
+					{ model_id: "one", supported_reasoning_efforts: [] },
+				],
+				"anthropic",
+			);
+			expect(
+				saveConversationModelSelection({
+					dbPath: db.session.db_path,
+					selection: {
+						...current,
+						provider_id: "anthropic",
+						model_id: "claude-no-effort",
+						control: { ...current.control!, inherited: { ...current.control!.inherited, provider_id: "anthropic", model_id: "claude-no-effort" } },
+					},
+					body: { expected_revision: 1, model_id: null, reasoning_effort: "high" },
+				}).statusCode,
+			).toBe(400);
+			const router = createAppServerHttpMutationRouter(context);
+			expect((await router.handle({method:"PATCH",path:route(context,"missing"),body:JSON.stringify({expected_revision:0,model_id:null,reasoning_effort:null})})).statusCode).toBe(404);
+			expect((await router.handle({method:"PATCH",path:route(context).replace(context.sessionId,"wrong"),body:"{}"})).statusCode).toBe(404);
+			await patch(context,{expected_revision:1,model_id:"one",reasoning_effort:"high"});
+			const conflict = saveConversationModelSelection({
+				dbPath: db.session.db_path,
+				selection: {
+					...current,
+					provider_id: "anthropic",
+					model_id: "claude-no-effort",
+					control: { ...current.control!, inherited: { ...current.control!.inherited, provider_id: "anthropic", model_id: "claude-no-effort" } },
+				},
+				body: { expected_revision: 0, model_id: null, reasoning_effort: null },
+			});
+			expect(conflict.statusCode).toBe(409);
+			expect(JSON.parse(conflict.body).model_selection).toMatchObject({reasoning_effort:null,control:{reasoning_effort:"high"}});
+		} finally {
+			clearRemoteModelLimits();
+		}
 		writeFileSync(conversationModelOverridePath(db.session.db_path), "broken");
 		expect((await readConversationModelSelection(context,"conversation_captain"))?.status).toBe("unavailable");
 		expect(saveConversationModelSelection({dbPath:db.session.db_path,selection:current,body:{expected_revision:1,model_id:"three",reasoning_effort:null}}).statusCode).toBe(500);
@@ -195,5 +227,58 @@ describe("inline Conversation model selection", () => {
 		const persistence = createStorageModelCallPersistence({db:fixture});
 		const original = {model:{provider_id:"openai",model_id:"base"},inference:{reasoning_effort:"high" as const},instructions:[],input:[],provenance:{session_id:fixture.session.session_id,conversation_id:"conversation_captain"}};
 		expect(persistence.resolveModelSelection?.(original)).toMatchObject({model:{model_id:"runtime-model"},inference:{reasoning_effort:"high"}});
+	});
+
+	it("overrides conversation provider_id and routes future model calls to the selected provider adapter", async () => {
+		const db = await openTempSessionDb("inline-provider-override");
+		const primaryAdapter = new SteerAdapter(async function* () { yield* steerText("from-primary"); });
+		const altRequests: Array<{ model: { provider_id: string; model_id: string } }> = [];
+		const altAdapter = {
+			id: "sample-gateway",
+			capabilities: () => ({ image_input: true }),
+			stream(input: { request: { model: { provider_id: string; model_id: string } } }) {
+				altRequests.push({ model: { ...input.request.model } });
+				return steerText("from-alt");
+			},
+		};
+		const context = await steerCaptainContext(db, primaryAdapter, {
+			shellRuntime: "disabled",
+			modelAdapters: [primaryAdapter, altAdapter],
+		});
+		// Changing provider without specifying a model is rejected.
+		expect((await patch(context, { expected_revision: 0, provider_id: "sample-gateway", model_id: null, reasoning_effort: null })).statusCode).toBe(400);
+		// Switching provider + model succeeds and routes the next Captain call to altAdapter.
+		const switched = await patch(context, {
+			expected_revision: 0,
+			provider_id: "sample-gateway",
+			model_id: "sample/catalog/demo-gemini-pro",
+			reasoning_effort: "high",
+		});
+		expect(switched.statusCode).toBe(200);
+		expect(await readConversationModelSelection(context, "conversation_captain")).toMatchObject({
+			provider_id: "sample-gateway",
+			model_id: "sample/catalog/demo-gemini-pro",
+			reasoning_effort: "high",
+			control: { revision: 1, provider_id: "sample-gateway", model_id: "sample/catalog/demo-gemini-pro", reasoning_effort: "high" },
+		});
+		await steerSend(context, "provider_override_turn", "Say hi from alt provider.");
+		expect(altRequests.length).toBeGreaterThanOrEqual(1);
+		expect(altRequests[0]?.model).toEqual({
+			provider_id: "sample-gateway",
+			model_id: "sample/catalog/demo-gemini-pro",
+		});
+		expect(primaryAdapter.requests.length).toBe(0);
+		// Resetting back to inherited restores primaryAdapter's provider.
+		const reset = await patch(context, {
+			expected_revision: 1,
+			provider_id: null,
+			model_id: null,
+			reasoning_effort: null,
+		});
+		expect(reset.statusCode).toBe(200);
+		expect(await readConversationModelSelection(context, "conversation_captain")).toMatchObject({
+			provider_id: primaryAdapter.id,
+			control: { revision: 2, provider_id: null, model_id: null, reasoning_effort: null },
+		});
 	});
 });

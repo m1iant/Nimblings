@@ -61,10 +61,10 @@ describe("inline model selection transport and ownership", () => {
 		}));
 		const saved = changeModelSelection(target, { expected_revision: 2, model_id: null, reasoning_effort: null }).catch(error => error);
 		try {
-			await vi.advanceTimersByTimeAsync(9_000);
+			await vi.advanceTimersByTimeAsync(59_999);
 			expect(signal.aborted).toBe(false);
 		} finally {
-			await vi.advanceTimersByTimeAsync(21_001);
+			await vi.advanceTimersByTimeAsync(1);
 			expect(await saved).toBeInstanceOf(ModelSelectionRequestError);
 			expect(signal.aborted).toBe(true);
 		}
@@ -242,7 +242,7 @@ describe("inline model badge read scope", () => {
 					</QueryClientProvider>,
 				);
 			expect(render()).toContain(
-				'aria-label="Change model and reasoning effort for this conversation"',
+				'aria-label="Change provider, model and reasoning effort for this conversation"',
 			);
 			expect(render()).toContain('aria-haspopup="dialog"');
 			expect(render(true)).not.toContain("<button");

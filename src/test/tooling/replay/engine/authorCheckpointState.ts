@@ -59,12 +59,12 @@ export function assertAuthorCheckpointLedgerQuiet(path: string): void {
 	try {
 		const entries = db.query("SELECT entry_id,state FROM replay_response_entries WHERE state NOT IN ('available','completed')").all();
 		const routes = db.query("SELECT model_call_id,route_status,terminal_status FROM replay_model_call_routes WHERE route_status<>'matched' OR terminal_status<>'completed'").all();
-		if (entries.length || routes.length) throw new AuthorCheckpointError("checkpoint_ledger_unsettled", `Response claims or model calls have not settled successfully：${JSON.stringify({entries,routes})}`);
+		if (entries.length || routes.length) throw new AuthorCheckpointError("checkpoint_ledger_unsettled", `Response claims or model calls have not settled successfully: ${JSON.stringify({entries,routes})}`);
 	} finally { db.close(); }
 }
 export function assertAuthorCheckpointQuiet(db: SessionDbHandle, claims?: AuthorCheckpointClaims): void {
 	const refuse = (code: string, label: string, facts: unknown) => {
-		throw new AuthorCheckpointError(code, `${label}：${JSON.stringify(facts)}`);
+		throw new AuthorCheckpointError(code, `${label}: ${JSON.stringify(facts)}`);
 	};
 	const query = (sql: string) => db.sqlite.prepare(sql).all();
 	const turns = query("SELECT turn_id,status FROM turns WHERE status NOT IN ('completed','failed','cancelled','interrupted')")

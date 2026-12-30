@@ -29,7 +29,7 @@ export type UserIntentVerdict = {
 	texts: number;
 };
 
-const PROHIBITION = /\u4e0d\u5f97|\u7981\u6b62|\u4e25\u7981|\u5207\u52ff|\u4e0d\u51c6|\u4e0d\u8bb8|\u4e0d\u53ef\u4ee5|\u4e0d\u80fd|\u4e0d\u8981|must not|never\b|do not\b|don't\b|may not\b|cannot\b/giu;
+const PROHIBITION = /must not|never\b|do not\b|don't\b|may not\b|cannot\b/giu;
 
 type Call = { model_call_id?: string; response?: { tool_calls?: Array<{ tool_id: string; arguments_json: unknown }> } };
 

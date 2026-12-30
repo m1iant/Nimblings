@@ -1,3 +1,4 @@
+import { resultArtifactId } from "./nodeArtifacts";
 import { appendAcceptedItemInTx } from "../conversations/conversationItemWriter";
 import type { JsonValue } from "../../core";
 import type { SessionDbHandle, StorageTransaction, StorageReader } from "../types";
@@ -99,7 +100,7 @@ export function readAINodeHistoricalInputs(
 					? (result.text_body ?? "")
 					: result.value_kind === "json"
 						? (JSON.parse(result.json_body ?? "null") as JsonValue)
-						: `[artifact:${reference.node_result_id}]`,
+						: `[artifact:${resultArtifactId(db, reference.node_result_id)}]`,
 		};
 	});
 }

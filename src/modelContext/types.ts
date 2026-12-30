@@ -1,4 +1,4 @@
-import type { JsonValue, ModelInputContentPart, ModelLimits, ModelToolResultImagePart, ReasoningItemSnapshot } from "../core";
+import type { JsonValue, ModelInputContentPart, ModelLimits, ModelReasoningEffort, ModelToolResultImagePart, ReasoningItemSnapshot } from "../core";
 import type {
 	BuildVisibleAbilitiesInput,
 	ModelToolSpec,
@@ -140,7 +140,7 @@ export type ModelRequest = {
 	inference?: {
 		temperature?: number;
 		max_tokens?: number;
-		reasoning_effort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
+		reasoning_effort?: ModelReasoningEffort;
 	};
 	provenance: ModelRequestProvenance;
 	recording?: ModelRecordingMetadata;
@@ -196,6 +196,13 @@ export type AINodeVisitSnapshot = {
 	graphNodeId: string;
 	nodeLabel?: string;
 	continuedFrom?: { flowRunId: string; graphNodeId: string; attempt: number };
+	subgraphVisit?: {
+		callPath: readonly string[];
+		sourceGraphName: string;
+		sourcePreviewId: string;
+		sourceNodeId: string;
+		visitOrdinal: number;
+	};
 };
 
 /** The node tasks block (NODE_TASKS_PROMPT), rendered once by the caller and kept byte for byte. */

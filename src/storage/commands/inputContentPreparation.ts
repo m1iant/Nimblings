@@ -107,7 +107,7 @@ export function prepareInputContent(
 							artifact_id: upload.image.artifact_id,
 							artifact_kind: "user_input_image",
 							mime: upload.image.mime,
-							file: upload.file,
+							bytes: upload.readBytes(),
 							created_at: command.created_at,
 						},
 						{

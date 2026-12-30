@@ -17,6 +17,7 @@ import { createGraphWithSnapshot, readCommandQueueStateSync, readTurnSteersSync,
 import { deliverTeammateRuntimeNotices, deliverCaptainRuntimeNotices } from "../../../../execution";
 import { addTeammate, addTurn, endChild, endShell, finishTurn, CAPTAIN_HANDLE, spawnNotifyChild, startAsyncShell } from "../../../support/fixtures/storage/teammateIdleFacts";
 import { createGraphFixtureBuilder } from "../../../support/builders/graph/builder";
+import { ORDERED_INPUT_PNG } from "../../../support/fixtures/orderedInput.support";
 import { graphPayloadFixture, graphSnapshotDocument } from "../../../support/builders/graphSnapshotDocument";
 import { closeAllConnections, startViteProxy } from "../../../support/harnesses/e2e/webUI/webuiHarness.support";
 import { CAPTAIN_AVATAR_IDS, NIMBLING_AVATAR_IDS, TEAMMATE_AVATAR_IDS } from "../../../../webUI/components/identityAvatarPolicy";
@@ -516,13 +517,18 @@ test("paused Guide is disabled; a stale target refuses conversion without losing
 	await expect(panel.locator(".command-error")).toBeVisible();
 });
 
-test(`Foreground Teammate permits Guide while Run now remains disabled (${theme})`, async ({ page }) => {
-	await message(page, "FOREGROUND GUIDE");
+test(`Foreground Teammate defaults to Guide while Run now remains disabled (${theme})`, async ({ page }) => {
+	await expect(page.locator(".agent-message-composer textarea")).toHaveAttribute(
+		"placeholder",
+		"Guide this delegated task · it reads this before its next step",
+	);
+	const sent = await message(page, "FOREGROUND GUIDE");
+	expect(await sent.json()).toMatchObject({ status: "accepted", command_type: "turn.steer" });
 	const panel = page.locator(".conversation-queue-panel");
 	await expect(panel).toHaveCount(1);
-	await expect(panel.getByRole("button", { name: "Guide", exact: true })).toBeEnabled();
-	await expect(panel.getByRole("button", { name: "Run now", exact: true })).toBeDisabled();
-	await panel.getByRole("button", { name: "Guide", exact: true }).click(); provider.release();
+	await expect(panel.getByText("FOREGROUND GUIDE", { exact: true })).toBeVisible();
+	await expect(panel.getByText("Waiting for the next model request", { exact: true })).toBeVisible();
+	provider.release();
 	await expect.poll(() => provider.requests.filter(request => request.provenance.conversation_id !== "conversation_captain").length).toBe(2);
 	await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 });
@@ -580,7 +586,10 @@ test("First message preserves the next draft when its real Teammate read arrives
 		await expect(ordinaryBox).toHaveValue("UNSENT SECOND TEAMMATE MESSAGE");
 		await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
 		const sent = await message(page);
-		expect(sent.request().postDataJSON().payload).toEqual({ message: "UNSENT SECOND TEAMMATE MESSAGE" });
+		expect(sent.request().postDataJSON().payload).toMatchObject({
+			input_content: { parts: [{ type: "text", text: "UNSENT SECOND TEAMMATE MESSAGE" }] },
+			command_result: true,
+		});
 		await expect(ordinaryBox).toHaveValue("");
 		await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 	} finally {
@@ -637,5 +646,72 @@ test("First message is not copied as a second draft when its Teammate read prece
 		await receipt;
 		await drainRoutes(page);
 	}
+});
+
+async function dropPngOnPage(page: Page) {
+	const bytes = Array.from(ORDERED_INPUT_PNG);
+	await page.evaluate((pngBytes) => {
+		const target = document.querySelector(".conversation-history-viewport") ?? document.body;
+		const dt = new DataTransfer();
+		dt.items.add(new File([new Uint8Array(pngBytes)], "shot.png", { type: "image/png" }));
+		target.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+		target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+	}, bytes);
+	await expect(page.locator(".page-image-drop-overlay")).toBeVisible();
+	await page.evaluate((pngBytes) => {
+		const target = document.querySelector(".conversation-history-viewport") ?? document.body;
+		const dt = new DataTransfer();
+		dt.items.add(new File([new Uint8Array(pngBytes)], "shot.png", { type: "image/png" }));
+		target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+	}, bytes);
+	await expect(page.locator(".page-image-drop-overlay")).toHaveCount(0);
+	await expect(page.locator(".ordered-input-editor img")).toHaveCount(1);
+}
+
+test(`Unified Teammate composer queues above input without flicker, shows Pause notice, and accepts whole-page image drop (${theme})`, async ({ page }) => {
+	const pageErrors: string[] = [];
+	page.on("pageerror", error => pageErrors.push(error.message));
+	const box = page.locator(".ordered-conversation-composer textarea");
+	await expect(box).toHaveAttribute("placeholder", "Message this Agent · queued while working");
+	await box.fill("RAPID QUEUE ONE");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(box).toHaveValue("");
+	await box.fill("RAPID QUEUE TWO");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(box).toHaveValue("");
+	const panel = page.locator(".conversation-queue-panel");
+	await expect(panel.getByText("RAPID QUEUE ONE", { exact: true })).toBeVisible();
+	await expect(panel.getByText("RAPID QUEUE TWO", { exact: true })).toBeVisible();
+	await expect(page.locator(".message-row.user").filter({ hasText: "RAPID QUEUE ONE" })).toHaveCount(0);
+	await expect(page.locator(".message-row.user").filter({ hasText: "RAPID QUEUE TWO" })).toHaveCount(0);
+	const queueRect = await panel.boundingBox();
+	const composerRect = await page.locator(".ordered-conversation-composer").boundingBox();
+	expect(queueRect).not.toBeNull();
+	expect(composerRect).not.toBeNull();
+	expect(queueRect!.y + queueRect!.height).toBeLessThanOrEqual(composerRect!.y + 4);
+	await page.getByRole("button", { name: "Pause Session", exact: true }).click();
+	await expect(page.locator(".conversation-page").getByText(/Session (pausing|paused)/)).toBeVisible();
+	await dropPngOnPage(page);
+	expect(pageErrors).toEqual([]);
+});
+
+test(`Nimbling unified composer queues above input without flicker, shows Pause notice, and accepts whole-page image drop (${theme})`, async ({ page }) => {
+	const pageErrors: string[] = [];
+	page.on("pageerror", error => pageErrors.push(error.message));
+	const sent = await message(page, "NIMBLING QUEUED UNIFIED");
+	expect(await sent.json()).toMatchObject({ status: "accepted", command_type: "ainode.send_message" });
+	const panel = page.locator(".conversation-queue-panel");
+	await expect(panel.getByText("NIMBLING QUEUED UNIFIED", { exact: true })).toBeVisible();
+	await expect(page.locator(".message-row.user").filter({ hasText: "NIMBLING QUEUED UNIFIED" })).toHaveCount(0);
+	await expect(page.locator(".agent-pending-messages").filter({ hasText: "NIMBLING QUEUED UNIFIED" })).toHaveCount(0);
+	const queueRect = await panel.boundingBox();
+	const composerRect = await page.locator(".ordered-conversation-composer").boundingBox();
+	expect(queueRect).not.toBeNull();
+	expect(composerRect).not.toBeNull();
+	expect(queueRect!.y + queueRect!.height).toBeLessThanOrEqual(composerRect!.y + 4);
+	await page.getByRole("button", { name: "Pause Session", exact: true }).click();
+	await expect(page.locator(".conversation-page").getByText(/Session (pausing|paused)/)).toBeVisible();
+	await dropPngOnPage(page);
+	expect(pageErrors).toEqual([]);
 });
 });

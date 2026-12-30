@@ -42,7 +42,7 @@ function buildGuardedAINodeGraph() {
 					checker: {
 						kind: "regex",
 						input: { kind: "control_handoff" },
-						pattern: "。$",
+						pattern: "!$",
 					},
 				},
 			},
@@ -88,7 +88,7 @@ describe("Conversation page AINode Turn projections", () => {
 					result: {
 						ok: false,
 						reason: GUARD_REASON,
-						expected: "。$",
+						expected: "!$",
 						actual: "A puppy runs happily in the sunshine",
 						repair: {
 							selected: true,
@@ -157,7 +157,7 @@ describe("Conversation page AINode Turn projections", () => {
 				guard_id: "output_guard",
 				target_label: "Write sentence",
 				source_label: "Write sentence",
-				expected: "。$",
+				expected: "!$",
 				actual: "A puppy runs happily in the sunshine",
 				repair_attempt: 1,
 				max_repair_attempts: DEFAULT_RUNTIME_LIMITS.maxRepairAttemptsPerNode,

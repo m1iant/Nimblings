@@ -103,11 +103,13 @@ describe("real provider structured-output requests", () => {
 			{ provider_id: "anthropic", model_id: "claude-captain" },
 			"Return a structured verdict.",
 		);
+		request.inference = { reasoning_effort: "high" };
 
 		await generateAuxiliaryModelResponse([adapter], { request });
 
 		expect(requestBody).toMatchObject({
 			output_config: {
+				effort: "high",
 				format: {
 					type: "json_schema",
 					schema: {

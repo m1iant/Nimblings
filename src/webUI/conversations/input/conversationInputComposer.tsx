@@ -1,8 +1,16 @@
 import type { ConversationPageDTO } from "../../../server";
 import { ReportComposerOptions } from "../../sessions/restartReportAttachment";
 import { Send } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { inputStateKey } from "./conversationInputProvider";
+import {
+	isUploadTokenConsumed,
+	observeComposerDraftPersistence,
+	readStoredComposerDraft,
+	textDraftStorageKey,
+} from "./draftStorage";
+import { agentMessageDraftScope } from "./agentMessageComposer";
+import { queueActionUnavailableText } from "./queueActionPresentation";
 import { usePendingSends } from "./useConversationInputStore";
 import { useInputDraft } from "./useInputDraft";
 import type { CommandRequestedBy } from "../../data/commandClient";
@@ -16,13 +24,31 @@ import {
 } from "./orderedInputDraft";
 import { OrderedInputEditor } from "./orderedInputEditor";
 
+export function composerDraftScope(
+	sessionId: string,
+	target: OrderedSendInput["target"],
+): string {
+	if (target.kind === "agent") {
+		return agentMessageDraftScope(sessionId, target.conversationId);
+	}
+	return inputStateKey(
+		sessionId,
+		"composer",
+		target.kind,
+		target.conversationId,
+		target.kind === "ainode" ? target.nodeRunId : "",
+	);
+}
+
 export function ConversationInputComposer(props: {
 	sessionId: string;
 	target: OrderedSendInput["target"];
 	requestedBy: CommandRequestedBy;
 	placeholder?: string;
+	ariaLabel?: string;
 	autoFocus?: boolean;
 	disabled?: boolean;
+	blockedReason?: string;
 	actionControls?: ReactNode;
  captainConversation?: ConversationPageDTO;
  allowReport?: boolean;
@@ -31,33 +57,20 @@ export function ConversationInputComposer(props: {
 	/** This mounted composer transferred its send to the delivery queue. */
 	onSubmitted?: () => void;
 }) {
-	const scope = inputStateKey(
-		props.sessionId,
-		"composer",
-		props.target.kind,
-		props.target.conversationId,
-		props.target.kind === "ainode" ? props.target.nodeRunId : "",
+	const scope = composerDraftScope(props.sessionId, props.target);
+	const legacyTextKey =
+		props.target.kind === "agent"
+			? textDraftStorageKey(scope)
+			: props.target.kind === "ainode"
+				? `nimblings:nodeReplyText:${scope}`
+				: undefined;
+	const draftState = useInputDraft(scope, () =>
+		readStoredComposerDraft(scope, {
+			sessionId: props.sessionId,
+			legacyTextKey,
+		}),
 	);
-	// Only a node's text-only reply gets a reload backup. InputDraft itself
-	// (Files, upload promises, image references) stays in browser memory.
-	const textBackup = props.target.kind === "ainode" ? `nimblings:nodeReplyText:${scope}` : undefined;
-	const draftState = useInputDraft(scope, () => {
-		try { return createInputDraft(textBackup ? sessionStorage.getItem(textBackup) ?? "" : ""); }
-		catch { return createInputDraft(); }
-	});
-	useEffect(() => {
-		if (!textBackup) return;
-		const save = () => {
-			const parts = draftState.cell.get().value.parts;
-			const text = parts.every(part => part.type === "text") ? parts.map(part => part.type === "text" ? part.text : "").join("\n") : "";
-			try {
-				if (text) sessionStorage.setItem(textBackup, text);
-				else sessionStorage.removeItem(textBackup);
-			} catch { /* The in-memory editor still owns the draft if storage is unavailable. */ }
-		};
-		save();
-		return draftState.cell.subscribe(save);
-	}, [draftState.cell, textBackup]);
+	observeComposerDraftPersistence(scope, draftState.cell, { legacyTextKey });
 	const draft = draftState.value;
 	const { controller } = usePendingSends();
 	const [error, setError] = useState<string>();
@@ -65,6 +78,26 @@ export function ConversationInputComposer(props: {
 	const submit = () => {
 		if (!summary.ready || props.disabled) return;
 		const submitted = draftState.cell.get();
+		if (
+			props.target.kind === "agent" &&
+			props.target.guideDelegationTurnId &&
+			submitted.value.parts.some((part) => part.type === "restart_report")
+		) {
+			setError("Remove the attached reopen report before guiding an active delegated task.");
+			return;
+		}
+		if (
+			submitted.value.parts.some(
+				(part) =>
+					part.type === "image" &&
+					part.source !== "retained" &&
+					part.status === "ready" &&
+					isUploadTokenConsumed(part.uploaded.upload_token),
+			)
+		) {
+			setError("An attached image was already sent in another tab. Re-attach the image before sending.");
+			return;
+		}
 		try {
 				const context = conversationCommandContext(
 					props.sessionId,
@@ -88,7 +121,7 @@ export function ConversationInputComposer(props: {
 	};
 	return (
 		<form
-			className={`composer ordered-conversation-composer${props.target.kind === "captain" ? " captain-conversation-composer" : ""}`}
+			className={`composer ordered-conversation-composer${props.target.kind === "captain" ? " captain-conversation-composer" : props.target.kind === "agent" ? " agent-message-composer" : ""}`}
 			onSubmit={(event) => {
 				event.preventDefault();
 				submit();
@@ -98,11 +131,13 @@ export function ConversationInputComposer(props: {
 				value={draft}
 				onChange={draftState.set}
 				externalUploads
+				acceptPageDrop
 				onSubmit={submit}
 				uploadImage={(image) =>
 					uploadConversationImage({ sessionId: props.sessionId, image })
 				}
 				placeholder={props.placeholder ?? "Write a message or paste an image"}
+				ariaLabel={props.ariaLabel}
 				disabled={props.disabled}
 				autoFocus={props.autoFocus}
 			/>
@@ -118,6 +153,11 @@ export function ConversationInputComposer(props: {
 					Send
 				</button>
 			</div>
+			{props.disabled && props.blockedReason ? (
+				<p className="muted" role="status">
+					{queueActionUnavailableText(props.blockedReason)}
+				</p>
+			) : null}
 			{summary.error || error ? (
 				<p className="command-error" role="alert">
 					{summary.error ?? error}

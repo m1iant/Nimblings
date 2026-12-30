@@ -35,6 +35,7 @@ import {
 	createGraphWithSnapshot,
 	createNodeRun,
 	submitCommand,
+	submitTeammateDirectMessage,
 	markFlowRunRunning,
 	startNodeRun,
 	getArtifactSync,
@@ -607,7 +608,7 @@ describe("upload bounds and parsing", () => {
 			staged.upload_token,
 		);
 		now += INPUT_UPLOAD_LIMITS.ttlMs + 1;
-		expect(readFileSync(pin.file.storage_path)).toEqual(png());
+		expect(pin.readBytes()).toEqual(png());
 		pin.release(false);
 		expect(send(db, input(staged))).toMatchObject({
 			code: "INPUT_UPLOAD_EXPIRED",
@@ -680,6 +681,78 @@ describe("upload bounds and parsing", () => {
 		const bad = png();
 		bad[20] ^= 1;
 		await expect(upload(db, bad)).rejects.toThrow(/checksum/);
+	});
+
+	it("accepts image-only and text+image direct messages for a Teammate and resolves them cleanly", async () => {
+		const db = await fixture();
+		const teammate = ensureTeammateConversation(db, {
+			teammate_id: "teammate_vision",
+			name: "Vision Reviewer",
+		});
+		const staged1 = await upload(db);
+		const mixed = submitTeammateDirectMessage({
+			db,
+			conversationId: teammate.conversation_id,
+			clientCommandId: "tm_img_mixed",
+			text: "Inspect this UI",
+			inputContent: {
+				parts: [
+					{ type: "text", text: "Inspect this UI" },
+					{
+						type: "image",
+						artifact_id: staged1.artifact_id,
+						upload_token: staged1.upload_token,
+						detail: "high",
+					},
+				],
+			},
+		});
+		expect(mixed.queued).toBe(false);
+		expect(mixed.turnId).toBeTruthy();
+		const mixedAccepted = readAcceptedInputContentSync(db, mixed.itemId);
+		expect(mixedAccepted?.parts).toHaveLength(2);
+		expect(mixedAccepted?.parts[0]).toEqual({ type: "text", text: "Inspect this UI" });
+		expect(mixedAccepted?.parts[1]).toMatchObject({
+			type: "image",
+			artifact_id: staged1.artifact_id,
+			detail: "high",
+		});
+
+		const staged2 = await upload(db);
+		const imageOnly = submitTeammateDirectMessage({
+			db,
+			conversationId: teammate.conversation_id,
+			clientCommandId: "tm_img_only",
+			text: "",
+			inputContent: {
+				parts: [
+					{
+						type: "image",
+						artifact_id: staged2.artifact_id,
+						upload_token: staged2.upload_token,
+						detail: "auto",
+					},
+				],
+			},
+		});
+		expect(imageOnly.queued).toBe(true);
+		const imageOnlyAccepted = readAcceptedInputContentSync(db, imageOnly.itemId);
+		expect(imageOnlyAccepted?.parts).toHaveLength(1);
+		expect(imageOnlyAccepted?.parts[0]).toMatchObject({
+			type: "image",
+			artifact_id: staged2.artifact_id,
+		});
+		const page = await readConversationPage(context(db), teammate.conversation_id);
+		if (page?.status !== "ok") throw new Error("Expected Conversation page.");
+		expect(page.queued_inputs[0]?.item.body).toMatchObject({
+			kind: "text",
+			parts: [
+				expect.objectContaining({
+					type: "image",
+					artifact_id: staged2.artifact_id,
+				}),
+			],
+		});
 	});
 });
 

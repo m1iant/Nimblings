@@ -258,7 +258,7 @@ describe("bundled template control state", () => {
 		await run(graph, "pop_1", state);
 		expect(await run(graph, "top_1", state)).toBe("empty");
 		expect(state.stack_1).toEqual([]);
-		expect(state.frames_1).toMatchObject({ "1": { result: ".nimblings/work/research/results/1.md" } });
+		expect(state.frames_1).toMatchObject({ "1": { result: "@run/in/research/results/1.md" } });
 	});
 });
 
@@ -328,9 +328,9 @@ describe("shared and recursive discoveries", () => {
 		await run(graph, "push_1", state, { text: "B notes", data: { new_items: ["Captain", "A", "B"] } });
 		// B's only links are to active ancestors or itself, so it closes as a leaf.
 		expect(await run(graph, "top_1", state)).toBe("close");
-		expect(state.frames_1).toMatchObject({ "2": { children: ["3"] }, "3": { children: [], result: ".nimblings/work/research/notes/3.md" } });
+		expect(state.frames_1).toMatchObject({ "2": { children: ["3"] }, "3": { children: [], result: "@run/in/research/notes/3.md" } });
 		const aMessage = await run(graph, "close_msg_1", state);
-		expect(aMessage).toContain("- B: .nimblings/work/research/notes/3.md");
+		expect(aMessage).toContain("- B: @run/in/research/notes/3.md");
 		expect(aMessage).not.toContain("(not finished)");
 		await run(graph, "pop_1", state);
 		expect(await run(graph, "top_1", state)).toBe("close");

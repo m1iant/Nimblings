@@ -27,9 +27,22 @@ export function AINodeTeammate(props: {
 	const value = !props.node
 		? "Unavailable"
 		: !teammateId
-			? "Not assigned"
+			? "Node-specific agent"
 			: (name ??
 				(teammates.isLoading ? "Loading…" : "Definition unavailable"));
-	return props.compact ? <span className="ai-node-teammate"><span className="muted">Teammate</span> <IdentityAvatar teammateId={teammateId} />{value}</span>
-		: <div className="detail-item ai-node-teammate"><span>Teammate</span><strong><IdentityAvatar teammateId={teammateId} />{value}</strong></div>;
+	return props.compact ? (
+		<span className="ai-node-teammate">
+			<span className="muted ai-node-teammate-label">{teammateId ? "Teammate" : "Agent"}</span>
+			<IdentityAvatar teammateId={teammateId} />
+			<span className="ai-node-teammate-name" title={value}>{value}</span>
+		</span>
+	) : (
+		<div className="detail-item ai-node-teammate">
+			<span>{teammateId ? "Teammate" : "Agent"}</span>
+			<strong>
+				<IdentityAvatar teammateId={teammateId} />
+				<span className="ai-node-teammate-name" title={value}>{value}</span>
+			</strong>
+		</div>
+	);
 }

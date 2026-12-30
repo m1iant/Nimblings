@@ -168,14 +168,15 @@ describe("conversation input UI state boundaries", () => {
 		expect(html).toContain("Queued · DIRECT ITEM PREVIEW");
 	});
 
-	it.each(["teammate", "nimbling", "ordinary"] as const)("opens the graph-external management queue only for Teammate (%s)", actorKind => {
+	it.each(["teammate", "nimbling", "ordinary"] as const)("opens the unified graph-external management queue above the composer for Teammate and Nimbling (%s)", actorKind => {
 		const page = buildFreshConversationPageFixture({ sessionId, conversationId, title: "Teammate", status: "open", now: "2026-11-15T00:00:00Z", messages: [],
 			owner: { kind: "actor", actor_id: "actor_teammate", actor_kind: actorKind, lifecycle: "active" } });
 		const html = render(<ConversationView sessionId={sessionId} conversation={page} openTab={() => undefined} />);
-		expect(html.includes('class="conversation-queue-panel"')).toBe(actorKind === "teammate");
-		if (actorKind === "teammate") {
+		const hasUnifiedQueue = actorKind === "teammate" || actorKind === "nimbling";
+		expect(html.includes('class="conversation-queue-panel"')).toBe(hasUnifiedQueue);
+		if (hasUnifiedQueue) {
 			expect(html.match(/class="conversation-queue-panel"/g)).toHaveLength(1);
-			expect(html.indexOf("agent-message-composer")).toBeLessThan(html.indexOf('class="conversation-queue-panel"'));
+			expect(html.indexOf('class="conversation-queue-panel"')).toBeLessThan(html.indexOf("ordered-conversation-composer"));
 			for (const forbidden of [{ ...page, conversation: { ...page.conversation, status: "closed" as const } }, { ...page, conversation: { ...page.conversation, accepts_messages: false } }])
 				expect(render(<ConversationView sessionId={sessionId} conversation={forbidden} openTab={() => undefined} />)).not.toContain('class="conversation-queue-panel"');
 			expect(render(<ConversationView sessionId={sessionId} conversation={page} showComposer={false} openTab={() => undefined} />)).not.toContain('class="conversation-queue-panel"');
@@ -200,13 +201,14 @@ describe("conversation input UI state boundaries", () => {
 		expect(html).not.toContain("Input 1");
 		for (const label of ["Cancel", "Run now", "Hold queue", "Clear queue", "Edit", "Send"]) expect(buttons(html, label)).toHaveLength(0);
 	});
-	it("still exposes real terminal Guide read failures rather than treating them as an empty queue", () => {
-		const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+	it.each([false, true])("distinguishes an initial Guide failure from a background refresh (cached=%s)", (cached) => {
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false, staleTime: Infinity } } });
 		const key = qk.steerPage({ sessionId, conversationId });
 		client.setQueryData(key, { ...steers(), items: [], total_count: 0 });
-		client.getQueryCache().find({ queryKey: key, exact: true })?.setState({ status: "error", error: new Error("Connection failed"), fetchStatus: "idle" });
+		client.getQueryCache().find({ queryKey: key, exact: true })?.setState({ ...(!cached ? { data: undefined } : {}), status: "error", error: new Error("Connection failed"), fetchStatus: "idle" });
 		try {
 			const html = renderToStaticMarkup(<QueryClientProvider client={client}><ConversationQueuePanel sessionId={sessionId} queueScope={queueScope} requestedBy={requestedBy} canManage={false} readOnlyQueue={{ inputs: [], hasMore: false, refresh: () => undefined }} /></QueryClientProvider>);
+			if (cached) return expect(html).toBe("");
 			expect(html).toContain('role="alert"');
 			expect(html).toContain("could not be read");
 		} finally { client.clear(); }

@@ -261,20 +261,43 @@ class StorageModelCallPersistence implements ModelCallPersistence {
 			bases.set(conversationId, { turnId: request.provenance.turn_id, model: { ...request.model }, inference: request.inference ? { ...request.inference } : undefined });
 		}
 		const selection = readConversationModelOverride(this.input.db.session.db_path, conversationId);
-		const model = { ...request.model, model_id: selection.model_id ?? request.model.model_id };
-		const modelChanged = model.model_id !== request.model.model_id;
+		const model = {
+			...request.model,
+			provider_id: selection.provider_id ?? request.model.provider_id,
+			model_id: selection.model_id ?? request.model.model_id,
+		};
+		const modelChanged =
+			model.model_id !== request.model.model_id ||
+			model.provider_id !== request.model.provider_id;
 		// Encrypted reasoning only replays to the provider model that produced it: filter against the final model.
 		const input = request.input.filter((item) => item.kind !== "reasoning"
 			|| (item.reasoning?.model_id === model.model_id && item.reasoning.provider_id === model.provider_id));
-		const reasoningEffort = request.model.provider_id !== "anthropic" ? selection.reasoning_effort : null;
-		if (!modelChanged && reasoningEffort === null && input.length === request.input.length) return request;
+		const nextLimits = modelChanged ? resolveModelLimits(model) : undefined;
+		const inheritedEffortUnsupported = Boolean(
+			modelChanged &&
+				selection.reasoning_effort === null &&
+				request.inference?.reasoning_effort &&
+				nextLimits?.supported_reasoning_efforts !== undefined &&
+				!nextLimits.supported_reasoning_efforts.includes(request.inference.reasoning_effort),
+		);
+		const reasoningEffort = selection.reasoning_effort;
+		if (!modelChanged && reasoningEffort === null && !inheritedEffortUnsupported && input.length === request.input.length) return request;
+		const nextInference =
+			reasoningEffort !== null
+				? { ...request.inference, reasoning_effort: reasoningEffort }
+				: inheritedEffortUnsupported && request.inference
+					? (() => {
+							const { reasoning_effort: _dropped, ...rest } = request.inference;
+							return rest;
+						})()
+					: undefined;
 		const next: ModelRequest = {
 			...request,
 			model,
 			input,
 			// A different final model gets its own limits.
-			...(modelChanged ? { limits: resolveModelLimits(model) } : {}),
-			...(reasoningEffort !== null ? { inference: { ...request.inference, reasoning_effort: reasoningEffort } } : {}),
+			...(nextLimits ? { limits: nextLimits } : {}),
+			...(nextInference ? { inference: nextInference } : {}),
 		};
 		const authority = getModelRequestRecordingNormalizationAuthority(request);
 		if (authority) markModelRequestForRecordingNormalization(next, authority);

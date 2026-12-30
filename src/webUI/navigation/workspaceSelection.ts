@@ -7,7 +7,7 @@ export type WorkspaceSelection =
 	| { kind: "starting" }
 	| {
 			kind: "history";
-			returnTo: WorkspaceConversationSelection | { kind: "starting" };
+			returnTo?: WorkspaceConversationSelection | { kind: "starting" };
 	  };
 
 /** One unfinished draft remains reachable while history or a published Session is selected. */
@@ -68,12 +68,11 @@ export function completeWorkspaceBootstrap(
 	selection: WorkspaceSelection,
 	initialDraftSessionId?: string,
 ): WorkspaceSelection {
-	return selection.kind === "starting"
-		? {
-				kind: "draft",
-				sessionId: initialDraftSessionId ?? reserveDraftSessionId(),
-			}
-		: selection;
+	if (selection.kind !== "starting") return selection;
+	if (initialDraftSessionId) {
+		return { kind: "draft", sessionId: initialDraftSessionId };
+	}
+	return { kind: "history" };
 }
 
 export function promoteAcceptedWorkspaceDraft(
@@ -88,7 +87,7 @@ export function promoteAcceptedWorkspaceDraft(
 	// History remains in front; Back can reopen the now-published original draft.
 	if (
 		selection.kind === "history" &&
-		selection.returnTo.kind === "draft" &&
+		selection.returnTo?.kind === "draft" &&
 		acceptedSessionIds.includes(selection.returnTo.sessionId)
 	)
 		return {

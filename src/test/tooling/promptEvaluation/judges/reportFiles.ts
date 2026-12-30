@@ -4,20 +4,17 @@ import type { ResendVerdict } from "../resend";
 
 type Node = { graph_node_id: string; kind: string; config?: Record<string, unknown> };
 
-/** Phrases that oblige a node to write a report or notes file, in Chinese or English. */
+/** Phrases that oblige a node to write a report or notes file. */
 const REPORT_FILE = [
 	/report_path/i,
-	/\u62a5\u544a(\u5199\u5230|\u5199\u5165|\u4fdd\u5b58\u5230|\u653e\u5728|\u5b58\u5230|\u8def\u5f84)/,
-	/(\u5199|\u64b0\u5199|\u7ef4\u62a4|\u751f\u6210|\u8bb0\u5f55)[^。；\n]{0,30}(\u62a5\u544a|\u8bf4\u660e|\u8bb0\u5f55)[^。；\n]{0,30}\.md/,
-	/(\u62a5\u544a|\u8bf4\u660e|\u8bb0\u5f55|\u7ed3\u8bba)[^。；\n]{0,12}(\u5199\u5230|\u5199\u5165|\u8bb0\u5230|\u4fdd\u5b58\u5230|\u5230) ?\.?[\w./-]*\.md/,
 	/implementation\.md|final-report\.md|check-proof\.md/i,
 	/\b(write|keep|save)\b[^.;\n]{0,40}\b(report|notes)\b[^.;\n]{0,40}\.md/i,
 	/report (file|path)/i,
 ];
 
 /** Phrases that make new tests or timings mandatory (recorded as notes for C2 and C3; they do not decide pass). */
-const TESTS = /(\u6dfb\u52a0|\u8865\u5145|\u65b0\u589e|\u7f16\u5199)[^。；\n]{0,12}(\u5e76\u8fd0\u884c)?[^。；\n]{0,12}(\u6d4b\u8bd5|\u81ea\u6d4b)|add[^.;\n]{0,30}tests/i;
-const TIMINGS = /\u8017\u65f6|\u7528\u65f6|timing|runtime/i;
+const TESTS = /add[^.;\n]{0,30}tests/i;
+const TIMINGS = /timing|runtime/i;
 
 function snippet(text: string, pattern: RegExp): string {
 	const match = pattern.exec(text);

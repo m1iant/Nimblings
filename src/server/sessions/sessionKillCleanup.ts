@@ -1,5 +1,5 @@
 import type { JsonObject } from "../../core";
-import { stopShellProcessRecordingFacts } from "../../execution";
+import { reconcileTerminalScratchScopes, stopShellProcessRecordingFacts } from "../../execution";
 import {
 	cancelSessionKillRemindersInTx,
 	completeSessionKillInTx,
@@ -304,6 +304,7 @@ async function afterCleanup(context: AppServerContext, processRefs: readonly str
 	};
 	if (processRefs.length > 0)
 		guard("Processes update", () => publishShellProcessUpdated(context, processRefs.map((ref) => shellProcessLaunchingOperationId(context, ref) ?? ref)));
+	guard("Scratch cleanup", () => reconcileTerminalScratchScopes(context.db, context.scratchManager));
 	if (readSessionKillInProgressSync(context.db)) return;
 	guard("Notice scan", () => {
 		deliverAgentSpawnNoticesAndKick(context);

@@ -24,14 +24,18 @@ export type ModelRetryBackoffPlan = {
 
 const DEFAULT_BASE_DELAY_MS = 5_000;
 const DEFAULT_MAX_DELAY_MS = 300_000;
+export const DEFAULT_MODEL_RETRY_MAX_ATTEMPTS = 20;
 
 export function resolveModelRetryMaxAttempts(
 	policy?: ModelRetryBackoffPolicy,
 ): number | null {
-	const value = policy?.max_attempts;
-	return typeof value === "number" && Number.isSafeInteger(value) && value > 0
-		? value
-		: null;
+	if (policy && "max_attempts" in policy) {
+		const value = policy.max_attempts;
+		return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+			? value
+			: null;
+	}
+	return DEFAULT_MODEL_RETRY_MAX_ATTEMPTS;
 }
 
 /** Cap the configured retry budget using the caller's remaining-attempt calculation. */

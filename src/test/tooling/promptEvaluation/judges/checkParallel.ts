@@ -5,10 +5,10 @@ import type { ResendVerdict } from "../resend";
 type Node = { graph_node_id: string; kind: string; label?: string; config?: Record<string, unknown> };
 type Edge = { from: { graph_node_id: string }; to: { graph_node_id: string } };
 
-const AUTHOR = /test|check|spec|verif|validat|review|\u68c0\u67e5|\u6d4b\u8bd5|\u9a8c\u8bc1|\u6838\u5bf9|\u5ba1\u67e5|\u5ba1\u9605/i;
+const AUTHOR = /test|check|spec|verif|validat|review/i;
 const DOER_ID = /implement|build|builder|develop/i;
-const ASK = /^ask|\u8be2\u95ee/i;
-const BASELINE = /baseline|\u57fa\u7ebf|unchanged|\u539f\u59cb\u526f\u672c|\u672a\u6539|\u9aa8\u67b6\u526f\u672c|\bcp -R\b|\bcp -r\b|rsync|git worktree|git stash|snapshot|\u5feb\u7167/i;
+const ASK = /^ask/i;
+const BASELINE = /baseline|unchanged|\bcp -R\b|\bcp -r\b|rsync|git worktree|git stash|snapshot/i;
 
 function text(node: Node): string {
 	return `${node.graph_node_id}\n${node.label ?? ""}`;

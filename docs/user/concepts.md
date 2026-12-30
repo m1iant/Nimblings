@@ -25,7 +25,7 @@ whether the change meets the requirement.
 
 | Name on the page | What it means for your work |
 |---|---|
-| Workspace | The project folder Nimblings works in. Its Sessions and project settings live under `.nimblings/`. |
+| Workspace | The project folder Nimblings works in. Project settings live under `.nimblings/`. Sessions live in the user directory under `workspaces/<workspace-id>/sessions/`. |
 | Session | One saved history of conversations, Graphs, FlowRuns and background work. Open an existing Session to pick up where you left off. |
 | Captain agent | The agent you ask to do a task, coordinate helpers or build a Graph. |
 | Teammate | A named helper with instructions you can reuse across the Workspace. Within a Session its direct messages, delegated tasks and Graph work share one conversation. |

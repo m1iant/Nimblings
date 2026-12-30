@@ -222,7 +222,13 @@ export function TypeScriptSourcePanel(props: {
 			<details className="source-provenance"><summary>Source provenance</summary>
 				<dl className="graph-inspector-table"><div className="graph-inspector-row multiline"><dt>Source revision</dt><dd>{data.source_coordinate.kind === "graph_preview" ? `Preview ${data.source_coordinate.graph_preview_id}` : `Version ${data.source_coordinate.graph_version_id}`}</dd></div><div className="graph-inspector-row multiline"><dt>Graph node</dt><dd>{data.graph_node_id}</dd></div></dl>
 			</details>
-			<SourceCodeViewer code={data.source.text} language="typescript" />
+			<SourceCodeViewer
+				code={data.source.text}
+				language="typescript"
+				formatKind="typescript-body"
+				defaultView="formatted"
+				sourceTruncated={data.source.truncated}
+			/>
 			{data.source.truncated ? (
 				<p className="muted">
 					Source preview truncated; {data.source.omitted_chars} characters

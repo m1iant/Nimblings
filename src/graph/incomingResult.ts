@@ -15,6 +15,8 @@ export type IncomingResultValue =
 export type IncomingResult = {
 	sourceNodeId: string;
 	sourceNodeKind: GraphNode["kind"];
+	/** True when the producer is an expanded GraphCall SubgraphExit boundary micro-node. */
+	sourceIsSubgraphExit?: boolean;
 	edgeId: string;
 	inputName?: string;
 	nodeResultId: string;

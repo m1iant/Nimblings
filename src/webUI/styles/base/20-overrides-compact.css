@@ -99,7 +99,8 @@ time, .tool-duration { font-variant-numeric: tabular-nums; }
 .content-surface > .page-stack > .conversation-page { flex: 1 1 0; min-height: 220px; }
 .teammate-conversation-page > :not(.conversation-page) { flex-shrink: 0; }
 
-.composer.ordered-conversation-composer { padding: 8px; gap: 4px; }
+.composer.ordered-conversation-composer,
+.composer.agent-message-composer:has(.ordered-input-editor) { padding: 8px; gap: 4px; }
 
 /* Introspection: payload first, exact runtime coordinates behind disclosure. */
 .introspection-record-detail { padding-block: 3px 7px; }
@@ -131,8 +132,8 @@ time, .tool-duration { font-variant-numeric: tabular-nums; }
 	line-height: 1.25;
 	margin: 0;
 }
-.agent-message-composer { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
-.agent-message-composer textarea { flex: 1 1 22rem; min-width: 10rem; min-height: 38px; max-height: 5.5em; resize: vertical; }
+.agent-message-composer:not(:has(.ordered-input-editor)) { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent-message-composer:not(:has(.ordered-input-editor)) textarea { flex: 1 1 22rem; min-width: 10rem; min-height: 38px; max-height: 5.5em; resize: vertical; }
 .agent-message-composer .command-error { flex-basis: 100%; margin: 0; }
 .agent-pending-messages { padding: 6px 10px; color: var(--text-muted, #667085); font-size: .85rem; }
 .agent-pending-messages > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

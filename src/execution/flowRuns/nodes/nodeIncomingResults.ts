@@ -5,8 +5,21 @@
  * handed on, and a join's view of every branch's status.
  */
 import type { JsonValue } from "../../../core";
-import { branchShare, type GraphNode, type GraphDefinition, type IncomingResult, type IncomingResultValue, graphExecutionPlan, sharesFromValue } from "../../../graph";
-import { readExplicitAttemptLinkSync, type SessionDbHandle, type StorageReader } from "../../../storage";
+import {
+	branchShare,
+	type GraphNode,
+	type GraphDefinition,
+	type IncomingResult,
+	type IncomingResultValue,
+	graphExecutionPlan,
+	sharesFromValue,
+} from "../../../graph";
+import {
+	resultArtifactId,
+	readExplicitAttemptLinkSync,
+	type SessionDbHandle,
+	type StorageReader,
+} from "../../../storage";
 import type { TypeScriptInputValue } from "../../../typescriptExecution";
 import { incomingResultPlainValue, incomingResultReadableText } from "./aiNodeIncoming";
 import { readNodeRuns, readJoinBranchOutcomes, selectedTopology } from "../flowFrontier";
@@ -79,19 +92,27 @@ export function readIncomingResults(
 		let result: IncomingResultRow = row;
 		const sourceNode = graph.nodes.find((item) => item.graph_node_id === edge.from.graph_node_id);
 		let sourceNodeKind: GraphNode["kind"] = sourceNode?.kind ?? "TypeScriptNode";
+		let sourceIsSubgraphExit = sourceNode?.subgraph_boundary?.role === "exit";
 		if (sourceNodeKind === "DecisionNode") {
 			// A Decision hands the result it received to the chosen branch; its own choice stays in its record.
 			const passed = decisionHandoffResult(db, result);
 			if (!passed) continue;
 			result = passed.result;
 			sourceNodeKind = passed.kind;
+			sourceIsSubgraphExit = passed.isSubgraphExit;
 		}
 		let value: IncomingResultValue =
 			result.value_kind === "text"
 				? { kind: "text", text: result.text_body ?? "" }
 				: result.value_kind === "json"
-					? { kind: "json", value: JSON.parse(result.json_body ?? "null") as JsonValue }
-					: { kind: "artifact", artifact_id: result.node_result_id };
+					? {
+							kind: "json",
+							value: JSON.parse(result.json_body ?? "null") as JsonValue,
+						}
+					: {
+							kind: "artifact",
+							artifact_id: resultArtifactId(db, result.node_result_id),
+						};
 		// A branch's first step receives only its own share of the fork's result.
 		const branch = sections.byFork.get(edge.from.graph_node_id)?.branches.find((candidate) => candidate.entryEdgeId === edge.edge_id);
 		if (branch && value.kind === "json") {
@@ -102,11 +123,12 @@ export function readIncomingResults(
 		values.push({
 			sourceNodeId: edge.from.graph_node_id,
 			sourceNodeKind,
+			...(sourceIsSubgraphExit ? { sourceIsSubgraphExit: true } : {}),
 			edgeId: edge.edge_id,
 			inputName: edge.input_name ?? edge.from.graph_node_id,
 			nodeResultId: result.node_result_id,
 			value,
-			resultText: incomingResultReadableText(value, result.node_result_id),
+			resultText: incomingResultReadableText(value),
 		});
 	}
 	return values;
@@ -123,7 +145,7 @@ type IncomingResultRow = {
 function decisionHandoffResult(
 	db: StorageReader,
 	decision: IncomingResultRow,
-): { result: IncomingResultRow; kind: GraphNode["kind"] } | undefined {
+): { result: IncomingResultRow; kind: GraphNode["kind"]; isSubgraphExit: boolean } | undefined {
 	const record = decision.value_kind === "json" ? (JSON.parse(decision.json_body ?? "null") as { handoff_result_id?: unknown } | null) : null;
 	if (typeof record?.handoff_result_id !== "string") return undefined;
 	const row = db.sqlite.prepare(`
@@ -134,11 +156,12 @@ function decisionHandoffResult(
 		WHERE result.node_result_id=?
 	`).get(record.handoff_result_id) as (IncomingResultRow & { graph_node_id: string; graph_json: string }) | undefined;
 	if (!row) return undefined;
-	const producer = (JSON.parse(row.graph_json) as { graph?: { nodes?: Array<{ graph_node_id: string; kind: GraphNode["kind"] }> } }).graph?.nodes
+	const producer = (JSON.parse(row.graph_json) as { graph?: { nodes?: Array<{ graph_node_id: string; kind: GraphNode["kind"]; subgraph_boundary?: { role?: string } }> } }).graph?.nodes
 		?.find((node) => node.graph_node_id === row.graph_node_id);
 	return {
 		result: { node_result_id: row.node_result_id, value_kind: row.value_kind, text_body: row.text_body, json_body: row.json_body },
 		kind: producer?.kind ?? "TypeScriptNode",
+		isSubgraphExit: producer?.subgraph_boundary?.role === "exit",
 	};
 }
 

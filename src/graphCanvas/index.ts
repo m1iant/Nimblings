@@ -24,6 +24,7 @@ export type {
 	GraphNodeMarkerDTO,
 	GraphNodeConfigPreviewDTO,
 	GraphNodeGuardDTO,
+	GraphVisualSubgraphVariableBindingDTO,
 	GraphVisualNodeDTO,
 	GraphVisualEdgeDTO,
 	GraphLayoutNodeDTO,

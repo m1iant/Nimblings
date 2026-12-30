@@ -49,6 +49,9 @@ export function nodePurpose(
 			? `Publish ${node.config.title}.`
 			: "Publish output.";
 	}
+	if (node.kind === "GraphCall") {
+		return `Call subgraph ${node.config.graph_preview_id}.`;
+	}
 	return configPreview
 		? boundedText(configPreview.text, NODE_PURPOSE_LIMIT).text
 		: undefined;
@@ -84,6 +87,13 @@ export function nodeConfigPreview(
 				? undefined
 				: JSON.stringify(node.config.input, null, 2));
 		language = node.config.input_template ? "text" : "json";
+	} else if (node.kind === "GraphCall") {
+		label = "Subgraph call";
+		const parts = [`graph_preview_id: ${node.config.graph_preview_id}`];
+		if (node.config.prepare) parts.push(`// prepare\n${node.config.prepare}`);
+		if (node.config.receive) parts.push(`// receive\n${node.config.receive}`);
+		text = parts.join("\n\n");
+		language = "typescript";
 	}
 	if (!label || !text?.trim()) return undefined;
 	const preview = boundedPreview(text, NODE_CONFIG_PREVIEW_LIMIT);

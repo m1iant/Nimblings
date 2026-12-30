@@ -1,11 +1,191 @@
 import type { PendingSendReceipt } from "./pendingSendReceiptClient";
 import type { CommandResultDTO } from "../../../core";
-import type { CommandRequestedBy } from "../../data/commandClient";
-import { type PreparedConversationCommand } from "./conversationInputTransport";
+import { createClientCommandId, type CommandRequestedBy } from "../../data/commandClient";
+import type { PreparedConversationCommand } from "./conversationInputTransport";
 import { conversationTransportFailure } from "./conversationInputTransport";
-import { type OrderedSendInput } from "./conversationMessageCommand";
+import type { OrderedSendInput } from "./conversationMessageCommand";
 import { networkRetryDelay } from "../../data/networkRetry";
-import type { InputDraft } from "./orderedInputDraft";
+import {
+	createInputDraft,
+	inputDraftSummary,
+	type InputDraft,
+	type InputDraftPart,
+} from "./orderedInputDraft";
+import type { InputImageDetail } from "../../../core";
+import type { InputImageUploadDTO } from "./conversationInputImageClient";
+import {
+	isUploadTokenConsumed,
+	markUploadTokensConsumed,
+} from "./draftStorage";
+
+function draftUploadTokens(draft: InputDraft): string[] {
+	const tokens: string[] = [];
+	for (const part of draft.parts) {
+		if (part.type === "image" && part.source !== "retained" && part.status === "ready") {
+			tokens.push(part.uploaded.upload_token);
+		}
+	}
+	return tokens;
+}
+
+const PENDING_SENDS_STORAGE_PREFIX = "nimblings:pendingSends:v3:";
+
+type PersistedPendingDraftPart =
+	| { type: "text"; text: string }
+	| {
+			type: "restart_report";
+			report_ids: number[];
+			analysis_only?: boolean;
+			title: string;
+			openCount: number;
+			preview: string;
+	  }
+	| {
+			type: "staged_image";
+			filename: string;
+			uploaded: InputImageUploadDTO;
+			detail: InputImageDetail;
+			thumbnailUrl?: string;
+	  };
+
+type PersistedDraft = {
+	needsReview?: boolean;
+	parts: PersistedPendingDraftPart[];
+	hadImages: number;
+	captainPendingTurn?: InputDraft["captainPendingTurn"];
+	reportBoundarySampled?: boolean;
+};
+
+type PersistedPendingSendRecord = PersistedDraft & {
+	id: string;
+	sessionId: string;
+	queueScope: string;
+	target: OrderedSendInput["target"];
+	requestedBy: CommandRequestedBy;
+	cancelRequested?: boolean;
+	replacement?: PersistedDraft;
+	createdAt: number;
+	phase: "waiting" | "blocked";
+	attemptCount: number;
+	unknown: boolean;
+	firstFailureAt?: number;
+	error?: string;
+	failureCode?: string;
+	alreadyDelivered?: boolean;
+};
+
+type PersistedPendingSendState = {
+	v: 3;
+	jobs: PersistedPendingSendRecord[];
+	held: string[];
+	paused: string[];
+};
+
+function serializePendingDraftParts(draft: InputDraft): PersistedDraft {
+	const parts: PersistedPendingDraftPart[] = [];
+	let hadImages = 0;
+	for (const part of draft.parts) {
+		if (part.type === "text") {
+			parts.push({ type: "text", text: part.text });
+		} else if (part.type === "restart_report") {
+			parts.push({
+				type: "restart_report",
+				report_ids: [...part.report_ids],
+				...(part.analysis_only !== undefined ? { analysis_only: part.analysis_only } : {}),
+				title: part.title,
+				openCount: part.openCount,
+				preview: part.preview,
+			});
+		} else if (part.type === "image") {
+			hadImages += 1;
+			if (part.source === "staged" && part.status === "ready") {
+				parts.push({
+					type: "staged_image",
+					filename: part.filename,
+					uploaded: part.uploaded,
+					detail: part.detail,
+					...(part.thumbnailUrl?.startsWith("data:image/")
+						? { thumbnailUrl: part.thumbnailUrl }
+						: {}),
+				});
+			} else if (part.source === "upload" && part.status === "ready") {
+				parts.push({
+					type: "staged_image",
+					filename: part.file.name || `${part.uploaded.artifact_id}.image`,
+					uploaded: part.uploaded,
+					detail: part.detail,
+				});
+			}
+		}
+	}
+	return { parts, hadImages, captainPendingTurn: draft.captainPendingTurn, reportBoundarySampled: draft.reportBoundarySampled };
+}
+
+function deserializePendingDraftParts(
+	record: PersistedDraft & { sessionId: string },
+): { draft: InputDraft; lostAttachment: boolean } {
+	const now = Date.now();
+	const parts: InputDraftPart[] = [];
+	let restoredImages = 0;
+	for (const item of record.parts) {
+		if (item.type === "text") {
+			parts.push({ type: "text", id: createClientCommandId(), text: item.text });
+		} else if (item.type === "restart_report" && Array.isArray(item.report_ids)) {
+			parts.push({
+				type: "restart_report",
+				id: createClientCommandId(),
+				report_ids: [...item.report_ids],
+				...(item.analysis_only !== undefined ? { analysis_only: item.analysis_only } : {}),
+				title: item.title,
+				openCount: item.openCount,
+				preview: item.preview,
+			});
+		} else if (item.type === "staged_image") {
+			const valid =
+				item.uploaded &&
+				item.uploaded.session_id === record.sessionId &&
+				Date.parse(item.uploaded.expires_at) > now &&
+				!isUploadTokenConsumed(item.uploaded.upload_token);
+			if (valid) {
+				restoredImages += 1;
+				parts.push({
+					type: "image",
+					id: createClientCommandId(),
+					source: "staged",
+					status: "ready",
+					filename: item.filename || `${item.uploaded.artifact_id}.image`,
+					uploaded: item.uploaded,
+					detail: item.detail,
+					...(item.thumbnailUrl ? { thumbnailUrl: item.thumbnailUrl } : {}),
+				});
+			}
+		}
+	}
+	if (!parts.some((part) => part.type === "text")) {
+		parts.push({ type: "text", id: createClientCommandId(), text: "" });
+	}
+	return {
+		draft: {
+			id: createClientCommandId(),
+			parts,
+			...(record.captainPendingTurn
+				? { captainPendingTurn: record.captainPendingTurn }
+				: {}),
+			...(record.reportBoundarySampled
+				? { reportBoundarySampled: true }
+				: {}),
+		},
+		lostAttachment: restoredImages < record.hadImages,
+	};
+}
+
+function pendingSendStorage(): Storage | undefined {
+	try {
+		return typeof sessionStorage !== "undefined" ? sessionStorage : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 export type PendingSend = Readonly<{
 	immediatePresentation?: boolean;
@@ -23,10 +203,12 @@ export type PendingSend = Readonly<{
 	nextRetryAt?: number;
 	retryNotBefore?: number;
 	error?: string;
+	failureCode?: string;
 	unknown: boolean;
 	cancelRequested: boolean;
 	/** An edit is retained separately until cancellation of the original identity is confirmed. */
 	replacement?: InputDraft;
+	replacementNeedsReview?: boolean;
 	editRevision: number;
 	alreadyDelivered?: boolean;
 	runNowRequested?: boolean;
@@ -39,7 +221,7 @@ export type PendingSendDependencies = {
 	): Promise<CommandResultDTO>;
 	lookup(job: PendingSend, signal: AbortSignal): Promise<PendingSendReceipt>;
 	cancel(job: PendingSend, signal: AbortSignal): Promise<PendingSendReceipt>;
-	prepare(job: PendingSend, draft: InputDraft): PreparedConversationCommand;
+	prepare(job: PendingSend, draft: InputDraft, clientCommandId?: string): PreparedConversationCommand;
 	prepareRunNow?(
 		job: PendingSend,
 		commandId: string,
@@ -59,7 +241,10 @@ export class PendingSendController {
 	private paused = new Set<string>();
 	private dependencies?: PendingSendDependencies;
 	private disposed = false;
-	constructor(dependencies?: PendingSendDependencies) {
+	private restoredFromStorage = false;
+	private readonly storageKey?: string;
+	constructor(dependencies?: PendingSendDependencies, storageScope: string | null = "standalone") {
+		if (storageScope) this.storageKey = PENDING_SENDS_STORAGE_PREFIX + storageScope;
 		this.dependencies = dependencies;
 	}
 	getSnapshot = () => this.jobs;
@@ -71,13 +256,175 @@ export class PendingSendController {
 	};
 	configure(dependencies: PendingSendDependencies) {
 		this.dependencies = dependencies;
+		this.restorePersisted();
 		this.pump();
 	}
 	private key(sessionId: string, queueScope: string) {
 		return JSON.stringify([sessionId, queueScope]);
 	}
+	private persistState() {
+		const storage = pendingSendStorage();
+		if (!storage || !this.storageKey) return;
+		const persistable: PersistedPendingSendRecord[] = [];
+		for (const job of this.jobs) {
+			// Keep the original identity until the durable cancellation fence is confirmed.
+			const replacement = job.replacement && serializePendingDraftParts(job.replacement);
+			if (replacement && job.replacementNeedsReview) replacement.needsReview = true;
+			persistable.push({
+				id: job.id,
+				sessionId: job.sessionId,
+				queueScope: job.queueScope,
+				target: job.target,
+				requestedBy: job.requestedBy,
+				...serializePendingDraftParts(job.draft),
+				cancelRequested: job.cancelRequested,
+				replacement,
+				createdAt: job.createdAt,
+				phase: job.phase === "blocked" ? "blocked" : "waiting",
+				attemptCount: job.attemptCount,
+				unknown: job.unknown,
+				...(job.firstFailureAt !== undefined ? { firstFailureAt: job.firstFailureAt } : {}),
+				...(job.error ? { error: job.error } : {}),
+				...(job.failureCode ? { failureCode: job.failureCode } : {}),
+				...(job.alreadyDelivered ? { alreadyDelivered: true } : {}),
+			});
+		}
+		try {
+			if (!persistable.length) {
+				storage.removeItem(this.storageKey);
+				return;
+			}
+			const payload: PersistedPendingSendState = {
+				v: 3,
+				jobs: persistable,
+				held: [...this.held],
+				paused: [...this.paused],
+			};
+			storage.setItem(this.storageKey, JSON.stringify(payload));
+		} catch {
+			/* Keep in-memory queue when browser storage is full or unavailable. */
+		}
+	}
+	private restorePersisted() {
+		if (this.restoredFromStorage || !this.dependencies) return;
+		this.restoredFromStorage = true;
+		const storage = pendingSendStorage();
+		if (!storage || !this.storageKey) return;
+		let parsed: PersistedPendingSendState | undefined;
+		try {
+			const raw = storage.getItem(this.storageKey);
+			if (!raw) return;
+			const candidate = JSON.parse(raw) as Partial<PersistedPendingSendState>;
+			if (candidate?.v !== 3 || !Array.isArray(candidate.jobs)) return;
+			parsed = candidate as PersistedPendingSendState;
+		} catch {
+			return;
+		}
+		for (const key of parsed.held ?? []) {
+			if (typeof key === "string") this.held.add(key);
+		}
+		for (const sessionId of parsed.paused ?? []) {
+			if (typeof sessionId === "string") this.paused.add(sessionId);
+		}
+		const restored: PendingSend[] = [];
+		for (const record of parsed.jobs) {
+			if (!record || !Array.isArray(record.parts) || typeof record.id !== "string" || this.jobs.some((j) => j.id === record.id)) continue;
+			const { draft, lostAttachment } = deserializePendingDraftParts(record);
+			const summary = inputDraftSummary(draft);
+			const cannotAutoSend = lostAttachment || !summary.ready;
+			const stub = {
+				id: record.id,
+				sessionId: record.sessionId,
+				queueScope: record.queueScope,
+				target: record.target,
+				requestedBy: record.requestedBy,
+				draft,
+			} as PendingSend;
+			let prepared: PreparedConversationCommand;
+			try {
+				prepared = this.dependencies.prepare(stub, draft, record.id);
+			} catch {
+				// Even if the restored draft cannot be prepared (e.g. image-only message whose image expired),
+				// retain a blocked placeholder so FIFO ordering is preserved and user sees what happened.
+				try {
+					prepared = this.dependencies.prepare(
+						stub,
+						createInputDraft("[Attachment expired]"),
+						record.id,
+					);
+				} catch {
+					continue;
+				}
+			}
+			const cancelling = record.cancelRequested === true;
+			const edit = cancelling && record.replacement
+				? deserializePendingDraftParts({ ...record.replacement, sessionId: record.sessionId })
+				: undefined;
+			const blocked = (!cancelling && cannotAutoSend) || record.phase === "blocked";
+			const error = cannotAutoSend
+				? "An attached image expired or was already sent. Edit and re-attach it before sending."
+				: record.error;
+			restored.push({
+				id: record.id,
+				sessionId: record.sessionId,
+				queueScope: record.queueScope,
+				prepared,
+				target: record.target,
+				requestedBy: record.requestedBy,
+				draft,
+				createdAt: typeof record.createdAt === "number" ? record.createdAt : Date.now(),
+				phase: blocked ? "blocked" : cancelling ? "cancelling" : "waiting",
+				attemptCount: typeof record.attemptCount === "number" ? record.attemptCount : 0,
+				firstFailureAt: record.firstFailureAt,
+				error,
+				failureCode: record.failureCode,
+				unknown: Boolean(record.unknown),
+				cancelRequested: cancelling,
+				replacement: edit?.draft,
+				replacementNeedsReview: edit?.lostAttachment || record.replacement?.needsReview,
+				editRevision: 0,
+				alreadyDelivered: record.alreadyDelivered,
+			});
+		}
+		if (restored.length) {
+			this.jobs = [...this.jobs, ...restored];
+			for (const listener of this.listeners) listener();
+		}
+	}
+	isHeld(sessionId: string, queueScope: string): boolean {
+		return this.held.has(this.key(sessionId, queueScope));
+	}
+	syncSessionHeldQueues(
+		sessionId: string,
+		heldQueues: readonly { queue_scope: string; hold?: { reason?: { kind?: string } } }[],
+	) {
+		const heldByScope = new Map(
+			heldQueues.map((entry) => [
+				entry.queue_scope,
+				entry.hold?.reason?.kind === "reopen",
+			]),
+		);
+		const scopes = new Set<string>(heldByScope.keys());
+		for (const job of this.jobs) {
+			if (job.sessionId === sessionId) scopes.add(job.queueScope);
+		}
+		for (const key of [...this.held]) {
+			try {
+				const parsed = JSON.parse(key) as [string, string];
+				if (Array.isArray(parsed) && parsed[0] === sessionId && typeof parsed[1] === "string") {
+					scopes.add(parsed[1]);
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+		for (const scope of scopes) {
+			this.setHeld(sessionId, scope, heldByScope.has(scope), heldByScope.get(scope) ?? false);
+		}
+	}
 	private publish(jobs: readonly PendingSend[]) {
 		this.jobs = jobs;
+		this.persistState();
 		for (const listener of this.listeners) listener();
 	}
 	private update(id: string, patch: Partial<PendingSend>) {
@@ -122,11 +469,13 @@ export class PendingSendController {
 		if (held) this.held.add(key);
 		else this.held.delete(key);
  if (held && allowReportAdmission) this.reportAdmission.add(key); else this.reportAdmission.delete(key);
+		this.persistState();
 		this.pump();
 	}
 	setPaused(sessionId: string, paused: boolean) {
 		if (paused) this.paused.add(sessionId);
 		else this.paused.delete(sessionId);
+		this.persistState();
 		this.pump();
 	}
 	wake = () => {
@@ -154,18 +503,18 @@ export class PendingSendController {
 		});
 		this.pump();
 	}
-	requestCancel(id: string, replacement?: InputDraft) {
+	private cancelJob(id: string, replacement?: InputDraft) {
 		const job = this.jobs.find((value) => value.id === id);
 		if (!job) return;
 		this.clearTimer(id);
 		if (!job.unknown && !this.inFlight.has(id)) {
-			this.finishCancelled({ ...job, replacement });
-			this.pump();
+			this.finishCancelled({ ...job, replacement, replacementNeedsReview: false });
 			return;
 		}
 		this.update(id, {
 			cancelRequested: true,
 			replacement,
+			replacementNeedsReview: false,
 			editRevision: job.editRevision + 1,
 			phase: "cancelling",
 			nextRetryAt: undefined,
@@ -173,13 +522,17 @@ export class PendingSendController {
 		});
 		// Aborting the browser request is only a wake-up; the durable fence still decides cancellation.
 		this.inFlight.get(id)?.abort();
+	}
+	requestCancel(id: string, replacement?: InputDraft) {
+		this.cancelJob(id, replacement);
 		this.pump();
 	}
 	clear(sessionId: string, queueScope: string) {
-		for (const job of this.jobs.filter(
+		const targets = this.jobs.filter(
 			(job) => job.sessionId === sessionId && job.queueScope === queueScope,
-		))
-			this.requestCancel(job.id);
+		);
+		for (const job of targets) this.cancelJob(job.id);
+		this.pump();
 	}
 	confirmQueued(id: string, commandId: string) {
 		this.confirmNormalized(id, commandId, "queued");
@@ -189,7 +542,8 @@ export class PendingSendController {
 	}
 	private confirmNormalized(id: string, commandId: string, commandStatus: "queued" | "applied") {
 		const job = this.jobs.find((value) => value.id === id);
-		if (!job || job.cancelRequested || job.runNowRequested) return;
+		if (!job || job.cancelRequested || job.runNowRequested || job.alreadyDelivered) return;
+		markUploadTokensConsumed(draftUploadTokens(job.draft));
 		this.remove(id);
 		this.inFlight.get(id)?.abort();
 		this.dependencies?.settled(job, {
@@ -202,11 +556,24 @@ export class PendingSendController {
 	private finishCancelled(job: PendingSend) {
 		if (job.replacement && this.dependencies) {
 			try {
-				const prepared = this.dependencies.prepare(job, job.replacement);
+				if (job.replacementNeedsReview) {
+					throw new Error("An edited attachment expired. Review the edit and re-attach it before sending.");
+				}
+				const nextTarget: PendingSend["target"] =
+					job.failureCode === "delegation_target_stale" &&
+					job.target.kind === "agent" &&
+					job.target.guideDelegationTurnId
+						? { kind: "agent", conversationId: job.target.conversationId }
+						: job.target;
+				const prepared = this.dependencies.prepare(
+					{ ...job, target: nextTarget },
+					job.replacement,
+				);
 				const replacement: PendingSend = {
 					...job,
 					id: prepared.clientCommandId,
 					prepared,
+					target: nextTarget,
 					draft: job.replacement,
 					phase: "waiting",
 					unknown: false,
@@ -217,6 +584,7 @@ export class PendingSendController {
 					nextRetryAt: undefined,
 					retryNotBefore: undefined,
 					error: undefined,
+					failureCode: undefined,
 					alreadyDelivered: undefined,
 					runNowRequested: undefined,
 					control: undefined,
@@ -396,6 +764,7 @@ export class PendingSendController {
 						)
 					: undefined,
 				retryNotBefore,
+				failureCode: failure?.code,
 				error:
 					failure?.message ??
 					(error instanceof Error
@@ -415,6 +784,7 @@ export class PendingSendController {
 	) {
 		let job = this.jobs.find((value) => value.id === id);
 		if (!job) return;
+		markUploadTokensConsumed(draftUploadTokens(job.draft));
 		dependencies.settled(job, result);
 		if (job.cancelRequested) return;
 		if (job.runNowRequested && dependencies.prepareRunNow) {

@@ -2,8 +2,8 @@
 import { realpath } from "node:fs/promises";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { startNimblingsServer, type StartNimblingsServerInput, type StartedNimblingsServer } from "../../../../server/bootstrap/start";
-import { ShellProcessSupervisor, type ProcessSupervisorPreparedSpawn, type ProcessSupervisorObservedChild } from "../../../../tools/shell/processSupervisor";
-import type { ShellExecInput, ShellCancellationSignal } from "../../../../tools/shell/types";
+import { extractManagedShellEnv, ShellProcessSupervisor, type ProcessSupervisorPreparedSpawn, type ProcessSupervisorObservedChild } from "../../../../tools/shell/processSupervisor";
+import type { ShellExecInput } from "../../../../tools/shell/types";
 import type { ModelProviderAdapter, ModelStreamEvent } from "../../../../model";
 import { createReplayFileMutationBoundary } from "./replayResourceFileBoundary";
 import { resolveReplayShellCwd } from "./replayResourceRuntimeBinding";
@@ -48,8 +48,12 @@ const rpc = createProductRpc(process as unknown as Parameters<typeof createProdu
 			} } }); }
 			private async prepare<T>(input: ShellExecInput, run: (normalized: ShellExecInput) => Promise<T>, processRef?: string): Promise<T> {
 				const cwd = await resolveReplayShellCwd({ cwd: input.cwd, workspace_root: workspaceRoot, allowed_roots: allowedRoots });
+				const managedEnv = extractManagedShellEnv(input.env);
 				// Parent validates cwd and establishes its observer before any Shell is spawned.
-				const prepared = await rpc.call<{ id: number; environment: Record<string, string> }>("prepare_spawn", { mode: input.mode, cwd, command: input.command, process_ref: input.mode === "background" ? processRef ?? null : null });
+				const prepared = await rpc.call<{ id: number; environment: Record<string, string> }>("prepare_spawn", {
+					mode: input.mode, cwd, command: input.command, process_ref: input.mode === "background" ? processRef ?? null : null,
+					...(managedEnv ? { managed_env: managedEnv } : {}),
+				});
 				const registrations: Promise<unknown>[] = [];
 				let spawned = false;
 				const publish = (method: string, control: ProcessSupervisorObservedChild) => {
@@ -70,8 +74,8 @@ const rpc = createProductRpc(process as unknown as Parameters<typeof createProdu
 					await Promise.all(registrations);
 				}
 			}
-			override runForeground(input: ShellExecInput, options: { cancellation?: ShellCancellationSignal; processRef?: string } = {}) { return this.prepare(input, normalized => super.runForeground(normalized, options), options.processRef); }
-			override startAsync(input: ShellExecInput, options: { processRef: string; cancellation?: ShellCancellationSignal }) { return this.prepare(input, normalized => super.startAsync(normalized, options), options.processRef); }
+			override runForeground(input: ShellExecInput, options: Parameters<ShellProcessSupervisor["runForeground"]>[1] = {}) { return this.prepare(input, normalized => super.runForeground(normalized, options), options.processRef); }
+			override startAsync(input: ShellExecInput, options: Parameters<ShellProcessSupervisor["startAsync"]>[1]) { return this.prepare(input, normalized => super.startAsync(normalized, options), options.processRef); }
 		}
 		server = await startNimblingsServer({ ...value.options, liveProviderCalls: false, modelAdapters: [diagnostics?.observeAdapter(adapter) ?? adapter],
 			get shellSupervisor() { return new RemoteObservedSupervisor(); },

@@ -357,6 +357,8 @@ const messages: Record<string, string> = {
 		"The local cleanup runtime is unavailable. Retry this Command when it is available.",
 	runtime_notice_in_node_room:
 		"A runtime notice waits until the Teammate has left the graph node.",
+	delegation_target_stale:
+		"The delegated task is no longer active. Review the conversation before sending again.",
 	IMAGE_TOO_LARGE: "The image exceeds the 20 MiB limit.",
 	INPUT_UPLOAD_CAPACITY:
 		"The Session has too many staged images. Try again later.",
@@ -364,6 +366,31 @@ const messages: Record<string, string> = {
 	INPUT_UPLOAD_EXPIRED:
 		"An image upload expired. Review and upload it again before a new submission.",
 };
+const readMessages: Record<string, string> = {
+	network_error: "Connection interrupted while refreshing. Try refreshing again.",
+	request_aborted: "Refresh was interrupted.",
+	request_timeout: "Refreshing timed out. Try refreshing again.",
+};
+
+export function shouldRetryQueueRead(failureCount: number, error: unknown): boolean {
+	if (failureCount >= 2) return false;
+	const info = conversationTransportFailure(error);
+	if (!info) return false;
+	if (info.code === "network_error" || info.code === "request_timeout") return true;
+	if (
+		info.kind === "http" &&
+		info.httpStatus !== undefined &&
+		(info.httpStatus === 429 || (info.httpStatus >= 502 && info.httpStatus <= 504))
+	) {
+		return true;
+	}
+	return false;
+}
+
+export function queueReadRetryDelay(attempt: number): number {
+	return Math.min(250 * 2 ** attempt, 1000);
+}
+
 export function failure(
 	operation: ConversationTransportFailure["operation"],
 	kind: ConversationTransportFailure["kind"],
@@ -378,7 +405,8 @@ export function failure(
 		? "The target or queue changed. Refresh and review before making a new request."
 		: refreshCodes.has(safeCode)
 			? "This action is currently unavailable. Refresh its execution state."
-			: (messages[safeCode] ??
+			: ((operation === "read" ? readMessages[safeCode] : undefined) ??
+				messages[safeCode] ??
 				(operation === "upload"
 					? "Image upload failed. Review the image and try again."
 					: operation === "read"

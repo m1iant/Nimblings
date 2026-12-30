@@ -7,6 +7,7 @@ import { type LiveStatus } from "../data/liveConnection";
 import { type ActivityPresentation } from "./conversationActivityTypes";
 import { isTerminalConversationTurn } from "./conversationStatus";
 import { thinkingSummary } from "../components/thinkingSummary";
+import { parseMcpToolId } from "../operations/operationLabels";
 
 
 function isCaptainTurn(turn: ConversationTurnSummaryDTO): boolean {
@@ -217,6 +218,8 @@ function modelPhaseLabel(
 }
 
 function toolLabel(id: string): string {
+	const mcp = parseMcpToolId(id);
+	if (mcp) return mcp.server === mcp.tool ? `MCP · ${mcp.tool}` : `MCP · ${mcp.server} / ${mcp.tool}`;
 	return id.replace(/^tool:/, "").replace(/[._:-]+/g, " ");
 }
 function elapsedSince(now: number, timestamp: string): string {

@@ -14,8 +14,8 @@ describe("user-visible runtime text", () => {
 		'const response=await fetch(root+"/data/industry/current/manifest.json")',
 		"sed -n '/^## Rules/,/^## /p' docs/a.md",
 		"python3 tools/x.py --sort_key=price --out /tmp/a/b.json",
-		"ls /Users/alice/project/docs/current",
-		"C:\\Users\\alice\\file.txt and \\\\server\\share\\file.txt",
+		"ls /Users/test-user/project/docs/current",
+		"C:\\Users\\test-user\\file.txt and \\\\server\\share\\file.txt",
 		'primary_key = "IND-0252"',
 		"curl -H 'Authorization: Bearer abc.def' https://user:pw@example.com/x?token=abc&q=1",
 		"api_key=sk-live-123; password='first\nsecond'",
@@ -29,7 +29,7 @@ describe("user-visible runtime text", () => {
 	});
 
 	it("cuts only at the display budget and reports what was cut", () => {
-		const text = `/Users/alice/${"x".repeat(USER_VISIBLE_RUNTIME_TEXT_MAX_CHARS)}`;
+		const text = `/Users/test-user/${"x".repeat(USER_VISIBLE_RUNTIME_TEXT_MAX_CHARS)}`;
 		const visible = materializeUserVisibleRuntimeText(text);
 		expect(visible.text).toBe(text.slice(0, USER_VISIBLE_RUNTIME_TEXT_MAX_CHARS));
 		expect(visible.omitted).toBe(true);
@@ -43,9 +43,9 @@ describe("user-visible runtime text", () => {
 	});
 
 	it("keeps every JSON key and value, including credential-like names", () => {
-		const value = { payload: { password: "p", note: "/Users/alice/a.txt" }, "/tmp/k\ud800": [1, "token=abc"] };
+		const value = { payload: { password: "p", note: "/Users/test-user/a.txt" }, "/tmp/k\ud800": [1, "token=abc"] };
 		expect(wellFormedJson(value)).toEqual({
-			payload: { password: "p", note: "/Users/alice/a.txt" },
+			payload: { password: "p", note: "/Users/test-user/a.txt" },
 			"/tmp/k\ufffd": [1, "token=abc"],
 		});
 	});

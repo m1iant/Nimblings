@@ -67,11 +67,12 @@ export function submitAgentDirectMessage(input: {
 	inputContent?: TransportConversationInput;
 	reportTeammateNames?: ReadonlyMap<string, string>;
 	at?: string;
-}): { turnId?: string; itemId: string; alreadyAccepted: boolean; queued: boolean } {
+}): { turnId?: string; itemId: string; commandId?: string; alreadyAccepted: boolean; queued: boolean } {
 	const ownerKind = input.db.sqlite.prepare("SELECT actor.actor_kind FROM conversations c JOIN actors actor ON actor.actor_id=c.owner_actor_id WHERE c.conversation_id=?").get(input.conversationId) as { actor_kind: string } | undefined;
 	if (ownerKind?.actor_kind === "teammate" || ownerKind?.actor_kind === "nimbling")
 		return submitQueuedAgentDirectMessage(input, ownerKind.actor_kind);
 	if (input.inputContent?.parts.some(part => part.type === "restart_report") && ownerKind?.actor_kind !== "teammate") throw new AgentDirectMessageError("restart_report_recipient", "Send a reopen report to Captain or a Teammate.");
+	if (input.inputContent?.parts.some(part => part.type === "image")) throw new AgentDirectMessageError("input_images_unsupported", "Images can be sent to Captain, Teammates, Nimblings, or AI Nodes.");
 	const text = input.text.trim();
 	if ((!text && !input.inputContent) || text.length > 100_000) throw new AgentDirectMessageError("invalid_message", "Message must contain 1–100,000 characters.");
 	if (!input.clientCommandId || input.clientCommandId.length > 200) throw new AgentDirectMessageError("invalid_client_command_id", "A valid client command ID is required.");
@@ -191,6 +192,7 @@ function submitQueuedAgentDirectMessage(input: {
 	return {
 		...(turnId ? { turnId } : {}),
 		itemId: command?.input_item_id ?? itemId,
+		commandId,
 		alreadyAccepted: submitted.kind === "idempotent",
 		queued: command?.status === "queued",
 	};

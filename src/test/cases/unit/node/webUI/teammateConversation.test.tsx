@@ -33,7 +33,7 @@ describe("Teammate conversation navigation", () => {
 			const html = render(client);
 			expect(html).toContain("runtime-only-model");
 			expect(html).not.toContain("definition-only-model");
-			expect(html).toContain('aria-label="Change model and reasoning effort for this conversation"');
+			expect(html).toContain('aria-label="Change provider, model and reasoning effort for this conversation"');
 			expect(data.teammate.model_selection).toBe(definition);
 		} finally { client.clear(); }
 	});
@@ -48,7 +48,7 @@ describe("Teammate conversation navigation", () => {
 		client.setQueryData(qk.conversation(session, "cut_off", "window:all"), page);
 		try {
 			const html = render(client);
-			const composer = html.slice(html.indexOf('<form class="composer agent-message-composer"'));
+			const composer = html.slice(html.indexOf('<form class="composer ordered-conversation-composer agent-message-composer"'));
 			expect(composer).toContain('data-control-action="resume"');
 			expect(composer).toContain('data-turn-id="turn"');
 			expect(composer).toContain('data-resume-route="agent-turns"');
@@ -230,6 +230,7 @@ describe("Teammate conversation navigation", () => {
 			expect(html).toContain("No conversation yet.");
 			expect(html).not.toContain("Teammate definitions");
 			expect(html).toContain("textarea");
+			expect(html).toContain("Attach images");
 			expect(html).toContain("Message Program Writer");
 			// An unused Teammate has no Conversation occupancy to read, and needs no separate tree read.
 			expect(client.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey)).filter((key) => key.includes("conversation"))).toEqual([]);

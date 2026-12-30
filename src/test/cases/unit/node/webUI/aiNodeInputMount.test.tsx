@@ -434,7 +434,7 @@ describe("actual AINode input mount", () => {
 	it.each(["running", "paused", "waiting_input", "waiting_agent", "waiting_tool"])(
 		"keeps the exact %s AINode model selection editable",
 		(nodeStatus) => {
-			expect(mount({ nodeStatus })).toContain('aria-label="Change model and reasoning effort for this conversation"');
+			expect(mount({ nodeStatus })).toContain('aria-label="Change provider, model and reasoning effort for this conversation"');
 		},
 	);
 	it("keeps active guidance and the composer while leaving Stop in the Session shell", () => {
@@ -463,7 +463,7 @@ describe("actual AINode input mount", () => {
 		"keeps guidance readable for Node=%s / Flow=%s without mutation controls",
 		(nodeStatus, flowRunStatus) => {
 			const html = mount({ nodeStatus, flowStatus: flowRunStatus });
-			expect(html).not.toContain('aria-label="Change model and reasoning effort for this conversation"');
+			expect(html).not.toContain('aria-label="Change provider, model and reasoning effort for this conversation"');
 			expectPendingMessagesReadable(html);
 			expect(html).toContain("read-only and no longer accepts messages");
 			expect(html).not.toContain("<textarea");
@@ -533,11 +533,11 @@ describe("AINode Teammate binding", () => {
 		});
 		expect(html).toContain('data-separate-main-panel-tab="true"');
 		expect(html).toMatch(
-			/<span class="muted">Teammate<\/span> <img class="identity-avatar"[^>]*\/>Implementation<\/span>/,
+			/<span class="muted ai-node-teammate-label">Teammate<\/span><span class="identity-avatar"[^>]*><img class="identity-avatar-sheet"[^>]*\/><\/span><span class="ai-node-teammate-name" title="Implementation">Implementation<\/span>/,
 		);
 	});
 	it("distinguishes an unassigned role from a missing definition without inventing an Actor name", () => {
-		expect(mount()).toContain("Not assigned</span>");
+		expect(mount()).toContain("Node-specific agent</span>");
 		const missing = mount({ teammate: { id: "deleted-role" } });
 		expect(missing).toContain("Definition unavailable</span>");
 		expect(missing).not.toContain("deleted-role");

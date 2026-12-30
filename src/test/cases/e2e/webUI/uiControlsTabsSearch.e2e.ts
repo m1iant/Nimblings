@@ -535,14 +535,13 @@ test("keeps one current Stop FlowRun on the Flow row of the Session tree while G
 	const viewport = await page.locator(".react-flow__viewport").getAttribute("style");
 	if (!viewport) throw new Error("Graph viewport transform is missing");
 	const inspector = page.locator(".graph-inspector");
+	const inspectorScroll = inspector.locator("[data-inspector-scroll]");
 	await page.setViewportSize({ width: 1200, height: 400 });
 	await inspector.getByRole("button", { name: "Expand inspector", exact: true }).click();
-	// The task sits in the Inspector's Task tab (the Inspector opens on Result).
 	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.locator("details").first().locator("summary").click();
-	await expect(inspector.locator("details").first()).toHaveAttribute("open", "");
-	await inspector.evaluate(element => { element.scrollTop = 80; });
-	const scrollTop = await inspector.evaluate(element => element.scrollTop);
+	await expect(inspector.locator(".ai-node-task pre")).toBeVisible();
+	await inspectorScroll.evaluate(element => { element.scrollTop = 80; });
+	const scrollTop = await inspectorScroll.evaluate(element => element.scrollTop);
 	expect(scrollTop).toBeGreaterThan(0);
 	await aiTab.click();
 	await expect(aiTab).toHaveAttribute("aria-selected", "true");
@@ -557,8 +556,8 @@ test("keeps one current Stop FlowRun on the Flow row of the Session tree while G
 	await expect(page.locator(".react-flow__viewport")).toHaveAttribute("style", viewport);
 	await expect(plan.locator(".graph-node.selected")).toBeVisible();
 	await expect(page.locator(".graph-stage")).toHaveClass(/expanded-inspector/);
-	await expect(inspector.locator("details").first()).toHaveAttribute("open", "");
-	await expect.poll(() => inspector.evaluate(element => element.scrollTop)).toBe(scrollTop);
+	await expect(inspector.locator(".ai-node-task pre")).toBeVisible();
+	await expect.poll(() => inspectorScroll.evaluate(element => element.scrollTop)).toBe(scrollTop);
 	await inspector.getByRole("button", { name: "Restore split view", exact: true }).click();
 	await page.setViewportSize({ width: 1200, height: 800 });
 

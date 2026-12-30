@@ -1,6 +1,6 @@
 import type { AdapterStreamInput } from "../adapter";
 import { type ProviderToolMappings } from "../http/toolNameMapping";
-import { type ModelReasoningEffort, type JsonValue, outputReserveTokens, assertJsonSafe } from "../../../core";
+import { type ModelReasoningEffort, type JsonValue, outputReserveTokens, assertJsonSafe, resolveFallbackReasoningEffort } from "../../../core";
 import { type ImageEncoder, imageEncoder } from "../../modelInputImages";
 import { requestLimits, isRecord, optionalNumber } from "../http/valueReaders";
 import { PROVIDER_FALLBACK_INSTRUCTIONS, REGISTERED_TOOL_DESCRIPTION } from "../../../prompts";
@@ -46,12 +46,21 @@ export function openAiResponsesRequestBody(
 		openAiInstructionText(input) ??
 		(options.requireInstructions ? PROVIDER_FALLBACK_INSTRUCTIONS : undefined);
 	const temperature = optionalNumber(input.request.inference?.temperature);
-	// The Codex backend rejects an explicit output cap; the public API gets the model table's cap.
-	const maxOutputTokens = options.omitMaxOutputTokens
-		? undefined
-		: outputReserveTokens(limits, optionalNumber(input.request.inference?.max_tokens));
+	// The Codex backend rejects an explicit output cap. For custom/gateway providers,
+	// omit max_output_tokens unless the caller explicitly requested one (e.g. title or compaction)
+	// so the upstream model uses its full native output ceiling instead of a conservative fallback.
+	const requestedMaxTokens = optionalNumber(input.request.inference?.max_tokens);
+	const isCustomProvider = input.request.model.provider_id !== "openai";
+	const maxOutputTokens =
+		options.omitMaxOutputTokens || (isCustomProvider && requestedMaxTokens === undefined)
+			? undefined
+			: outputReserveTokens(limits, requestedMaxTokens);
 	const reasoningEffort =
-		input.request.inference?.reasoning_effort ?? options.defaultReasoningEffort;
+		input.request.inference?.reasoning_effort ??
+		options.defaultReasoningEffort ??
+		(limits.default_reasoning_effort === undefined
+			? resolveFallbackReasoningEffort(limits.supported_reasoning_efforts)
+			: undefined);
 	// Reasoning summaries are the only readable trace of hidden reasoning; ask for
 	// them whenever the model can produce them. Encrypted reasoning content lets the
 	// stored items be replayed with store:false, exactly as Codex CLI does.

@@ -55,7 +55,7 @@ describe("shared read invalidation scheduling", () => {
 			const graphCreated = invalidateReadQueries(client, { queryKey: graphKey });
 			let refreshed = false;
 			void Promise.all([first, graphCreated]).then(() => { refreshed = true; });
-			await vi.advanceTimersByTimeAsync(9_010);
+			await vi.advanceTimersByTimeAsync(31_010);
 			expect(firstSignal?.aborted).toBe(true);
 			expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(2);
 			expect(client.getQueryData(graphKey)).toMatchObject({ graphs: [{ graph_id: "created_graph" }] });
@@ -63,7 +63,7 @@ describe("shared read invalidation scheduling", () => {
 		} finally { unsubscribe(); }
 	});
 
-	it.each(["json", "text", "model"])("allows a slow %s retry to finish after eight seconds and resets the next fetch to the short deadline", async (kind) => {
+	it.each(["json", "text", "model"])("allows a slow %s retry to finish after thirty seconds and resets the next fetch to the short deadline", async (kind) => {
 		vi.useFakeTimers();
 		const client = new QueryClient({ defaultOptions: queryClient.getDefaultOptions() });
 		clients.push(client); client.mount();
@@ -72,7 +72,7 @@ describe("shared read invalidation scheduling", () => {
 		vi.stubGlobal("fetch", vi.fn((ignoredUrl: string, init: RequestInit) => {
 			const signal = init.signal!; signals.push(signal); calls++;
 			return new Promise<Response>((resolve, reject) => {
-				const timer = calls === 2 ? setTimeout(() => resolve(Response.json({ status: "ok", graphs: ["fresh"], model_selection: { control: { session_id: "slow-session", conversation_id: "captain" }, marker: "fresh" } })), 12_000) : undefined;
+				const timer = calls === 2 ? setTimeout(() => resolve(Response.json({ status: "ok", graphs: ["fresh"], model_selection: { control: { session_id: "slow-session", conversation_id: "captain" }, marker: "fresh" } })), 34_000) : undefined;
 				signal.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("aborted", "AbortError")); }, { once: true });
 			});
 		}));
@@ -80,20 +80,20 @@ describe("shared read invalidation scheduling", () => {
 			? readClient.sessionPage("slow-session") : kind === "text" ? readContentText("/sessions/slow-session/content", signal, timeoutMs)
 				: readModelSelection({ sessionId: "slow-session", conversationId: "captain" }, signal, timeoutMs)), retry: 1 };
 		const first = client.fetchQuery(options).catch(error => error);
-		await vi.advanceTimersByTimeAsync(9_001);
+		await vi.advanceTimersByTimeAsync(31_001);
 		expect(signals).toHaveLength(2);
 		expect(signals[0]!.aborted).toBe(true);
-		await vi.advanceTimersByTimeAsync(8_001);
+		await vi.advanceTimersByTimeAsync(30_001);
 		expect(signals[1]!.aborted).toBe(false);
 		await vi.advanceTimersByTimeAsync(4_000);
 		expect(JSON.stringify(await first)).toContain("fresh");
 		const next = client.fetchQuery({ ...options, retry: false }).catch(error => error);
-		await vi.advanceTimersByTimeAsync(8_001);
+		await vi.advanceTimersByTimeAsync(30_001);
 		expect(signals[2]!.aborted).toBe(true);
 		expect(await next).toBeInstanceOf(Error);
 	});
 
-	it("keeps concurrent queries to the same URL on independent deadlines and bounds retries at thirty seconds", async () => {
+	it("keeps concurrent queries to the same URL on independent deadlines and bounds retries at sixty seconds", async () => {
 		vi.useFakeTimers();
 		const client = new QueryClient({ defaultOptions: queryClient.getDefaultOptions() });
 		clients.push(client); client.mount();
@@ -104,14 +104,14 @@ describe("shared read invalidation scheduling", () => {
 		}));
 		const queryFn = readQueryFn(({ readClient }) => readClient.sessionPage("shared-url"));
 		const retried = client.fetchQuery({ queryKey: ["first"], queryFn, retry: 1 }).catch(error => error);
-		await vi.advanceTimersByTimeAsync(9_001);
+		await vi.advanceTimersByTimeAsync(31_001);
 		expect(signals).toHaveLength(2);
 		const independent = client.fetchQuery({ queryKey: ["second"], queryFn, retry: false }).catch(error => error);
-		await vi.advanceTimersByTimeAsync(8_001);
+		await vi.advanceTimersByTimeAsync(30_001);
 		expect(signals[2]!.aborted).toBe(true);
 		expect(await independent).toMatchObject({ code: "timeout" });
 		expect(signals[1]!.aborted).toBe(false);
-		await vi.advanceTimersByTimeAsync(22_000);
+		await vi.advanceTimersByTimeAsync(30_000);
 		expect(signals[1]!.aborted).toBe(true);
 		expect(await retried).toMatchObject({ code: "timeout" });
 	});

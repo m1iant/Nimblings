@@ -6,9 +6,9 @@ import type { GraphRegionDTO, GraphVisualNodeDTO } from "../../graphCanvas";
 /**
  * The FlowRun time-bar chart: one row per Graph node in canvas order, grouped
  * under its loops and parallel branches; one bar segment per attempt (or per part of an attempt,
- * when it waited for the user). Bar lengths are not proportional to time: every interval between
- * two consecutive moments gets max(minimum, k · seconds^0.7) pixels, so short steps stay visible,
- * long ones are shortened, and bars that start together still line up.
+ * when it waited for the user). Bar lengths use a compressed logarithmic scale with a minimum
+ * interval width, so sub-second steps, minute-long AI work, and hour-long waits stay readable
+ * side by side while bars that start together still line up.
  */
 
 /** pause: the Run was paused while this attempt was open; not work, not done. */
@@ -38,11 +38,32 @@ export type ChartSegment = {
 	repairFor?: string;
 };
 
+export type ChartGroupKind = GraphRegionDTO["kind"] | "subgraph";
+
+export type ChartRollupHotspot = {
+	at: number;
+	kind: "fail" | "rej" | "wait";
+};
+
+export type ChartRollupSegment = {
+	key: string;
+	start: number;
+	end: number;
+	ms: number;
+	kind: ChartSegmentKind;
+	round?: number;
+	stepCount: number;
+	hotspots: ChartRollupHotspot[];
+	detail?: string;
+};
+
 export type ChartNodeRow = {
 	type: "node";
 	key: string;
 	node: GraphVisualNodeDTO;
 	depth: number;
+	/** Enclosing groupIds from outermost to innermost (used for collapsible Timeline groups). */
+	ancestorGroupIds: string[];
 	segments: ChartSegment[];
 	visits: number;
 	/** This node's visits in order, Start and End included (built from their NodeRuns). */
@@ -57,12 +78,27 @@ export type ChartNodeRow = {
 export type ChartGroupRow = {
 	type: "group";
 	key: string;
+	/** Stable group identifier across live refreshes (persists collapse state). */
+	groupId: string;
+	groupKind: ChartGroupKind;
 	region: GraphRegionDTO;
 	depth: number;
+	/** Enclosing parent groupIds from outermost to innermost. */
+	ancestorGroupIds: string[];
 	label: string;
-	/** Loop rounds: when each started, counted at the loop's first node. */
+	/** Loop rounds or subgraph visits: when each started. */
 	rounds: number[];
 	totalMs?: number;
+	/** Number of descendant node rows contained in this group. */
+	childNodeCount: number;
+	/** Worst status severity observed across all descendant segments. */
+	worstKind?: ChartSegmentKind;
+	/** True when any descendant segment failed, waited for user, or was rejected by a guard. */
+	hasIssue: boolean;
+	/** True when any descendant segment is currently running or waiting for user. */
+	hasActive: boolean;
+	/** Per-round / per-visit summary capsules rendered when this group is collapsed. */
+	rollupSegments: ChartRollupSegment[];
 };
 
 export type ChartRow = ChartNodeRow | ChartGroupRow;
@@ -174,31 +210,130 @@ function attemptSegments(visit: FlowRunNodeVisitDTO, attempt: FlowRunNodeAttempt
 	return pieces;
 }
 
-/** The regions a node sits in, outermost first; a parallel section shows only through its branches. */
-function regionChain(nodeId: string, regions: readonly GraphRegionDTO[]): GraphRegionDTO[] {
-	return regions
-		.filter(region => region.kind !== "parallel" && region.node_ids.includes(nodeId))
-		.sort((a, b) => a.depth - b.depth || b.node_ids.length - a.node_ids.length);
+type ChartGroupRegion = GraphRegionDTO & {
+	groupKind: ChartGroupKind;
+	/** SubgraphEnter node id for subgraph groups (counts each call visit start). */
+	enterNodeId?: string;
+};
+
+const SEGMENT_SEVERITY: Record<ChartSegmentKind, number> = {
+	ok: 1,
+	stop: 2,
+	pause: 3,
+	run: 4,
+	rej: 5,
+	wait: 6,
+	fail: 7,
+};
+
+function worseKind(a: ChartSegmentKind | undefined, b: ChartSegmentKind): ChartSegmentKind {
+	if (!a) return b;
+	return SEGMENT_SEVERITY[b] > SEGMENT_SEVERITY[a] ? b : a;
+}
+
+function cleanSubgraphEnterLabel(enterLabel: string | undefined, callSiteId: string): string {
+	const cleaned = (enterLabel ?? "")
+		.trim()
+		.replace(/^Enter\s+/i, "")
+		.replace(/\s*\(enter\)\s*$/i, "")
+		.trim();
+	return cleaned || callSiteId;
 }
 
 /**
- * Rows in canvas order (top to bottom, then left to right), keeping each loop and branch together:
- * a region's nodes and inner regions are listed as one block where its first member sits.
+ * Unifies canvas `GraphRegionDTO` (loop / branch) with synthesized `subgraph` call regions
+ * derived from `subgraph_boundary` / `subgraph_origin` metadata.
+ * When a parallel `branch` region has the exact same member set as a `subgraph` call,
+ * the two merge into one `subgraph` group row to avoid redundant double-nesting.
  */
-function orderedNodes(flowRun: FlowRunPageDTO): { node: GraphVisualNodeDTO; chain: GraphRegionDTO[] }[] {
+function buildChartRegions(flowRun: FlowRunPageDTO): ChartGroupRegion[] {
+	const graphNodes = flowRun.graph?.nodes ?? [];
+	const baseRegions: ChartGroupRegion[] = (flowRun.graph?.regions ?? [])
+		.filter((region) => region.kind !== "parallel")
+		.map((region) => ({ ...region, groupKind: region.kind }));
+
+	const subgraphMembers = new Map<string, {
+		callPath: string[];
+		enterNode?: GraphVisualNodeDTO;
+		nodeIds: string[];
+	}>();
+	for (const node of graphNodes) {
+		const path = node.subgraph_boundary?.call_path ?? node.subgraph_origin?.call_path;
+		if (!path || path.length === 0) continue;
+		for (let depth = 1; depth <= path.length; depth += 1) {
+			const prefix = path.slice(0, depth);
+			const key = prefix.join("/");
+			const entry = subgraphMembers.get(key) ?? { callPath: prefix, nodeIds: [] };
+			entry.nodeIds.push(node.graph_node_id);
+			if (node.subgraph_boundary?.role === "enter" && path.length === depth) {
+				entry.enterNode = node;
+			}
+			subgraphMembers.set(key, entry);
+		}
+	}
+
+	const memberSignature = (ids: readonly string[]) => [...new Set(ids)].sort().join("\0");
+	const branchBySignature = new Map<string, ChartGroupRegion>();
+	for (const region of baseRegions) {
+		if (region.kind === "branch") {
+			branchBySignature.set(memberSignature(region.node_ids), region);
+		}
+	}
+
+	const combined: ChartGroupRegion[] = [...baseRegions];
+	for (const [key, entry] of subgraphMembers.entries()) {
+		const callSiteId = entry.callPath[entry.callPath.length - 1] ?? key;
+		const targetName = entry.enterNode?.subgraph_boundary?.target_graph_name;
+		const friendly = cleanSubgraphEnterLabel(entry.enterNode?.label, callSiteId);
+		const title = targetName && targetName !== friendly ? `${friendly} (${targetName})` : friendly;
+		const sig = memberSignature(entry.nodeIds);
+		const matchingBranch = branchBySignature.get(sig);
+		if (matchingBranch) {
+			matchingBranch.groupKind = "subgraph";
+			matchingBranch.title = title;
+			matchingBranch.enterNodeId = entry.enterNode?.graph_node_id;
+			continue;
+		}
+		combined.push({
+			region_id: `subgraph:${key}`,
+			kind: "branch",
+			groupKind: "subgraph",
+			title,
+			node_ids: entry.nodeIds,
+			depth: entry.callPath.length,
+			...(entry.enterNode ? { enterNodeId: entry.enterNode.graph_node_id } : {}),
+		});
+	}
+	return combined;
+}
+
+/** The groups a node sits in, outermost first (strictly by containment size, then kind/depth). */
+function regionChain(nodeId: string, regions: readonly ChartGroupRegion[]): ChartGroupRegion[] {
+	return regions
+		.filter((region) => region.node_ids.includes(nodeId))
+		.sort((a, b) => b.node_ids.length - a.node_ids.length || a.depth - b.depth);
+}
+
+/**
+ * Rows in canvas order (top to bottom, then left to right), keeping each loop, branch, and subgraph together:
+ * a group's nodes and inner groups are listed as one block where its first member sits.
+ */
+function orderedNodes(
+	flowRun: FlowRunPageDTO,
+	regions: readonly ChartGroupRegion[],
+): { node: GraphVisualNodeDTO; chain: ChartGroupRegion[] }[] {
 	const place = new Map((flowRun.graph?.layout?.nodes ?? []).map(node => [node.graph_node_id, node]));
 	const rank = (id: string) => {
 		const at = place.get(id);
 		return (at?.y ?? 0) * 100_000 + (at?.x ?? 0);
 	};
-	const regions = (flowRun.graph?.regions ?? []).filter(region => region.kind !== "parallel");
 	const graphNodes = flowRun.graph?.nodes ?? [];
 	const chains = new Map(graphNodes.map(node => [node.graph_node_id, regionChain(node.graph_node_id, regions)]));
-	const out: { node: GraphVisualNodeDTO; chain: GraphRegionDTO[] }[] = [];
+	const out: { node: GraphVisualNodeDTO; chain: ChartGroupRegion[] }[] = [];
 	const placeMembers = (members: readonly GraphVisualNodeDTO[], depth: number) => {
-		// Direct members at this depth, and the next-level regions, each placed at its earliest member.
-		const items: { rank: number; node?: GraphVisualNodeDTO; region?: GraphRegionDTO; members?: GraphVisualNodeDTO[] }[] = [];
-		const byRegion = new Map<string, { region: GraphRegionDTO; members: GraphVisualNodeDTO[] }>();
+		// Direct members at this depth, and the next-level groups, each placed at its earliest member.
+		const items: { rank: number; node?: GraphVisualNodeDTO; region?: ChartGroupRegion; members?: GraphVisualNodeDTO[] }[] = [];
+		const byRegion = new Map<string, { region: ChartGroupRegion; members: GraphVisualNodeDTO[] }>();
 		for (const node of members) {
 			const region = chains.get(node.graph_node_id)?.[depth];
 			if (!region) items.push({ rank: rank(node.graph_node_id), node });
@@ -219,21 +354,80 @@ function orderedNodes(flowRun: FlowRunPageDTO): { node: GraphVisualNodeDTO; chai
 	return out;
 }
 
+function findBucketIndex(boundaries: readonly number[], at: number, visitNo: number): number {
+	if (boundaries.length <= 1) return 0;
+	let low = 0;
+	let high = boundaries.length - 1;
+	while (low < high) {
+		const mid = (low + high + 1) >> 1;
+		if (boundaries[mid]! <= at) low = mid;
+		else high = mid - 1;
+	}
+	// If multiple rounds/visits share the exact same millisecond start timestamp,
+	// disambiguate using the segment's visit ordinal within that equal-timestamp run.
+	const matchedAt = boundaries[low]!;
+	let firstEqual = low;
+	while (firstEqual > 0 && boundaries[firstEqual - 1] === matchedAt) firstEqual -= 1;
+	if (firstEqual < low) {
+		const span = low - firstEqual;
+		return firstEqual + Math.max(0, Math.min(span, visitNo - 1 - firstEqual));
+	}
+	return low;
+}
+
+function mergedIntervalDurationMs(intervals: readonly { start: number; end: number }[]): number {
+	if (intervals.length === 0) return 0;
+	const sorted = [...intervals].sort((a, b) => a.start - b.start || a.end - b.end);
+	let total = 0;
+	let curStart = sorted[0]!.start;
+	let curEnd = sorted[0]!.end;
+	for (let i = 1; i < sorted.length; i += 1) {
+		const next = sorted[i]!;
+		if (next.start <= curEnd) {
+			if (next.end > curEnd) curEnd = next.end;
+		} else {
+			total += Math.max(0, curEnd - curStart);
+			curStart = next.start;
+			curEnd = next.end;
+		}
+	}
+	total += Math.max(0, curEnd - curStart);
+	return total;
+}
+
 export function buildFlowRunChart(flowRun: FlowRunPageDTO, now: number): FlowRunChartModel {
+	const terminal = isTerminalFlowRunStatus(flowRun.flow_status);
 	const visits = flowRun.presentation?.visits ?? [];
-	const regions = flowRun.graph?.regions ?? [];
+	const regions = buildChartRegions(flowRun);
 	const blockedSince = new Map((flowRun.presentation?.blocked_ai_nodes ?? []).flatMap(blocked => {
 		if (blocked.reason === "interrupting") return [];
 		const since = time(blocked.since);
 		return since === undefined ? [] : [[blocked.node_run_id, since] as const];
 	}));
 	const byNode = new Map<string, FlowRunNodeVisitDTO[]>();
-	for (const visit of visits) byNode.set(visit.graph_node_id, [...byNode.get(visit.graph_node_id) ?? [], visit]);
+	for (const visit of visits) {
+		let list = byNode.get(visit.graph_node_id);
+		if (!list) {
+			list = [];
+			byNode.set(visit.graph_node_id, list);
+		}
+		list.push(visit);
+	}
 	// Progress lists no visits for Start and End; their NodeRuns still say when they ran.
+	const runsByNodeId = new Map<string, NonNullable<FlowRunPageDTO["nodes"]>[number][]>();
+	for (const run of flowRun.nodes ?? []) {
+		if (!run.started_at && !run.terminal_at) continue;
+		let list = runsByNodeId.get(run.graph_node_id);
+		if (!list) {
+			list = [];
+			runsByNodeId.set(run.graph_node_id, list);
+		}
+		list.push(run);
+	}
 	for (const graphNode of flowRun.graph?.nodes ?? []) {
 		if (byNode.has(graphNode.graph_node_id)) continue;
-		const runs = (flowRun.nodes ?? []).filter(run => run.graph_node_id === graphNode.graph_node_id && (run.started_at || run.terminal_at));
-		if (!runs.length) continue;
+		const runs = runsByNodeId.get(graphNode.graph_node_id);
+		if (!runs?.length) continue;
 		byNode.set(graphNode.graph_node_id, runs.map((run, index) => ({
 			visit_id: `run:${run.node_run_id}`,
 			graph_node_id: run.graph_node_id,
@@ -248,34 +442,54 @@ export function buildFlowRunChart(flowRun: FlowRunPageDTO, now: number): FlowRun
 			attempts: [{ ...run, cause: "arrival", summary: "", symbol: nodeRunSymbol(run), detail_line: "" }],
 		})));
 	}
-	// Loop rounds start at each visit of the loop's first node.
+	// Loop rounds start at each visit of the loop's first node; subgraph visits start at SubgraphEnter.
 	const roundStarts = new Map<string, number[]>();
 	for (const region of regions) {
-		if (region.kind !== "loop" || !region.first_node_id) continue;
-		const starts = (byNode.get(region.first_node_id) ?? []).map(visit => time(visit.started_at) ?? time(visit.attempts[0]?.created_at)).filter((at): at is number => at !== undefined).sort((a, b) => a - b);
+		const anchorId = region.groupKind === "loop" ? region.first_node_id : region.enterNodeId;
+		if (!anchorId) continue;
+		const starts = (byNode.get(anchorId) ?? [])
+			.map(visit => time(visit.started_at) ?? time(visit.attempts[0]?.created_at))
+			.filter((at): at is number => at !== undefined)
+			.sort((a, b) => a - b);
 		roundStarts.set(region.region_id, starts);
 	}
-	const roundAt = (chain: readonly GraphRegionDTO[], at: number): number | undefined => {
-		const loop = [...chain].reverse().find(region => region.kind === "loop" && roundStarts.has(region.region_id));
+	const roundAt = (chain: readonly ChartGroupRegion[], at: number, visitNo: number): number | undefined => {
+		const loop = [...chain].reverse().find(region => region.groupKind === "loop" && roundStarts.has(region.region_id));
 		const starts = loop ? roundStarts.get(loop.region_id) ?? [] : [];
 		if (!starts.length) return undefined;
-		let round = 0;
-		for (const start of starts) if (start <= at) round += 1;
-		return Math.max(1, round);
+		return findBucketIndex(starts, at, visitNo) + 1;
 	};
 	const rows: ChartRow[] = [];
-	let openChain: GraphRegionDTO[] = [];
+	let openChain: ChartGroupRegion[] = [];
 	const groupRows = new Map<string, ChartGroupRow>();
-	for (const { node, chain } of orderedNodes(flowRun)) {
+	const descendantNodesByGroupId = new Map<string, ChartNodeRow[]>();
+	for (const { node, chain } of orderedNodes(flowRun, regions)) {
 		let shared = 0;
 		while (shared < chain.length && shared < openChain.length && chain[shared]!.region_id === openChain[shared]!.region_id) shared += 1;
 		for (let depth = shared; depth < chain.length; depth += 1) {
 			const region = chain[depth]!;
 			const rounds = roundStarts.get(region.region_id) ?? [];
-			const label = region.kind === "loop"
+			const label = region.groupKind === "loop"
 				? `↻ ${region.title}${rounds.length > 1 ? ` · ${rounds.length} rounds` : ""}`
-				: `∥ ${region.title}`;
-			const group: ChartGroupRow = { type: "group", key: `group:${region.region_id}:${rows.length}`, region, depth, label, rounds };
+				: region.groupKind === "subgraph"
+					? `⊞ ${region.title}${rounds.length > 1 ? ` · ${rounds.length} visits` : ""}`
+					: `∥ ${region.title}`;
+			const ancestorGroupIds = chain.slice(0, depth).map((parent) => parent.region_id);
+			const group: ChartGroupRow = {
+				type: "group",
+				key: `group:${region.region_id}:${rows.length}`,
+				groupId: region.region_id,
+				groupKind: region.groupKind,
+				region,
+				depth,
+				ancestorGroupIds,
+				label,
+				rounds,
+				childNodeCount: 0,
+				hasIssue: false,
+				hasActive: false,
+				rollupSegments: [],
+			};
 			groupRows.set(region.region_id, group);
 			rows.push(group);
 		}
@@ -283,34 +497,126 @@ export function buildFlowRunChart(flowRun: FlowRunPageDTO, now: number): FlowRun
 		const nodeVisits = byNode.get(node.graph_node_id) ?? [];
 		const segments = nodeVisits.flatMap(visit => visit.attempts.flatMap((attempt, index) => attemptSegments(visit, attempt, index, now, blockedSince.get(attempt.node_run_id))))
 			// A key per piece of this row, even when a read repeats an attempt.
-			.map((segment, index) => ({ ...segment, key: `${segment.key}#${index}`, round: roundAt(chain, segment.start) }));
+			.map((segment, index) => ({ ...segment, key: `${segment.key}#${index}`, round: roundAt(chain, segment.start, segment.visitNo) }));
 		const teammateId = graphNodeTeammateId(node);
 		const keptStep = nodeVisits.length ? undefined : flowRun.continued_from?.kept.find(step => step.graph_node_id === node.graph_node_id);
-		rows.push({
+		const ancestorGroupIds = chain.map((parent) => parent.region_id);
+		const nodeRowItem: ChartNodeRow = {
 			type: "node",
 			key: `node:${node.graph_node_id}`,
 			node,
 			depth: chain.length,
+			ancestorGroupIds,
 			segments,
 			visits: nodeVisits.length,
 			visitList: nodeVisits,
 			totalMs: segments.reduce((sum, segment) => sum + segment.ms, 0),
 			...(teammateId ? { teammateId: teammateId } : {}),
 			...(keptStep && flowRun.continued_from ? { kept: { runIndex: flowRun.continued_from.run_index, flowRunId: keptStep.flow_run_id, nodeRunId: keptStep.node_run_id, attempt: keptStep.attempt } } : {}),
-		});
+		};
+		for (const groupId of ancestorGroupIds) {
+			let list = descendantNodesByGroupId.get(groupId);
+			if (!list) {
+				list = [];
+				descendantNodesByGroupId.set(groupId, list);
+			}
+			list.push(nodeRowItem);
+		}
+		rows.push(nodeRowItem);
 	}
-	// A loop's own time: from its first round's start to the last bar inside it.
+	const isOpenSegment = (segment: ChartSegment) =>
+		!terminal && segment.end >= now - 1 && (segment.kind === "run" || segment.kind === "wait" || segment.kind === "pause");
+	// A wait that has already been answered and closed is history (shown as an amber hotspot pip),
+	// not an active "Waiting" state on a completed capsule.
+	const rollupStatusKind = (segment: ChartSegment): ChartSegmentKind =>
+		segment.kind === "wait" && !isOpenSegment(segment) ? "ok" : segment.kind;
+
+	// Compute each group's active elapsed time, severity summary, and per-round/per-visit rollup capsules.
 	for (const row of rows) {
 		if (row.type !== "group") continue;
-		const inside = rows.filter((other): other is ChartNodeRow => other.type === "node" && row.region.node_ids.includes(other.node.graph_node_id));
-		// Durations use the real end (start + ms); `end` is only where the bar stops on the chart.
-		const ends = inside.flatMap(other => other.segments.map(segment => segment.start + segment.ms));
-		const starts = inside.flatMap(other => other.segments.map(segment => segment.start));
-		if (starts.length) row.totalMs = Math.max(...ends) - Math.min(...starts);
+		const inside = descendantNodesByGroupId.get(row.groupId) ?? [];
+		row.childNodeCount = inside.length;
+		const taggedSegments: Array<{ row: ChartNodeRow; segment: ChartSegment }> = [];
+		for (const other of inside) {
+			for (const segment of other.segments) {
+				taggedSegments.push({ row: other, segment });
+			}
+		}
+		if (taggedSegments.length === 0) continue;
+		for (const { segment } of taggedSegments) {
+			const effectiveKind = rollupStatusKind(segment);
+			row.worstKind = worseKind(row.worstKind, effectiveKind);
+			if (effectiveKind === "fail" || effectiveKind === "wait" || effectiveKind === "rej") {
+				row.hasIssue = true;
+			}
+			if (isOpenSegment(segment)) {
+				row.hasActive = true;
+			}
+		}
+
+		// Partition descendant segments into distinct round/visit rollup capsules so idle gaps
+		// between outer rounds never smear into one misleading solid bar.
+		const outerLoopRounds = [...row.ancestorGroupIds]
+			.reverse()
+			.map((id) => groupRows.get(id))
+			.find((parent) => parent?.groupKind === "loop" && parent.rounds.length > 1)?.rounds;
+		const boundaries = row.rounds.length > 1 ? row.rounds : outerLoopRounds ?? [];
+		const buckets = new Map<number, Array<{ row: ChartNodeRow; segment: ChartSegment }>>();
+		for (const item of taggedSegments) {
+			const bucketIndex = findBucketIndex(boundaries, item.segment.start, item.segment.visitNo);
+			let list = buckets.get(bucketIndex);
+			if (!list) {
+				list = [];
+				buckets.set(bucketIndex, list);
+			}
+			list.push(item);
+		}
+		const orderedBuckets = [...buckets.entries()].sort((a, b) => a[0] - b[0]);
+		row.rollupSegments = orderedBuckets.map(([bucketIndex, items]) => {
+			let segStart = Number.POSITIVE_INFINITY;
+			let segEnd = Number.NEGATIVE_INFINITY;
+			let realEnd = Number.NEGATIVE_INFINITY;
+			let bucketKind: ChartSegmentKind = "ok";
+			let worstItem = items[0]!;
+			const hotspots: ChartRollupHotspot[] = [];
+			for (const item of items) {
+				const seg = item.segment;
+				if (seg.start < segStart) segStart = seg.start;
+				if (seg.end > segEnd) segEnd = seg.end;
+				const segRealEnd = seg.start + seg.ms;
+				if (segRealEnd > realEnd) realEnd = segRealEnd;
+				const effectiveKind = rollupStatusKind(seg);
+				if (SEGMENT_SEVERITY[effectiveKind] >= SEGMENT_SEVERITY[bucketKind]) {
+					bucketKind = effectiveKind;
+					worstItem = item;
+				}
+				if (seg.kind === "fail" || seg.kind === "rej" || seg.kind === "wait") {
+					hotspots.push({ at: seg.start, kind: seg.kind });
+				}
+			}
+			const detail =
+				bucketKind === "fail" || bucketKind === "wait" || bucketKind === "rej"
+					? `${worstItem.row.node.label}${worstItem.segment.detail ? `: ${worstItem.segment.detail}` : ""}`
+					: undefined;
+			return {
+				key: `${row.key}:rollup:${bucketIndex}`,
+				start: segStart,
+				end: Math.max(segEnd, segStart + 1),
+				ms: Math.max(0, realEnd - segStart),
+				kind: bucketKind,
+				...(orderedBuckets.length > 1 ? { round: bucketIndex + 1 } : {}),
+				stepCount: items.length,
+				hotspots,
+				...(detail ? { detail } : {}),
+			};
+		});
+		// Group duration sums active merged rollup intervals rather than wall-clock idle gaps between rounds.
+		row.totalMs = mergedIntervalDurationMs(
+			row.rollupSegments.map((seg) => ({ start: seg.start, end: seg.start + seg.ms })),
+		);
 	}
 	const all = rows.flatMap(row => row.type === "node" ? row.segments : []);
 	const flowRunStart = time(flowRun.started_at) ?? time(flowRun.created_at) ?? now;
-	const terminal = isTerminalFlowRunStatus(flowRun.flow_status);
 	const flowRunEnd = time(flowRun.terminal_at) ?? (terminal ? Math.max(flowRunStart, ...all.map(segment => segment.start + segment.ms)) : now);
 	const moments = [...new Set([flowRunStart, ...all.flatMap(segment => [segment.start, segment.end])])].sort((a, b) => a - b);
 	const nodeRows = rows.filter((row): row is ChartNodeRow => row.type === "node");
@@ -342,6 +648,41 @@ export function buildFlowRunChart(flowRun: FlowRunPageDTO, now: number): FlowRun
 			...(slowest && slowest.ms > 0 ? { slowest } : {}),
 		},
 	};
+}
+
+/** Smart default: keep small graphs fully open; fold deep healthy subgraphs (depth >= 2) while leaving running/waiting/failed paths open. */
+export function defaultCollapsedGroupIds(chart: FlowRunChartModel): Set<string> {
+	const nodeCount = chart.rows.filter((row) => row.type === "node").length;
+	if (nodeCount <= 15) return new Set();
+	const collapsed = new Set<string>();
+	for (const row of chart.rows) {
+		if (row.type !== "group") continue;
+		if (row.groupKind === "subgraph" && row.depth >= 2 && !row.hasIssue && !row.hasActive) {
+			collapsed.add(row.groupId);
+		}
+	}
+	return collapsed;
+}
+
+/** Collapse every group that has no failures, waits, or guard rejections, leaving only issue paths expanded. */
+export function errorAndWaitCollapsedGroupIds(chart: FlowRunChartModel): Set<string> {
+	const collapsed = new Set<string>();
+	for (const row of chart.rows) {
+		if (row.type !== "group") continue;
+		if (!row.hasIssue) collapsed.add(row.groupId);
+	}
+	return collapsed;
+}
+
+/** Filter rows to only those not hidden under any collapsed ancestor group. */
+export function visibleChartRows(
+	chart: FlowRunChartModel,
+	collapsedGroupIds: ReadonlySet<string>,
+): ChartRow[] {
+	if (collapsedGroupIds.size === 0) return chart.rows;
+	return chart.rows.filter(
+		(row) => !row.ancestorGroupIds.some((id) => collapsedGroupIds.has(id)),
+	);
 }
 
 /** Which step is shown in the detail area under the chart: one attempt of one visit. */
@@ -419,9 +760,9 @@ export function moveChartSelection(chart: FlowRunChartModel, from: ChartSelectio
 	return from;
 }
 
-/** Pixels per piece: at least `minInterval`, the rest shared as k · seconds^0.7 so the total is `width`. */
+/** Pixels per piece: at least `minInterval`, with extra width distributed logarithmically by `log1p(seconds)`. */
 export const CHART_MIN_INTERVAL_PX = 12;
-const EXPONENT = 0.7;
+const NATURAL_PX_PER_LOG = 8;
 
 export type ChartScale = {
 	/** Content width in pixels (never less than every piece at its minimum). */
@@ -435,18 +776,19 @@ export function chartScale(moments: readonly number[], width: number, minInterva
 	const points = moments.length ? [...moments] : [0];
 	if (points.length === 1) points.push(points[0]! + 1000);
 	const gaps = points.slice(1).map((value, index) => Math.max(0, value - points[index]!) / 1000);
-	const build = (k: number) => gaps.map(seconds => Math.max(minInterval, k * seconds ** EXPONENT));
-	const floor = gaps.length * minInterval;
-	const target = Math.max(width, floor);
-	let low = 0;
-	let high = 1;
-	while (build(high).reduce((sum, piece) => sum + piece, 0) < target && high < 1e9) high *= 2;
-	for (let step = 0; step < 50; step += 1) {
-		const middle = (low + high) / 2;
-		if (build(middle).reduce((sum, piece) => sum + piece, 0) > target) high = middle;
-		else low = middle;
-	}
-	const intervalWidths = build(low);
+	const weights = gaps.map(seconds => Math.log1p(seconds));
+	const minWeight = Math.min(...weights);
+	const sumWeights = weights.reduce((sum, weight) => sum + weight, 0);
+	// Every interval starts at its natural readable width (at least minInterval, growing smoothly with log1p(seconds)).
+	// When the run is shorter than the viewport, leftover pixels expand intervals proportionally to log1p(seconds);
+	// when crowded, longer intervals still keep visibly more room instead of collapsing to minInterval.
+	const natural = weights.map(weight => minInterval + (weight - minWeight) * NATURAL_PX_PER_LOG);
+	const naturalTotal = natural.reduce((sum, piece) => sum + piece, 0);
+	const intervalWidths = naturalTotal >= width
+		? natural
+		: sumWeights > 0
+			? natural.map((piece, index) => piece + (width - naturalTotal) * (weights[index]! / sumWeights))
+			: natural.map(piece => piece + (width - naturalTotal) / gaps.length);
 	const offsets = [0];
 	for (const piece of intervalWidths) offsets.push(offsets.at(-1)! + piece);
 	const total = offsets.at(-1)!;

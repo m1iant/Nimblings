@@ -1,3 +1,4 @@
+import { lookupWorkspaceStoragePaths } from "../../../../../config";
 import {
 	existsSync,
 	mkdirSync,
@@ -88,8 +89,8 @@ async function start(input: Parameters<typeof startNimblingsWorkspaceServer>[0])
 	return host;
 }
 function files(host: StartedNimblingsWorkspaceServer) {
-	const directory = join(host.nimblingsDir, "sessions");
-	return existsSync(directory)
+	const directory = lookupWorkspaceStoragePaths(host.workspaceRoot)?.sessionsDir;
+	return directory && existsSync(directory)
 		? readdirSync(directory).filter((name) => name.endsWith(".sqlite"))
 		: [];
 }
@@ -132,6 +133,7 @@ describe("lazy Workspace product HTTP lifecycle", { timeout: testTime(30000) }, 
 		expect(host.db).toBeUndefined();
 		expect((await request(host, "/workspace")).body).toMatchObject({
 			status: "ok",
+			workspace_root: host.workspaceRoot,
 			initial_draft_session_id: "draft",
 			captain_model_selection: { status: "available", scope: "captain", model_id: "offline" },
 		});

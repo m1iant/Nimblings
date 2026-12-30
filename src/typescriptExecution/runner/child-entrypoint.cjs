@@ -97,7 +97,7 @@ function buildContext(request, logs, requestedVariableWrites) {
     },
   }
 
-  if (request.kind === 'node') {
+  if (request.kind === 'node' || request.kind === 'subgraph_receive') {
     variables.set = (name, value) => {
       const variableName = String(name)
       const safeValue = toJsonSafe(value, { allowUndefined: false })
@@ -116,6 +116,12 @@ function buildContext(request, logs, requestedVariableWrites) {
   return deepFreeze({
     handoffText: request.ctx ? request.ctx.handoffText : undefined,
     handoff: request.ctx ? request.ctx.handoff : undefined,
+    ...(request.kind === 'subgraph_receive'
+      ? {
+          result: request.ctx ? request.ctx.handoff : undefined,
+          resultText: request.ctx ? request.ctx.handoffText : undefined,
+        }
+      : {}),
     inputs: request.ctx ? request.ctx.inputs || {} : {},
     variables,
     log: {

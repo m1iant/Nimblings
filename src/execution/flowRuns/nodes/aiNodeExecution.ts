@@ -1,4 +1,4 @@
-import { assertSessionRuntimeOpen, readToolResultInputVisibility, type StorageReader } from "../../../storage";
+import { assertSessionRuntimeOpen, readToolResultInputVisibility, stableJson, type StorageReader } from "../../../storage";
 import { readNodeConversationInterruptSync, nodeInterruptedTaskFrameSql } from "../../../storage";
 import { readNodeTurnInterruptOpening } from "../../control/turnInterruptOpening";
 import { applyContextCheckpointToOwningHistory } from "../../context/contextCheckpointHistory";
@@ -216,17 +216,99 @@ function aiNodeTasks(
 		? input.graph.nodes.filter((candidate): candidate is Extract<GraphNode, { kind: "AINode" }> =>
 			candidate.kind === "AINode" && candidate.teammate_ref?.teammateId === teammateId)
 		: [node];
-	const forkCaptain = nodes.filter((candidate) => candidate.config.context_mode === "fork_captain");
-	const selectedCaptain = forkCaptain.length ? readForkCaptainContextForGraphSnapshot(input.db, input.graphSnapshotId) : undefined;
-	return NODE_TASKS_PROMPT({
-		nodes: nodes.map((candidate) => ({
-			graphNodeId: candidate.graph_node_id,
+	const dedupedNodes: Array<{
+		graphNodeId: string;
+		label?: string;
+		task: string;
+		dataSchema?: typeof node.config.data_schema;
+	}> = [];
+	const seenSubgraphKeys = new Set<string>();
+	const usedHeadings = new Set<string>();
+	const taskHeadingByExpandedId = new Map<string, string>();
+	for (const candidate of nodes) {
+		const origin = candidate.subgraph_origin;
+		if (!origin) {
+			dedupedNodes.push({
+				graphNodeId: candidate.graph_node_id,
+				...(candidate.label ? { label: candidate.label } : {}),
+				task: candidate.config.initial_prompt,
+				...(candidate.config.data_schema !== undefined ? { dataSchema: candidate.config.data_schema } : {}),
+			});
+			usedHeadings.add(candidate.graph_node_id);
+			taskHeadingByExpandedId.set(candidate.graph_node_id, candidate.graph_node_id);
+			continue;
+		}
+		const dedupKey = `${origin.source_snapshot_id}::${origin.source_node_id}::${candidate.config.initial_prompt}::${candidate.config.data_schema === undefined ? "" : stableJson(candidate.config.data_schema)}`;
+		const canonicalHeading = usedHeadings.has(origin.source_node_id)
+			? `${origin.source_graph_name}::${origin.source_node_id}`
+			: origin.source_node_id;
+		if (seenSubgraphKeys.has(dedupKey)) {
+			const existingHeading = dedupedNodes.find(
+				(entry) => entry.task === candidate.config.initial_prompt && (entry.graphNodeId === origin.source_node_id || entry.graphNodeId === `${origin.source_graph_name}::${origin.source_node_id}`),
+			)?.graphNodeId ?? canonicalHeading;
+			taskHeadingByExpandedId.set(candidate.graph_node_id, existingHeading);
+			continue;
+		}
+		seenSubgraphKeys.add(dedupKey);
+		usedHeadings.add(canonicalHeading);
+		taskHeadingByExpandedId.set(candidate.graph_node_id, canonicalHeading);
+		dedupedNodes.push({
+			graphNodeId: canonicalHeading,
 			...(candidate.label ? { label: candidate.label } : {}),
 			task: candidate.config.initial_prompt,
 			...(candidate.config.data_schema !== undefined ? { dataSchema: candidate.config.data_schema } : {}),
-		})),
-		...(selectedCaptain ? { selectedCaptainHistory: { graphNodeIds: forkCaptain.map((candidate) => candidate.graph_node_id), text: selectedCaptain } } : {}),
+		});
+	}
+	const forkCaptainByOrigin = new Map<string, string[]>();
+	for (const candidate of nodes) {
+		if (candidate.config.context_mode !== "fork_captain") continue;
+		const originSnapshotId = candidate.subgraph_origin?.source_snapshot_id ?? input.graphSnapshotId;
+		const heading = taskHeadingByExpandedId.get(candidate.graph_node_id) ?? candidate.graph_node_id;
+		const list = forkCaptainByOrigin.get(originSnapshotId) ?? [];
+		if (!list.includes(heading)) list.push(heading);
+		forkCaptainByOrigin.set(originSnapshotId, list);
+	}
+	const selectedCaptainHistories = [...forkCaptainByOrigin.entries()].map(([originSnapshotId, graphNodeIds]) => ({
+		graphNodeIds,
+		text: readForkCaptainContextForGraphSnapshot(input.db, originSnapshotId),
+	}));
+	return NODE_TASKS_PROMPT({
+		nodes: dedupedNodes,
+		...(selectedCaptainHistories.length === 1
+			? { selectedCaptainHistory: selectedCaptainHistories[0] }
+			: selectedCaptainHistories.length > 1
+				? { selectedCaptainHistories }
+				: {}),
 	});
+}
+
+function subgraphVisitForNode(
+	input: Pick<AINodeExecutionInput, "db" | "flowRunId" | "graph">,
+	node: Extract<GraphNode, { kind: "AINode" }>,
+): import("../../../modelContext").AINodeVisitSnapshot["subgraphVisit"] | undefined {
+	const origin = node.subgraph_origin;
+	if (!origin) return undefined;
+	const callPathKey = origin.call_path.join("/");
+	const enterNode = input.graph.nodes.find(
+		(candidate) =>
+			candidate.subgraph_boundary?.role === "enter" &&
+			candidate.subgraph_boundary.call_site_id === origin.call_site_id &&
+			candidate.subgraph_boundary.call_path.join("/") === callPathKey,
+	);
+	let visitOrdinal = 1;
+	if (enterNode) {
+		const row = input.db.sqlite.prepare(
+			`SELECT COUNT(*) AS cnt FROM node_runs WHERE flow_run_id=? AND graph_node_id=? AND status='succeeded'`,
+		).get(input.flowRunId, enterNode.graph_node_id) as { cnt: number } | undefined;
+		if (row && row.cnt > 0) visitOrdinal = row.cnt;
+	}
+	return {
+		callPath: origin.call_path,
+		sourceGraphName: origin.source_graph_name,
+		sourcePreviewId: origin.source_preview_id,
+		sourceNodeId: origin.source_node_id,
+		visitOrdinal,
+	};
 }
 
 /**
@@ -350,6 +432,7 @@ export async function executeAINode(
 			modelCallLimit !== null && workCountLimitReached(countTurnModelCalls(input.db, executingTurnId), modelCallLimit) &&
 			response.status === "completed" && (completionAccepted || (!(response.tool_calls?.length) && Boolean(modelFinalText(response))));
 		const nodeTasks = aiNodeTasks(input, node);
+		const subgraphVisit = subgraphVisitForNode(input, node);
 		const continuesVisit = turnContinuesVisit(input.db, turn.turn_id);
 		const executionNode = node;
 		const skillProviderContext = {
@@ -478,6 +561,7 @@ export async function executeAINode(
 					settleTurnContext: (current) => settleTurnContext(input.db, { conversationId: turn.conversation_id, turnId: executingTurnId, current }),
 					readContextBaseline: () => baselineContextVersions(input.db, turn.conversation_id),
 					...continuedFromForFirstTurn(input.db, input.flowRunId, turn.conversation_id, executingTurnId),
+					...(subgraphVisit ? { subgraphVisit } : {}),
 					actorId: turn.actor_id ?? undefined,
 					conversationId: turn.conversation_id,
 					turnId: executingTurnId,

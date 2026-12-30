@@ -12,6 +12,8 @@ import {
 	type TypeScriptFailedOutcome,
 	type TypeScriptGuardExecutionOutcome,
 	type TypeScriptRunner,
+	type TypeScriptSubgraphPrepareOutcome,
+	type TypeScriptSubgraphReceiveOutcome,
 } from "./types";
 
 
@@ -19,6 +21,8 @@ export const DEFAULT_TYPESCRIPT_TIMEOUT_MS: Record<TypeScriptExecutionKind, numb
   node: 10_000,
   decision: 2_000,
   guard: 2_000,
+  subgraph_prepare: 5_000,
+  subgraph_receive: 5_000,
 }
 
 
@@ -34,6 +38,12 @@ export function createTypeScriptExecutionService(input: { runner?: TypeScriptRun
     },
     runTypeScriptGuard(request) {
       return runTypeScriptGuard(runner, request)
+    },
+    runSubgraphPrepare(request) {
+      return runSubgraphPrepare(runner, request)
+    },
+    runSubgraphReceive(request) {
+      return runSubgraphReceive(runner, request)
     },
   }
 }
@@ -139,6 +149,51 @@ async function runTypeScriptGuard(
   }
 }
 
+async function runSubgraphPrepare(
+  runner: TypeScriptRunner,
+  input: RunTypeScriptInput,
+): Promise<TypeScriptSubgraphPrepareOutcome> {
+  const executed = await executeTypeScript(runner, 'subgraph_prepare', input)
+  if (executed.status !== 'completed') {
+    return failedOutcome(input.operationRef, executed)
+  }
+  if ((executed.requested_variable_writes ?? []).length > 0) {
+    return invalidOutcome(input.operationRef, executed,
+      'TYPESCRIPT_SUBGRAPH_PREPARE_WRITE_REJECTED',
+      'GraphCall prepare is read-only and cannot write parent Graph Variables.')
+  }
+  if (!executed.result || typeof executed.result !== 'object' || Array.isArray(executed.result)) {
+    return invalidOutcome(input.operationRef, executed,
+      'TYPESCRIPT_SUBGRAPH_PREPARE_RETURN_INVALID',
+      'GraphCall prepare must return a plain JSON object mapping subgraph variable names to values.')
+  }
+  return {
+    kind: 'succeeded',
+    operationRef: input.operationRef,
+    initialVariables: executed.result,
+    diagnostics: executed.diagnostics,
+    logs: executed.logs,
+  }
+}
+
+async function runSubgraphReceive(
+  runner: TypeScriptRunner,
+  input: RunTypeScriptInput,
+): Promise<TypeScriptSubgraphReceiveOutcome> {
+  const executed = await executeTypeScript(runner, 'subgraph_receive', input)
+  if (executed.status !== 'completed') {
+    return failedOutcome(input.operationRef, executed)
+  }
+  return {
+    kind: 'succeeded',
+    operationRef: input.operationRef,
+    resultValue: executed.result,
+    requestedVariableWrites: executed.requested_variable_writes ?? [],
+    diagnostics: executed.diagnostics,
+    logs: executed.logs,
+  }
+}
+
 function invalidOutcome(
   operationRef: RunTypeScriptInput['operationRef'],
   executed: Extract<TypeScriptExecutionResponse, { status: 'completed' }>,
@@ -193,6 +248,8 @@ const KIND_NAME: Record<TypeScriptExecutionKind, string> = {
   node: 'TypeScriptNode',
   decision: 'DecisionNode',
   guard: 'typescript_guard',
+  subgraph_prepare: 'GraphCall.prepare',
+  subgraph_receive: 'GraphCall.receive',
 }
 
 /** Reading a field of something that is not there. */

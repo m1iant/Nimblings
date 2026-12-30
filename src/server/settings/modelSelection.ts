@@ -3,12 +3,160 @@ import type {
 	ResolvedModelRuntimeConfig,
 	ModelRuntimeSlot,
 } from "../../config";
+import {
+	listRemoteProviderModelIds,
+	MODEL_REASONING_EFFORTS,
+	resolveFallbackReasoningEffort,
+	resolveModelLimits,
+	type ModelReasoningEffort,
+} from "../../core";
 import type { ModelProviderAdapter, ModelProviderRef } from "../../model";
 import type { AppServerContext } from "../bootstrap/contextTypes";
 import type { ModelSelectionDTO } from "./modelSelectionContracts";
 import { readConversationModelOverride } from "../../config";
 import { readActiveConversationModelBase } from "../../storage";
 import { isGraphAINodeActorConversationInTx } from "../../storage";
+
+export type ModelAndEffortValidationResult =
+	| { ok: true }
+	| {
+			ok: false;
+			code: "model_not_available" | "reasoning_effort_unsupported";
+			message: string;
+	  };
+
+export function validateModelAndReasoningEffort(input: {
+	providerId: string | null | undefined;
+	modelId: string | null | undefined;
+	explicitModelId?: string | null;
+	explicitReasoningEffort?: string | null;
+}): ModelAndEffortValidationResult {
+	const providerId = input.providerId?.trim() || undefined;
+	const explicitModel =
+		input.explicitModelId && input.explicitModelId !== "inherit"
+			? input.explicitModelId.trim()
+			: undefined;
+	const effectiveModel = explicitModel ?? (input.modelId?.trim() || undefined);
+
+	if (explicitModel && providerId) {
+		const catalog = listRemoteProviderModelIds(providerId);
+		if (catalog && !catalog.includes(explicitModel)) {
+			return {
+				ok: false,
+				code: "model_not_available",
+				message: `Model "${explicitModel}" is not available on provider "${providerId}". Available models: ${catalog.join(", ")}.`,
+			};
+		}
+	}
+
+	const explicitEffort =
+		input.explicitReasoningEffort && input.explicitReasoningEffort !== "inherit"
+			? input.explicitReasoningEffort.trim()
+			: undefined;
+	if (explicitEffort) {
+		if (!(MODEL_REASONING_EFFORTS as readonly string[]).includes(explicitEffort)) {
+			return {
+				ok: false,
+				code: "reasoning_effort_unsupported",
+				message: `Reasoning effort "${explicitEffort}" is not supported.`,
+			};
+		}
+		if (effectiveModel && providerId) {
+			const caps = discoveredEffortCapabilities(effectiveModel, providerId);
+			if (caps.supported_reasoning_efforts !== undefined) {
+				if (caps.supported_reasoning_efforts.length === 0) {
+					return {
+						ok: false,
+						code: "reasoning_effort_unsupported",
+						message: `Model "${effectiveModel}" does not support reasoning effort; omit reasoning_effort or use "inherit".`,
+					};
+				}
+				if (
+					!caps.supported_reasoning_efforts.includes(
+						explicitEffort as ModelReasoningEffort,
+					)
+				) {
+					return {
+						ok: false,
+						code: "reasoning_effort_unsupported",
+						message: `Reasoning effort "${explicitEffort}" is not supported by "${effectiveModel}"; supported values: ${caps.supported_reasoning_efforts.join(", ")}.`,
+					};
+				}
+			}
+		}
+	}
+	return { ok: true };
+}
+
+export function validateTeammateModelSelection(
+	context: Pick<AppServerContext, "runtimeModelSelections"> | undefined,
+	input: {
+		model?: string;
+		reasoningEffort?: string;
+		existing?: Pick<TeammateDefinition, "model" | "reasoningEffort"> | null;
+		/** When true (create or FlowRun pre-flight), validate both effective model and effort. */
+		validateExisting?: boolean;
+	},
+): ModelAndEffortValidationResult {
+	if (!context) return { ok: true };
+	const base = currentModelSelection(context, "agent");
+	if (base.status !== "available" || !base.provider_id) return { ok: true };
+	const validateModel = input.validateExisting === true || input.model !== undefined;
+	const resultingModel =
+		input.model !== undefined ? input.model : input.existing?.model;
+	const resultingEffort =
+		input.reasoningEffort !== undefined
+			? input.reasoningEffort
+			: input.existing?.reasoningEffort;
+	const validateEffort =
+		input.validateExisting === true ||
+		input.reasoningEffort !== undefined ||
+		(input.model !== undefined &&
+			resultingEffort !== undefined &&
+			resultingEffort !== "inherit");
+	return validateModelAndReasoningEffort({
+		providerId: base.provider_id,
+		modelId:
+			resultingModel && resultingModel !== "inherit"
+				? resultingModel
+				: base.model_id,
+		explicitModelId: validateModel ? resultingModel : undefined,
+		explicitReasoningEffort: validateEffort ? resultingEffort : undefined,
+	});
+}
+
+export function discoveredEffortCapabilities(
+	modelId: string | null,
+	providerId: string | null,
+): Pick<ModelSelectionDTO, "supported_reasoning_efforts" | "default_reasoning_effort"> {
+	if (!modelId || !providerId) return {};
+	const limits = resolveModelLimits({ model_id: modelId, provider_id: providerId });
+	const defaultEffort =
+		limits.default_reasoning_effort ??
+		resolveFallbackReasoningEffort(limits.supported_reasoning_efforts);
+	return {
+		...(limits.supported_reasoning_efforts !== undefined
+			? { supported_reasoning_efforts: [...limits.supported_reasoning_efforts] }
+			: {}),
+		...(defaultEffort !== undefined
+			? { default_reasoning_effort: defaultEffort }
+			: {}),
+	};
+}
+
+function withDiscoveredEffortCapabilities(
+	selection: ModelSelectionDTO,
+): ModelSelectionDTO {
+	const {
+		supported_reasoning_efforts: _prevSupported,
+		default_reasoning_effort: _prevDefault,
+		...rest
+	} = selection;
+	return {
+		...rest,
+		...discoveredEffortCapabilities(selection.model_id, selection.provider_id),
+	};
+}
 
 export function captureRuntimeModelSelection(input: {
 	scope: ModelSelectionDTO["scope"];
@@ -28,24 +176,19 @@ export function captureRuntimeModelSelection(input: {
 	const customAdapter = input.customAdapters?.some(
 		(adapter) => adapter.id === input.model.provider_id,
 	);
-	const provider =
-		input.model.provider_id === "openai" ||
-		input.model.provider_id === "anthropic"
-			? input.runtimeConfig?.providers[input.model.provider_id]
-			: undefined;
+	const provider = input.runtimeConfig?.providers[input.model.provider_id];
+	const supportsEffort = Boolean(provider);
 	const slot: ModelRuntimeSlot =
 		input.scope === "flow"
 			? "flow_runtime"
 			: input.scope === "nimbling"
 				? "nimbling_agent"
 				: "captain_graph_generator";
-	const roleEffort =
-		input.model.provider_id === "openai"
-			? input.runtimeConfig?.selections[slot]?.reasoningEffort
-			: undefined;
+	const roleEffort = supportsEffort
+		? input.runtimeConfig?.selections[slot]?.reasoningEffort
+		: undefined;
 	const effort =
-		roleEffort ??
-		(provider?.providerId === "openai" ? provider.reasoningEffort : undefined);
+		roleEffort ?? (supportsEffort ? provider?.reasoningEffort : undefined);
 	return Object.freeze({
 		status: "available",
 		source: "current_configuration",
@@ -60,6 +203,9 @@ export function captureRuntimeModelSelection(input: {
 				: provider && !customAdapter
 					? "provider_default"
 					: "unavailable",
+		...(supportsEffort
+			? discoveredEffortCapabilities(input.model.model_id, input.model.provider_id)
+			: {}),
 		...(!provider || (customAdapter && !effort)
 			? {
 					unavailable_reason:
@@ -109,10 +255,8 @@ export function teammateModelSelection(
 	if (base.status === "unavailable")
 		return { ...base, teammate_id: teammate.id };
 	const effort = teammate.reasoningEffort;
-	// The Anthropic request serializer does not send reasoning_effort.
-	const teammateEffort =
-		base.provider_id !== "anthropic" && effort && effort !== "inherit";
-	const result: ModelSelectionDTO = {
+	const teammateEffort = Boolean(effort && effort !== "inherit");
+	const result: ModelSelectionDTO = withDiscoveredEffortCapabilities({
 		...base,
 		teammate_id: teammate.id,
 		model_id:
@@ -122,7 +266,7 @@ export function teammateModelSelection(
 		...(teammateEffort
 			? { reasoning_effort: effort, effort_source: "teammate" as const }
 			: {}),
-	};
+	});
 	if (teammateEffort) delete result.unavailable_reason;
 	return result;
 }
@@ -205,24 +349,51 @@ export async function readConversationModelSelection(context: AppServerContext, 
 function activeModelBase(context: AppServerContext, conversationId: string, base: ModelSelectionDTO): ModelSelectionDTO {
 	const active = readActiveConversationModelBase(context.db, conversationId);
 	if (!active) return base;
-	const effort = active.model.provider_id !== "anthropic" ? active.inference?.reasoning_effort ?? null : null;
+	const effort = active.inference?.reasoning_effort ?? null;
 	return { ...base, status: "available", provider_id: active.model.provider_id, model_id: active.model.model_id, reasoning_effort: effort,
 		effort_source: effort === null ? base.effort_source === "provider_default" ? "provider_default" : "unavailable" : base.effort_source };
 }
 
-export function withConversationModelSelection(dbPath: string, sessionId: string, conversationId: string, base: ModelSelectionDTO, editable = true): ModelSelectionDTO {
+export function withConversationModelSelection(dbPath: string | undefined, sessionId: string, conversationId: string, base: ModelSelectionDTO, editable = true): ModelSelectionDTO {
 	try {
-		const selected = readConversationModelOverride(dbPath, conversationId);
+		const selected = dbPath ? readConversationModelOverride(dbPath, conversationId)
+			: { revision: 0, model_id: null, reasoning_effort: null, provider_id: null };
 		const available = base.status === "available" && base.provider_id !== null;
-		const effort = base.provider_id !== "anthropic" ? selected.reasoning_effort : null;
+		const effectiveProviderId = available ? (selected.provider_id ?? base.provider_id) : base.provider_id;
+		const effectiveModelId = available ? (selected.model_id ?? base.model_id) : base.model_id;
+		const caps = discoveredEffortCapabilities(effectiveModelId, effectiveProviderId);
+		const effort = selected.reasoning_effort;
+		const inheritedEffortSupported =
+			base.reasoning_effort === null ||
+			caps.supported_reasoning_efforts === undefined ||
+			caps.supported_reasoning_efforts.includes(base.reasoning_effort);
+		const effectiveReasoningEffort = available
+			? effort ?? (inheritedEffortSupported ? base.reasoning_effort : null)
+			: base.reasoning_effort;
+		const effectiveEffortSource =
+			available && effort !== null
+				? "conversation"
+				: available && !inheritedEffortSupported
+					? "provider_default"
+					: base.effort_source;
 		return {
 			...base,
-			model_id: available ? selected.model_id ?? base.model_id : base.model_id,
-			reasoning_effort: available ? effort ?? base.reasoning_effort : base.reasoning_effort,
-			effort_source: available && effort !== null ? "conversation" : base.effort_source,
+			provider_id: effectiveProviderId,
+			model_id: effectiveModelId,
+			reasoning_effort: effectiveReasoningEffort,
+			effort_source: effectiveEffortSource,
+			...caps,
 			control: {
-				session_id: sessionId, conversation_id: conversationId, ...selected,
-				inherited: { provider_id: base.provider_id, model_id: base.model_id, reasoning_effort: base.reasoning_effort, effort_source: base.effort_source },
+				session_id: sessionId,
+				conversation_id: conversationId,
+				...selected,
+				provider_id: selected.provider_id ?? null,
+				inherited: {
+					provider_id: base.provider_id,
+					model_id: base.model_id,
+					reasoning_effort: base.reasoning_effort,
+					effort_source: base.effort_source,
+				},
 				editable: editable && available,
 				...(!editable ? { unavailable_reason: "This conversation is closed." } : !available ? { unavailable_reason: "Runtime model configuration is unavailable." } : {}),
 			},

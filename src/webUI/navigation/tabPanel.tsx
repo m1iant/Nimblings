@@ -24,6 +24,7 @@ import { AcceptedMessagePanel, CommandDetailPanel } from "../conversations/pageM
 import { useReadQuery } from "../data/readQuery";
 import { qk } from "../data/queryKeys";
 import { nodeVisitTab } from "./tabStrip";
+import type { ActiveSubgraphContext } from "../graphs/subgraphCanvasProjection";
 
 const FlowRunPanel = lazy(() => import("../flowRuns/pageFlowRun").then(module => ({ default: module.FlowRunPanel })));
 const FlowRunOutputPanel = lazy(() => import("../flowRuns/pageFlowOutput").then(module => ({ default: module.FlowRunOutputPanel })));
@@ -57,6 +58,7 @@ export function TabPanel(props: {
 	isTabActive?: (tabId: string) => boolean;
 	onGraphFocusChange: (graphId: string, focus: WebTab["graphFocus"]) => void;
 	onVariableFocusChange: (graphId: string, sourceKey: string, names: readonly string[] | undefined) => void;
+	onActiveSubgraphChange?: (active: ActiveSubgraphContext | null) => void;
 	onTabTitleChange: (tabId: string, title: string) => void;
 	onFlowRunAvailable: (graphId: string, flowRunId: string) => void;
 }) {
@@ -139,6 +141,7 @@ export function TabPanel(props: {
 				onVariableFocusChange={(sourceKey, names) =>
 					props.onVariableFocusChange(props.tab.graphId as string, sourceKey, names)
 				}
+				onActiveSubgraphChange={props.onActiveSubgraphChange}
 				openTab={props.openTab}
 			/>
 		);

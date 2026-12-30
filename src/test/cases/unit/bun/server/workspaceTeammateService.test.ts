@@ -121,7 +121,7 @@ describe("Workspace Teammate definitions without a Session", () => {
 		expect(read.teammate.max_turns).toBeUndefined();
 		await update("finite_again", { maxTurns: 3 });
 		expect(await reloaded.read(id)).toMatchObject({ teammate: { max_turns: 3 } });
-		expect(readdirSync(join(projectRoot, ".nimblings"))).toEqual(["teammates"]);
+		expect(readdirSync(join(projectRoot, ".nimblings")).sort()).toEqual([".gitignore", "teammates"]);
 	});
 
 	it("checks default ability requests with the shared parser: wrong shapes name the key, the authored alias is accepted, null clears", async () => {
@@ -178,7 +178,7 @@ describe("Workspace Teammate definitions without a Session", () => {
 		expect(listed.teammates[0]?.teammate_id).toMatch(
 			/^teammate_[a-f0-9]{32}$/,
 		);
-		expect(readdirSync(join(projectRoot, ".nimblings"))).toEqual(["teammates"]);
+		expect(readdirSync(join(projectRoot, ".nimblings")).sort()).toEqual([".gitignore", "teammates"]);
 		expect(
 			readdirSync(join(projectRoot, ".nimblings", "teammates")),
 		).toHaveLength(1);
@@ -315,7 +315,8 @@ describe("Workspace Teammate definitions without a Session", () => {
 				model_selection: {
 					provider_id: "anthropic",
 					model_id: "teammate-model",
-					reasoning_effort: null,
+					reasoning_effort: "max",
+					effort_source: "teammate",
 				},
 			},
 		});

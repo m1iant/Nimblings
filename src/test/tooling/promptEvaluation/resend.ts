@@ -294,7 +294,9 @@ export async function projectAdapterInput(projectRoot: string, requestTimeoutMs:
 			authSource:
 				provider.authSource === "codex_chatgpt"
 					? { type: "codex_chatgpt" }
-					: { type: "api_key_env", api_key_env: provider.apiKeyEnv, api_key: provider.apiKey },
+					: provider.authSource === "api_key"
+						? { type: "api_key", api_key: provider.apiKey }
+						: { type: "api_key_env", api_key_env: provider.apiKeyEnv, api_key: provider.apiKey },
 			usageCostRates: provider.pricing,
 			requestTimeoutMs,
 		},

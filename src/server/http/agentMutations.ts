@@ -1,6 +1,7 @@
 import { driveTurn } from "../captain/turnDriver";
 import { ConversationInputError, parseTransportConversationInput, conversationInputText, type TransportConversationInput, type CommandResultDTO, commandResultDTOSchema } from "../../core";
 import {
+	readCommandByClientIdSync,
 	readConversationSync,
 	readConversationTurnSync,
 	readExactRetryChildTurnIdSync,
@@ -16,9 +17,9 @@ import {
 } from "../../storage";
 import { type AppServerContext } from "../bootstrap/contextTypes";
 import { publishConversationTargetUpdated } from "../live";
-import { routeConversationMessage } from "../conversations/conversationMessageRouting";
+import { routeConversationMessage, routedCommandResultDTO } from "../conversations/conversationMessageRouting";
 import { reservedClientCommandIdRefusal } from "./routeBodyParsers";
-import { isSessionRuntimeClosingYield } from "../../execution";
+import { isSessionRuntimeClosingYield, reconcileTerminalScratchScopes } from "../../execution";
 import { jsonResponse, parseJsonCommandBody } from "./jsonResponse";
 import { bareNotFoundResponse } from "./errorResponses";
 import { APP_SERVER_HTTP_AGENT_MUTATION_ROUTE_CATALOG } from "./publicRouteCatalog";
@@ -50,12 +51,39 @@ export const agentMessageMutationHandlers = {
 		const clientCommandId = body.body.client_command_id;
 		const reserved = reservedClientCommandIdRefusal(clientCommandId);
 		if (reserved) return jsonResponse(400, { status: "invalid_request", ...reserved });
+		const hasReport = Boolean(inputContent?.parts.some((part) => part.type === "restart_report"));
+		const guideDelegation = body.body.payload.guide_delegation === true;
+		const rawExpectedTurnId = body.body.payload.expected_turn_id;
+		let expectedDelegationTurnId: string | undefined;
+		if (guideDelegation) {
+			if (hasReport) {
+				return jsonResponse(400, {
+					status: "invalid_request",
+					code: "report_cannot_guide_delegation",
+					message: "A restart report cannot guide a delegated turn.",
+				});
+			}
+			if (typeof rawExpectedTurnId !== "string" || !isStableId(rawExpectedTurnId)) {
+				return jsonResponse(400, {
+					status: "invalid_request",
+					code: "expected_turn_id_required",
+					message: "guide_delegation requires a valid expected_turn_id.",
+				});
+			}
+			expectedDelegationTurnId = rawExpectedTurnId;
+		}
+		const wantsCommandResult = body.body.payload.command_result === true;
+		const routeInputContent = inputContent ?? (text.trim() ? { parts: [{ type: "text" as const, text }] } : undefined);
 		// The message follows the room the agent is in, as it does from the AINode page.
-		if (!inputContent && text.trim()) {
+		if (!hasReport && routeInputContent) {
 			const routed = routeConversationMessage(context, {
-				conversationId, clientCommandId, inputContent: { parts: [{ type: "text", text }] },
+				conversationId, clientCommandId, inputContent: routeInputContent, expectedDelegationTurnId,
 			});
 			if (routed.route === "guide" || routed.route === "send_now" || routed.route === "blocked") {
+				if (wantsCommandResult) {
+					const status = routed.result.kind === "accepted" || routed.result.kind === "idempotent" ? 200 : 409;
+					return jsonResponse(status, routedCommandResultDTO(context, routed, clientCommandId));
+				}
 				const result = routed.result;
 				if (result.kind === "accepted" || result.kind === "idempotent")
 					return jsonResponse(200, { status: routed.route === "guide" ? "guided" : "sent_now", command_id: result.command.command_id });
@@ -67,8 +95,11 @@ export const agentMessageMutationHandlers = {
 				if (!context.aiNodeInteractionService) return jsonResponse(409, { status: "unavailable", code: "agent_runtime_unavailable", message: "Agent messaging is unavailable in this session." });
 				const result = await context.aiNodeInteractionService.submitMessage({
 					sessionId: context.sessionId, commandId: clientCommandId, clientCommandId,
-					nodeRunId: routed.nodeRunId, messageText: text, requestedBy: { actorId: "actor_captain" },
+					nodeRunId: routed.nodeRunId, messageText: text, ...(inputContent ? { inputContent } : {}), requestedBy: { actorId: "actor_captain" },
 				});
+				if (wantsCommandResult) {
+					return jsonResponse(result.status === "failed" || result.status === "command_conflict" ? 409 : 200, result);
+				}
 				if (result.status === "failed")
 					return jsonResponse(409, { status: "rejected", code: result.error.code, message: result.error.message });
 				if (result.status === "command_conflict")
@@ -89,10 +120,36 @@ export const agentMessageMutationHandlers = {
 					if (!isSessionRuntimeClosingYield(error)) console.error("[nimblings] Direct Agent turn failed:", error);
 				});
 			}
+			if (wantsCommandResult) {
+				return jsonResponse(200, commandResultDTOSchema.parse({
+					status: "accepted",
+					command_id: result.commandId ?? clientCommandId,
+					command_type: "ainode.send_message",
+					read_model_hint: { kind: "session_page", session_id: context.sessionId },
+				}));
+			}
 			return jsonResponse(200, { status: result.alreadyAccepted ? "already_accepted" : result.queued ? "queued" : "accepted", turn_id: result.turnId, item_id: result.itemId });
 		} catch (error) {
-			if (error instanceof AgentDirectMessageError) return jsonResponse(error.code === "not_agent_conversation" || error.code === "agent_origin_missing" ? 404 : error.code === "agent_busy" || error.code === "agent_closed" || error.code === "agent_task_finished" || error.code === "idempotency_conflict" ? 409 : 400,
-				{ status: "rejected", code: error.code, message: error.message });
+			if (error instanceof AgentDirectMessageError) {
+				const httpStatus = error.code === "not_agent_conversation" || error.code === "agent_origin_missing" ? 404 : error.code === "agent_busy" || error.code === "agent_closed" || error.code === "agent_task_finished" || error.code === "idempotency_conflict" || error.code === "input_delivery_cancelled" ? 409 : 400;
+				if (wantsCommandResult) {
+					if (error.code === "idempotency_conflict") {
+						const existing = readCommandByClientIdSync(context.db, clientCommandId);
+						return jsonResponse(409, commandResultDTOSchema.parse({
+							status: "command_conflict",
+							existing_command_id: existing?.command_id ?? clientCommandId,
+							reason: "request_hash_mismatch",
+						}));
+					}
+					return jsonResponse(httpStatus, commandResultDTOSchema.parse({
+						status: "failed",
+						command_id: clientCommandId,
+						command_type: "ainode.send_message",
+						error: { code: error.code, message: error.message },
+					}));
+				}
+				return jsonResponse(httpStatus, { status: "rejected", code: error.code, message: error.message });
+			}
 			throw error;
 		}
 
@@ -193,6 +250,7 @@ export const conversationAbandonMutationHandlers = {
 		if (decision.kind === "rejected") return failed(decision.code, decision.message);
 		if (decision.kind === "idempotent") return jsonResponse(200, commandResultDTOSchema.parse({ status: "already_applied", current_ref: target, read_model_hint: hint }));
 		publishConversationTargetUpdated(context, { conversationId, serverMessageId: `server_push_abandon_${decision.command.command_id}` });
+		reconcileTerminalScratchScopes(context.db, context.scratchManager);
 		return jsonResponse(200, commandResultDTOSchema.parse({ status: "completed", command_id: decision.command.command_id, command_type: "turn.abandon_interrupted", result_ref: target, read_model_hint: hint }));
 
 	},

@@ -1,4 +1,4 @@
-import type { JsonValue } from "../../../core";
+import type { JsonValue, ModelReasoningEffort } from "../../../core";
 import type { ModelProviderClock, ModelProviderFetch } from "../../../codexAccount";
 import { anthropicMessagesRequestBody } from "./messagesRequestBody";
 import { ProviderRequestLifetime } from "../http/requestLifetime";
@@ -19,12 +19,15 @@ export async function* streamAnthropicMessages(
 		auth: ResolvedRealProviderRequestAuth;
 		fetch: ModelProviderFetch;
 		now: ModelProviderClock;
+		defaultReasoningEffort?: ModelReasoningEffort;
 		usageCostRates?: ModelUsageCostRates;
 		lifetime: ProviderRequestLifetime;
 	},
 ): AsyncIterable<ModelStreamEvent> {
 	const toolMappings = createProviderToolMappings(input.request.tools);
-	const requestBody = anthropicMessagesRequestBody(input, toolMappings);
+	const requestBody = anthropicMessagesRequestBody(input, toolMappings, undefined, {
+		defaultReasoningEffort: config.defaultReasoningEffort,
+	});
 	const abortSignal = config.lifetime.signal;
 	const startedAtMs = config.now();
 	if (!requestBody) {
@@ -148,7 +151,15 @@ export async function* streamAnthropicMessages(
 						);
 						return;
 					}
-					yield { kind: "tool_call_completed", tool_call: parsed.toolCall };
+					const blockIndex =
+						typeof event.index === "number" && Number.isInteger(event.index) && event.index >= 0
+							? event.index
+							: undefined;
+					yield {
+						kind: "tool_call_completed",
+						tool_call: parsed.toolCall,
+						...(blockIndex !== undefined ? { output_index: blockIndex } : {}),
+					};
 				}
 				continue;
 			}

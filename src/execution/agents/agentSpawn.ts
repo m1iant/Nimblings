@@ -226,6 +226,7 @@ async function admitAgentSpawnBatch(
 							parent_actor_id: parent.actorId,
 							teammate_id: plan.teammateId,
 							conversation_id: plan.conversationId,
+							...(plan.title ? { title: plan.title } : {}),
 							created_at: at,
 						}
 					: undefined,
@@ -496,6 +497,7 @@ function resolveOrPlanChildInTx(
 			actor_kind: "nimbling",
 			parent_actor_id: input.parentActorId,
 			conversation_id: conversationId,
+			...(input.request.title ? { title: input.request.title } : {}),
 			created_at: input.at,
 		},
 	};
@@ -525,6 +527,7 @@ type BatchChildPlan = {
 	conversationId: string;
 	actorKind: "ordinary" | "teammate" | "nimbling";
 	teammateId?: string;
+	title?: string;
 	create: boolean;
 };
 
@@ -660,6 +663,7 @@ function planBatchChildInTx(
 		actorId: input.nextId("actor"),
 		conversationId: input.nextId("conversation"),
 		actorKind: "nimbling",
+		...(input.request.title ? { title: input.request.title } : {}),
 		create: true,
 	};
 }

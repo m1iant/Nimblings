@@ -25,9 +25,27 @@ async function pendingSendReceipt(job: Pick<PendingSend, "sessionId" | "id" | "t
 	if (row.status === "cancelled" && row.client_command_id === job.id && row.conversation_id === job.target.conversationId) return { status: "cancelled", ...(typeof row.command_id === "string" ? { commandId: row.command_id } : {}) };
 	if (!cancel && row.status === "not_found" && row.client_command_id === job.id && Number.isSafeInteger(row.snapshot_event_seq)) return { status: "absent" };
 	if (row.status === "found" || row.status === "accepted") {
-		const command = record(row.command), queue = record(command.queue);
-		if (command.session_id === job.sessionId && typeof command.command_id === "string" && command.command_type === (job.target.kind === "captain" ? "captain.send_message" : "ainode.send_message") && queue.scope === `conversation:${job.target.conversationId}` && ["queued", "applied", "failed", "cancelled"].includes(String(command.command_status)))
-			return { status: "accepted", commandId: command.command_id, commandStatus: command.command_status as "queued" | "applied" | "failed" | "cancelled" };
+		const command = record(row.command), queue = record(command.queue), target = record(command.target);
+		const conversationScope = `conversation:${job.target.conversationId}`;
+		const isCaptainQuestionnaireAnswer =
+			command.command_type === "input.answer" &&
+			target.kind === "input_request" &&
+			typeof target.input_request_id === "string" &&
+			queue.scope === `input:${target.input_request_id}`;
+		const matchesType =
+			job.target.kind === "captain"
+				? (command.command_type === "captain.send_message" && queue.scope === conversationScope) ||
+					isCaptainQuestionnaireAnswer
+				: (command.command_type === "ainode.send_message" && queue.scope === conversationScope) ||
+					((command.command_type === "turn.steer" || command.command_type === "turn.interrupt_and_run") &&
+						target.conversation_id === job.target.conversationId);
+		if (command.session_id === job.sessionId && typeof command.command_id === "string" && matchesType && ["queued", "applied", "failed", "cancelled"].includes(String(command.command_status)))
+			return {
+				status: "accepted",
+				commandId: command.command_id,
+				commandStatus: command.command_status as "queued" | "applied" | "failed" | "cancelled",
+				...(isCaptainQuestionnaireAnswer ? { commandType: "input.answer" as const } : {}),
+			};
 	}
 	throw failure(cancel ? "command" : "read", "invalid_response", "invalid_response", cancel ? "same_command" : "retry_read");
 }
@@ -56,4 +74,5 @@ export type PendingSendReceipt =
 			status: "accepted";
 			commandId: string;
 			commandStatus: "queued" | "applied" | "failed" | "cancelled";
+			commandType?: string;
 	  };

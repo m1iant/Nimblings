@@ -32,6 +32,7 @@ export type CreateConfiguredOpenAiImageBackendInput = Readonly<{
 	codexHome?: string;
 	apiBaseUrl?: string;
 	codexBaseUrl?: string;
+	authBlocked?: boolean;
 }>;
 
 export function createConfiguredOpenAiImageBackend(
@@ -53,6 +54,14 @@ export function createConfiguredOpenAiImageBackend(
 	const now = input.now ?? Date.now;
 	return {
 		async render(request, context) {
+			if (input.authBlocked) {
+				throw new ImageGenerationError({
+					code: "image_auth_unavailable",
+					message:
+						"Image generation endpoint was overridden in project config without matching project-scoped OpenAI credentials.",
+					retryable: false,
+				});
+			}
 			const auth = await resolveImageRequestAuth({
 				provider: input.provider,
 				fetch: fetchImpl,
@@ -162,10 +171,15 @@ async function resolveImageRequestAuth(input: {
 			codexJsonImages: true,
 		};
 	}
-	const envName = input.provider.apiKeyEnv.trim();
-	const apiKey =
-		input.provider.apiKey?.trim() ||
-		(envName ? input.readEnv(envName)?.trim() : undefined);
+	let apiKey: string | undefined;
+	if (input.provider.authSource === "api_key") {
+		apiKey = input.provider.apiKey?.trim() || undefined;
+	} else {
+		const envName = input.provider.apiKeyEnv.trim();
+		apiKey =
+			input.provider.apiKey?.trim() ||
+			(envName ? input.readEnv(envName)?.trim() : undefined);
+	}
 	if (!apiKey) {
 		throw new ImageGenerationError({
 			code: "image_auth_unavailable",

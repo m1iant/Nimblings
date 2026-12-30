@@ -259,6 +259,8 @@ export { postQueueManagementRoute } from "./conversations/queueCommandHandlers";
 
 export { type ConversationInputDisplayPart } from "./conversations/conversationInputDtos";
 export type {
+	ProviderCatalogEntryDTO,
+	ProviderCatalogModelDTO,
 	SettingsFieldDTO,
 	SettingsReadDTO,
 	SettingsScope,

@@ -7,8 +7,11 @@ change in the same commit as the schema.
 
 ## One file per Session
 
-- Each Session is one SQLite file under `.nimblings/sessions/` in the Workspace,
+- Each Session is one SQLite file under `$NIMBLINGS_HOME/workspaces/<workspace-id>/sessions/`,
   managed by one host process that holds an OS lifetime lock.
+  The default home is `~/.nimblings`. The workspace index maps each canonical project
+  path to its own random ID. File-backed Artifacts live in the same workspace under
+  `artifacts/<session-id>/` and pending uploads under `input-uploads/` expire after 15 minutes.
 - An empty database receives the fresh schema. An existing database must match
   the exact schema objects and the Session identity. Any other database is
   refused with the reason and a request to create a new Session.

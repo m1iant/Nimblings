@@ -23,14 +23,9 @@
 	--nb-you-bg: #f5f8fc;
 	--nb-you-ink: #1f3f6b;
 	--nb-you-rule: #7d9cc7;
-	/* Only fonts already on the reader's machine, one face for prose, headings, input and controls:
-	   the system sans with each platform's Chinese Hei face (PingFang on Apple, Microsoft YaHei on
-	   Windows, Noto Sans CJK on Linux, ChromeOS and Android). The mono face is for code, commands
-	   and paths only; its Chinese falls back to the same Hei faces. */
-	--nb-text: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei",
-		"Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif;
-	--nb-code: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono",
-		"Noto Sans Mono CJK SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
+	/* Use local system fonts for prose and monospace fonts for code. */
+	--nb-text: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	--nb-code: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
 	--nb-bullet: #cc0b02;
 	--nb-bullet-deep: #999999;
 	--nb-step: 24px;
@@ -409,10 +404,14 @@
 }
 
 /* One clear focus ring on the composer. */
-:root[data-theme="notebook"] .conversation-page :is(.ordered-input-text, .agent-message-composer textarea):focus {
+:root[data-theme="notebook"] .conversation-page :is(.ordered-input-text, .agent-message-composer textarea):focus,
+:root[data-theme="notebook"] .conversation-page .ordered-input-draft--has-images:focus-within {
 	outline: 2px solid #6686b4;
 	outline-offset: 1px;
 	box-shadow: none;
+}
+:root[data-theme="notebook"] .conversation-page .ordered-input-draft--has-images .ordered-input-text:focus {
+	outline: none;
 }
 
 /* The visit's name and attempt open the body column, in the margin's quiet face. */

@@ -2,6 +2,7 @@ import { TOOL_RESULT_FALLBACK_TEXT } from "../../../prompts";
 import { type JsonValue, assertJsonSafe } from "../../../core";
 import type { ModelInputItem } from "../../../modelContext";
 import type { ImageEncoder } from "../../modelInputImages";
+import { splitEmbeddedThoughtSignature } from "./toolNameMapping";
 
 export type AnthropicMessagePayload = {
 	role: "user" | "assistant";
@@ -99,7 +100,7 @@ function openAiInputItems(
 	model?: { provider_id: string; model_id: string },
 ): JsonValue[] {
 	if (item.kind === "reasoning") return openAiReasoningInputItems(item, model);
-	const toolResultItems = openAiToolResultInputItems(item, encodeImage);
+	const toolResultItems = openAiToolResultInputItems(item, encodeImage, model);
 	if (toolResultItems) return toolResultItems;
 	return [
 		assertJsonSafe(
@@ -148,12 +149,30 @@ function openAiReasoningInputItems(item: ModelInputItem, model?: { provider_id: 
 function openAiToolResultInputItems(
 	item: ModelInputItem,
 	encodeImage?: ImageEncoder,
+	model?: { provider_id: string; model_id: string },
 ): JsonValue[] | undefined {
 	if (item.kind !== "tool_result" || !item.tool_result) return undefined;
-	const callId = providerToolCallId(item.tool_result);
+	const rawCallId = providerToolCallId(item.tool_result);
 	const providerToolName = providerToolNameFromMetadata(item.tool_result);
-	if (!callId || !providerToolName) return undefined;
-	const providerItemId = providerToolItemId(item.tool_result);
+	if (!rawCallId || !providerToolName) return undefined;
+	const rawItemId = providerToolItemId(item.tool_result);
+	const splitCall = splitEmbeddedThoughtSignature(rawCallId);
+	const splitItem = splitEmbeddedThoughtSignature(rawItemId);
+	const thoughtSignature =
+		stringMetadata(item.tool_result.providerMetadata, "provider_thought_signature") ??
+		splitCall.thoughtSignature ??
+		splitItem.thoughtSignature;
+	const preserveThoughtSignature = Boolean(
+		thoughtSignature && model?.model_id && /gemini/i.test(model.model_id),
+	);
+	const callId = preserveThoughtSignature
+		? `${splitCall.id ?? rawCallId}__thought__${thoughtSignature}`
+		: (splitCall.id ?? rawCallId);
+	const providerItemId = splitItem.id
+		? preserveThoughtSignature
+			? `${splitItem.id}__thought__${thoughtSignature}`
+			: splitItem.id
+		: undefined;
 	return [
 		assertJsonSafe(
 			{

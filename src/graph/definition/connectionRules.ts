@@ -5,7 +5,7 @@ export type EdgeNodeKindsResult = { ok: true } | {
 	reason: "from_end" | "to_start" | "output_from_non_producer";
 };
 export const RESULT_PRODUCING_NODE_KINDS: readonly GraphNodeKind[] = [
-	"InputNode", "AINode", "TypeScriptNode", "ShellNode", "ToolNode",
+	"InputNode", "AINode", "TypeScriptNode", "ShellNode", "ToolNode", "GraphCall",
 ];
 const producers = new Set(RESULT_PRODUCING_NODE_KINDS);
 export function nodeKindProducesResult(kind: GraphNodeKind): boolean {

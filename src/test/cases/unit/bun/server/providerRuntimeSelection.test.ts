@@ -1,6 +1,6 @@
 import { buildSourceLinearDraftGraph as buildLinearDraftGraph, graphSourceArgs } from "../../../../support/builders/graphSource";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -175,7 +175,7 @@ describe("server provider runtime selection", () => {
 		await ensureCaptainSessionFacts(db, undefined, undefined);
 		mkdirSync(join(db.session.project_root, ".nimblings"), { recursive: true });
 		writeFileSync(
-			join(db.session.project_root, ".nimblings", "config.json"),
+			join(db.session.project_root, ".nimblings", "project.json"),
 			JSON.stringify({
 				models: {
 					default_provider_id: "openai",
@@ -191,7 +191,7 @@ describe("server provider runtime selection", () => {
 		);
 		const loaded = (await loadProjectConfig({
 			projectRoot: db.session.project_root,
-			globalConfigPath: join(db.session.project_root, "isolated-global.json"),
+			globalConfigPath: join(dirname(db.session.project_root), "isolated-global", "config.json"),
 		})).config.models;
 		if (!loaded.configured || !loaded.ok) throw new Error("Expected valid model runtime config.");
 		const draftGraph = buildLinearDraftGraph();
@@ -371,7 +371,7 @@ describe("server provider runtime selection", () => {
 		await ensureCaptainSessionFacts(db, undefined, undefined);
 		mkdirSync(join(db.session.project_root, ".nimblings"), { recursive: true });
 		writeFileSync(
-			join(db.session.project_root, ".nimblings", "config.json"),
+			join(db.session.project_root, ".nimblings", "project.json"),
 			JSON.stringify({
 				models: {
 					default_provider_id: "openai",
@@ -393,7 +393,7 @@ describe("server provider runtime selection", () => {
 		);
 		const loaded = (await loadProjectConfig({
 			projectRoot: db.session.project_root,
-			globalConfigPath: join(db.session.project_root, "isolated-global.json"),
+			globalConfigPath: join(dirname(db.session.project_root), "isolated-global", "config.json"),
 		})).config.models;
 		if (!loaded.configured || !loaded.ok) throw new Error("Expected valid model runtime config.");
 		const draftGraph = buildLinearDraftGraph();
@@ -569,7 +569,7 @@ describe("server provider runtime selection", () => {
 		await ensureCaptainSessionFacts(db, undefined, undefined);
 		mkdirSync(join(db.session.project_root, ".nimblings"), { recursive: true });
 		writeFileSync(
-			join(db.session.project_root, ".nimblings", "config.json"),
+			join(db.session.project_root, ".nimblings", "project.json"),
 			JSON.stringify({
 				models: {
 					default_provider_id: "openai",
@@ -586,7 +586,7 @@ describe("server provider runtime selection", () => {
 		);
 		const loaded = (await loadProjectConfig({
 			projectRoot: db.session.project_root,
-			globalConfigPath: join(db.session.project_root, "isolated-global.json"),
+			globalConfigPath: join(dirname(db.session.project_root), "isolated-global", "config.json"),
 		})).config.models;
 		if (!loaded.configured || !loaded.ok) throw new Error("Expected valid model runtime config.");
 		const draftGraph = buildLinearDraftGraph();

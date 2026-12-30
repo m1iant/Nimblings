@@ -308,7 +308,7 @@ export function buildActorTreeNodes(input: {
 			label:
 				conversation?.title ||
 				(actor.teammate_id && teammateNames.get(actor.teammate_id)) ||
-				"Agent",
+				(actor.actor_kind === "nimbling" ? "Nimbling" : "Agent"),
 			status:
 				actor.lifecycle === "active"
 					? (turn ? (input.readTurnMarkerStatus?.(turn) ?? turn.status) : "idle")

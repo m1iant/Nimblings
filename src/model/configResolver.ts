@@ -72,10 +72,8 @@ export function resolveRuntimeModelInference(input: {
 	model: ModelProviderRef;
 	runtimeConfig?: ResolvedModelRuntimeConfig;
 }): import("../modelContext").ModelRequest["inference"] | undefined {
-	if (input.model.provider_id !== "openai") return undefined;
+	const provider = input.runtimeConfig?.providers[input.model.provider_id];
 	const selection = input.runtimeConfig?.selections[input.slot];
-	const effort =
-		selection?.reasoningEffort ??
-		input.runtimeConfig?.providers.openai?.reasoningEffort;
+	const effort = selection?.reasoningEffort ?? provider?.reasoningEffort;
 	return effort ? { reasoning_effort: effort } : undefined;
 }

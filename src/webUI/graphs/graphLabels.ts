@@ -76,6 +76,7 @@ function displayNodeKind(kind: string): string {
 		DecisionNode: "Decision",
 		InputNode: "Input",
 		OutputNode: "Output",
+		GraphCall: "Subgraph",
 	};
 	return labels[kind] ?? kind.replace(/([a-z])([A-Z])/g, "$1 $2");
 }

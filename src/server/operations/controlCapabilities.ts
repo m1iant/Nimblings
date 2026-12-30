@@ -121,6 +121,7 @@ export function defaultAgentStopCapability(context: () => AppServerContext): Too
 			db: () => context().db,
 			abortFencedTurns: (turnIds) => { context().agentRuntime?.abortFencedTurns(turnIds); },
 			shellProcessController: () => context().shellProcessController,
+			scratchManager: () => context().scratchManager,
 		})),
 	};
 }

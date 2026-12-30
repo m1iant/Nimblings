@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
+import "../../support/common/isolatedNimblingsHome";
 import { testTime } from "../../support/common/testTime";
 
 const projectRoot = process.cwd();

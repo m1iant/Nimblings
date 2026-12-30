@@ -966,7 +966,7 @@ describe("Fresh Conversation Web transcript", () => {
 			target_label: "Check sentence",
 			source_label: "Write sentence",
 			reason: "Output must end with a full stop.",
-			expected: "。$",
+			expected: "!$",
 			actual: "A puppy runs happily in the sunshine",
 			repair_attempt: 1,
 			max_repair_attempts: 3,
@@ -987,7 +987,7 @@ describe("Fresh Conversation Web transcript", () => {
 			"<strong>Check sentence</strong> rejected the output from <strong>Write sentence</strong>",
 		);
 		expect(html).toContain("Output must end with a full stop.");
-		expect(html).toContain("<code>。$</code>");
+		expect(html).toContain("<code>!$</code>");
 		expect(html).toContain("<code>A puppy runs happily in the sunshine</code>");
 		expect(html).toContain("repair 1 of 3");
 		expect(html).toContain("<summary>Show prompt</summary>");

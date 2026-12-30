@@ -7,6 +7,7 @@ export type ResolvedImageGenerationConfig = {
 	enabled: boolean;
 	model: ImageGenerationModel;
 	apiBaseUrl: string;
+	authBlocked?: boolean;
 };
 export const DEFAULT_IMAGE_GENERATION_CONFIG: ResolvedImageGenerationConfig = {
 	enabled: true,

@@ -50,6 +50,7 @@ import { AGENT_SPAWN_TOOL_ID, IMAGE_GENERATION_TOOL_ID, SHELL_EXEC_TOOL_ID } fro
 import { IMAGE_GENERATION_CANCELLED_CODE } from "./image/contracts";
 
 export type CreateToolInvocationServiceInput = {
+	scratchManager?: ToolExecutionContext["scratchManager"];
 	registry: ToolRegistry;
 	persistence: ToolInvocationPersistence;
 	now?: () => string;
@@ -88,6 +89,10 @@ class DefaultToolInvocationService implements ToolInvocationService {
 	>();
 
 	constructor(private readonly input: CreateToolInvocationServiceInput) {}
+
+	get scratchManager() {
+		return this.input.scratchManager;
+	}
 
 	listSpecs() {
 		return this.input.registry.listSpecs();
@@ -289,6 +294,7 @@ class DefaultToolInvocationService implements ToolInvocationService {
 				},
 				ids,
 				this.input.persistence,
+				this.input.scratchManager,
 				this.input.now,
 				() => undefined,
 			);
@@ -532,6 +538,7 @@ class DefaultToolInvocationService implements ToolInvocationService {
 				request,
 				ids,
 				this.input.persistence,
+				this.input.scratchManager,
 				this.input.now,
 				(cleanup) => terminalPersistenceCleanups.push(cleanup),
 			);
@@ -907,6 +914,7 @@ function toolExecutionContext(
 	input: ExecuteToolInvocationInput,
 	ids: ToolInvocationIds,
 	persistence: ToolInvocationPersistence,
+	scratchManager: ToolExecutionContext["scratchManager"],
 	now?: () => string,
 	registerTerminalPersistenceCleanup?: (
 		cleanup: ToolTerminalPersistenceCleanup,
@@ -916,6 +924,7 @@ function toolExecutionContext(
 		tool_invocation_id: ids.tool_invocation_id,
 		operation_id: ids.operation_id,
 		surface: input.surface,
+		scratchManager,
 		provenance: input.provenance,
 		effectivePolicy: input.effectivePolicy,
 		refusalContext: input.refusalContext,

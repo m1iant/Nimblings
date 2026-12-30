@@ -2473,7 +2473,6 @@ describe("REPLAY-002 normalized runtime composition", () => {
 		const opened = await openSessionDb({
 			session_id: "session_post_close_snapshot",
 			project_root: root,
-			state_dir: join(root, ".nimblings", "sessions"),
 		});
 		const writer = opened.db;
 		const sourcePath = writer.session.db_path;
@@ -2665,7 +2664,6 @@ describe("REPLAY-002 normalized runtime composition", () => {
 		const opened = await openSessionDb({
 			session_id: "session_normalized_runtime",
 			project_root: root,
-			state_dir: join(root, ".nimblings", "sessions"),
 		});
 		const db = opened.db;
 			ensureCaptainActorConversation(db, {
@@ -3091,7 +3089,8 @@ describe("REPLAY-002 normalized runtime composition", () => {
 			call.path.endsWith("/graph-versions/graph_version_authority/runs"),
 		);
 		for (const call of [confirm, run]) {
-			expect((call?.body as { payload: { requested_by: unknown } }).payload.requested_by).toEqual({
+			if (!call) throw new Error("Missing replay command");
+			expect((call.body as { payload: { requested_by: unknown } }).payload.requested_by).toEqual({
 				actor_id: "actor_captain", conversation_id: "conversation_captain",
 			});
 		}

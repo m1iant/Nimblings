@@ -1,58 +1,231 @@
-
-
-
 const WORKSPACE_FILE_REFERENCE_MAX_LENGTH = 1_024;
-const WORKSPACE_FILE_LINE_REFERENCE = /^#L[1-9][0-9]*$/u;
+const WORKSPACE_FILE_LINE_REFERENCE = /^#L([1-9][0-9]*)$/u;
 const UNSAFE_WORKSPACE_PATH_SEGMENT = /[\\/:?#%]/u;
 const WORKSPACE_FILE_EXTENSION = /^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
+const BLOCKED_WORKSPACE_SEGMENTS = new Set([".nimblings", ".git", ".ssh", ".aws", ".gnupg"]);
+
+/** Extensions rendered well natively by modern browsers (or downloaded directly). */
+const BROWSER_NATIVE_EXTENSIONS = new Set([
+	"svg",
+	"png",
+	"jpg",
+	"jpeg",
+	"gif",
+	"webp",
+	"avif",
+	"ico",
+	"bmp",
+	"pdf",
+	"html",
+	"htm",
+	"mp4",
+	"webm",
+	"mov",
+	"mp3",
+	"wav",
+	"ogg",
+	"m4a",
+	"zip",
+	"gz",
+	"tar",
+	"7z",
+	"rar",
+	"xlsx",
+	"xls",
+	"docx",
+	"pptx",
+	"dmg",
+	"exe",
+	"wasm",
+]);
+
+const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
+	ts: "typescript",
+	tsx: "tsx",
+	mts: "typescript",
+	cts: "typescript",
+	js: "javascript",
+	jsx: "jsx",
+	mjs: "javascript",
+	cjs: "javascript",
+	json: "json",
+	md: "markdown",
+	mdx: "mdx",
+	py: "python",
+	go: "go",
+	rs: "rust",
+	java: "java",
+	c: "c",
+	h: "c",
+	cpp: "cpp",
+	cc: "cpp",
+	hpp: "cpp",
+	cs: "csharp",
+	rb: "ruby",
+	php: "php",
+	swift: "swift",
+	kt: "kotlin",
+	sh: "bash",
+	bash: "bash",
+	zsh: "bash",
+	sql: "sql",
+	yaml: "yaml",
+	yml: "yaml",
+	toml: "toml",
+	xml: "xml",
+	svg: "xml",
+	html: "html",
+	htm: "html",
+	css: "css",
+	scss: "scss",
+	less: "less",
+	vue: "vue",
+	svelte: "svelte",
+	graphql: "graphql",
+	gql: "graphql",
+	diff: "diff",
+	patch: "diff",
+	csv: "csv",
+	ini: "ini",
+	dockerfile: "dockerfile",
+};
+
+export type ParsedWorkspaceFileReference = {
+	path: string;
+	line?: number;
+};
 
 export function isBareWorkspaceFileReference(url: string): boolean {
+	return parseWorkspaceFileReference(url) !== undefined;
+}
+
+export function parseWorkspaceFileReference(
+	url: string,
+	baseDir?: string,
+): ParsedWorkspaceFileReference | undefined {
 	const value = url.trim();
 	if (
 		value.length === 0 ||
 		value.length > WORKSPACE_FILE_REFERENCE_MAX_LENGTH
 	) {
-		return false;
+		return undefined;
 	}
 
 	const fragmentStart = value.indexOf("#");
-	if (
-		fragmentStart >= 0 &&
-		!WORKSPACE_FILE_LINE_REFERENCE.test(value.slice(fragmentStart))
-	) {
-		return false;
+	let line: number | undefined;
+	if (fragmentStart >= 0) {
+		const match = WORKSPACE_FILE_LINE_REFERENCE.exec(value.slice(fragmentStart));
+		if (!match) return undefined;
+		const parsedLine = Number.parseInt(match[1]!, 10);
+		if (!Number.isSafeInteger(parsedLine) || parsedLine < 1) return undefined;
+		line = parsedLine;
 	}
-	const path = fragmentStart < 0 ? value : value.slice(0, fragmentStart);
-	const segments = path.split("/");
-	if (segments.some((segment) => segment.length === 0)) return false;
 
-	const normalizedSegments: string[] = [];
+	const rawPath = fragmentStart < 0 ? value : value.slice(0, fragmentStart);
+	const segments = rawPath.split("/");
+	if (segments.some((segment) => segment.length === 0)) return undefined;
+
+	const allowRelativeNavigation = typeof baseDir === "string" && baseDir.length > 0;
+	const resolvedSegments: string[] = allowRelativeNavigation
+		? baseDir.split("/").filter(Boolean)
+		: [];
+
 	for (const segment of segments) {
 		let normalized: string;
 		try {
 			normalized = decodeURIComponent(segment);
 		} catch {
-			return false;
+			return undefined;
 		}
 		if (
 			normalized.length === 0 ||
-			normalized === "." ||
-			normalized === ".." ||
 			UNSAFE_WORKSPACE_PATH_SEGMENT.test(normalized) ||
 			hasAsciiControlCharacter(normalized)
 		) {
-			return false;
+			return undefined;
 		}
-		normalizedSegments.push(normalized);
+		if (normalized === ".") {
+			if (!allowRelativeNavigation) return undefined;
+			continue;
+		}
+		if (normalized === "..") {
+			if (!allowRelativeNavigation || resolvedSegments.length === 0) return undefined;
+			resolvedSegments.pop();
+			continue;
+		}
+		resolvedSegments.push(normalized);
 	}
 
-	const filename = normalizedSegments.at(-1);
-	if (!filename) return false;
+	if (resolvedSegments.length === 0 || isBlockedWorkspaceSegments(resolvedSegments)) {
+		return undefined;
+	}
+
+	const filename = resolvedSegments.at(-1);
+	if (!filename) return undefined;
 	const extensionSeparator = filename.lastIndexOf(".");
 	if (extensionSeparator <= 0 || extensionSeparator === filename.length - 1) {
-		return false;
+		return undefined;
 	}
-	return WORKSPACE_FILE_EXTENSION.test(filename.slice(extensionSeparator + 1));
+	if (!WORKSPACE_FILE_EXTENSION.test(filename.slice(extensionSeparator + 1))) {
+		return undefined;
+	}
+
+	return {
+		path: resolvedSegments.join("/"),
+		...(line !== undefined ? { line } : {}),
+	};
+}
+
+export function workspaceFileExtension(path: string): string {
+	const filename = path.split("/").at(-1) ?? path;
+	const dot = filename.lastIndexOf(".");
+	if (dot <= 0 || dot === filename.length - 1) return "";
+	return filename.slice(dot + 1).toLowerCase();
+}
+
+export function workspaceFileLanguage(path: string): string {
+	const ext = workspaceFileExtension(path);
+	return EXTENSION_LANGUAGES[ext] ?? "";
+}
+
+export function shouldOpenWorkspaceFileNatively(
+	path: string,
+	line?: number,
+): boolean {
+	if (line !== undefined) return false;
+	return BROWSER_NATIVE_EXTENSIONS.has(workspaceFileExtension(path));
+}
+
+export function workspaceFileRawUrl(
+	path: string,
+	options?: { download?: boolean },
+): string {
+	const encodedPath = path
+		.split("/")
+		.map((segment) => encodeURIComponent(segment))
+		.join("/");
+	return `/workspace/files/${encodedPath}${options?.download ? "?download=1" : ""}`;
+}
+
+export function workspaceFileViewerUrl(path: string, line?: number): string {
+	const params = new URLSearchParams({ file: path });
+	if (line !== undefined) params.set("line", String(line));
+	return `/ui?${params.toString()}`;
+}
+
+export function workspaceFileHref(path: string, line?: number): string {
+	return shouldOpenWorkspaceFileNatively(path, line)
+		? workspaceFileRawUrl(path)
+		: workspaceFileViewerUrl(path, line);
+}
+
+function isBlockedWorkspaceSegments(segments: readonly string[]): boolean {
+	for (const segment of segments) {
+		const lower = segment.toLowerCase();
+		if (BLOCKED_WORKSPACE_SEGMENTS.has(lower)) return true;
+		if (lower === ".env" || lower.startsWith(".env.")) return true;
+	}
+	return false;
 }
 
 function hasAsciiControlCharacter(value: string): boolean {
@@ -64,26 +237,34 @@ function hasAsciiControlCharacter(value: string): boolean {
 }
 
 /**
- * rehype-harden treats relative Workspace file paths as unknown schemes and
- * adds its blocked indicator. Keep strict normalized Workspace references
- * (including a positive #L line reference) readable but non-navigating;
- * unsafe paths and external links stay on
- * Streamdown's normal safety path.
+ * Rewrites safe normalized Workspace-relative file links so they open cleanly
+ * in a new browser tab instead of being flagged as unknown schemes by
+ * rehype-harden: browser-native media/SVG/PDF/HTML go directly to
+ * `/workspace/files/<path>`, while Markdown, JSON, code and line references
+ * open in the formatted `/ui?file=<path>` viewer. Unsafe paths and external
+ * links stay on Streamdown's normal safety path.
  */
-export function remarkWorkspaceFileReferences() {
+export function remarkWorkspaceFileReferences(options?: { baseDir?: string }) {
+	const baseDir = options?.baseDir;
 	return (root: unknown) => {
 		visitMarkdownNodes(root, (node) => {
-			if (
-				node.type !== "link" ||
-				typeof node.url !== "string" ||
-				!isBareWorkspaceFileReference(node.url)
-			) {
+			if (typeof node.url !== "string") return;
+			if (node.type === "link") {
+				const parsed = parseWorkspaceFileReference(node.url, baseDir);
+				if (!parsed) return;
+				node.url = workspaceFileHref(parsed.path, parsed.line);
+				if (typeof node.title !== "string" || node.title.trim().length === 0) {
+					node.title = parsed.line
+						? `${parsed.path}#L${parsed.line}`
+						: parsed.path;
+				}
 				return;
 			}
-			const label = markdownNodeText(node).trim() || node.url;
-			for (const key of Object.keys(node)) delete node[key];
-			node.type = "inlineCode";
-			node.value = label;
+			if (node.type === "image") {
+				const parsed = parseWorkspaceFileReference(node.url, baseDir);
+				if (!parsed || parsed.line !== undefined) return;
+				node.url = workspaceFileRawUrl(parsed.path);
+			}
 		});
 	};
 }
@@ -91,6 +272,7 @@ export function remarkWorkspaceFileReferences() {
 type MutableMarkdownNode = Record<string, unknown> & {
 	type?: unknown;
 	url?: unknown;
+	title?: unknown;
 	value?: unknown;
 	children?: unknown;
 };
@@ -104,12 +286,4 @@ function visitMarkdownNodes(
 	visit(node);
 	if (!Array.isArray(node.children)) return;
 	for (const child of node.children) visitMarkdownNodes(child, visit);
-}
-
-function markdownNodeText(node: MutableMarkdownNode): string {
-	if (typeof node.value === "string") return node.value;
-	if (!Array.isArray(node.children)) return "";
-	return node.children
-		.map((child) => markdownNodeText(child as MutableMarkdownNode))
-		.join("");
 }

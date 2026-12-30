@@ -11,6 +11,7 @@ import { flowRunRequestedBy } from "../../../../webUI/graphs/graphRevisionCard";
 import { commandClient } from "../../../../webUI/data/commandClient";
 import { TeammateConversationPanel } from "../../../../webUI/conversations/pageTeammateConversation";
 import { AgentMessageDraftContext } from "../../../../webUI/conversations/input/agentMessageComposer";
+import { createInputDraft } from "../../../../webUI/conversations/input/orderedInputDraft";
 import { qk } from "../../../../webUI/data/queryKeys";
 import { prepareOrderedSend } from "../../../../webUI/conversations/input/conversationMessageCommand";
 import { prepareInputRequestAnswer, submitPreparedConversationCommand } from "../../../../webUI/conversations/input/conversationInputTransport";
@@ -103,7 +104,7 @@ async function captureFirstTeammate(draft = text) {
  }
  let finished!: () => void;
  const done = new Promise<void>(resolve => { finished = resolve; });
- renderToStaticMarkup(createElement(AgentMessageDraftContext.Provider, { value: { message: draft, onChange: () => {}, pending: false, onPendingChange: pending => { if (!pending) finished(); } } }, createElement(InspectFirst)));
+ renderToStaticMarkup(createElement(AgentMessageDraftContext.Provider, { value: { draft: createInputDraft(draft), onChange: () => {}, pending: false, onPendingChange: pending => { if (!pending) finished(); } } }, createElement(InspectFirst)));
  const calls: AppServerRequest[] = [];
  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
   calls.push({ method: init.method as "POST", path: url, body: JSON.parse(String(init.body)) });

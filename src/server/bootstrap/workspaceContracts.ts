@@ -6,6 +6,9 @@ import type { ModelSelectionDTO } from "../settings/modelSelectionContracts";
 
 export type WorkspaceReadDTO = {
 	status: "ok";
+	workspace_root?: string;
+	/** Opaque per-project namespace for browser session data. */
+	workspace_scope?: string;
 	initial_draft_session_id?: string;
 	captain_model_selection?: ModelSelectionDTO;
 };

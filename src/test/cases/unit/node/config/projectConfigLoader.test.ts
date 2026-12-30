@@ -14,7 +14,10 @@ afterEach(() => {
 
 describe("project config loader", () => {
 	it("loads current project config sections through one resolved entry point", async () => {
-		const root = tempDir();
+		const container = tempDir();
+		const root = join(container, "project");
+		const userHome = join(container, "user-home");
+		mkdirSync(root, { recursive: true });
 		writeProjectConfig(root, {
 			skills: {
 				roots: [".nimblings/skills"],
@@ -43,14 +46,14 @@ describe("project config loader", () => {
 
 		const loaded = await loadProjectConfig({
 			projectRoot: root,
-			userHome: join(root, "user-home"),
-			globalConfigPath: join(root, "user-home", ".nimblings", "config.json"),
+			userHome,
+			globalConfigPath: join(userHome, ".nimblings", "config.json"),
 			cwd: ".",
 		});
 
 		expect(loaded.source).toEqual({
 			projectRoot: root,
-			configPath: join(root, ".nimblings", "config.json"),
+			configPath: join(root, ".nimblings", "project.json"),
 			found: true,
 			revisions: { global: "missing", project: expect.stringMatching(/^[0-9a-f]{64}$/) },
 		});
@@ -58,6 +61,7 @@ describe("project config loader", () => {
 		expect(loaded.config.skills.roots.map((entry) => entry.source)).toEqual([
 			"fixture",
 			"project_config",
+			"nimblings_project_local",
 			"codex_compatible_local",
 			"nimblings_global",
 		]);
@@ -93,17 +97,20 @@ describe("project config loader", () => {
 	});
 
 	it("returns section defaults without model diagnostics when config is absent", async () => {
-		const root = tempDir();
+		const container = tempDir();
+		const root = join(container, "project");
+		const userHome = join(container, "user-home");
+		mkdirSync(root, { recursive: true });
 
 		const loaded = await loadProjectConfig({
 			projectRoot: root,
-			userHome: join(root, "user-home"),
-			globalConfigPath: join(root, "user-home", ".nimblings", "config.json"),
+			userHome,
+			globalConfigPath: join(userHome, ".nimblings", "config.json"),
 		});
 
 		expect(loaded.source).toMatchObject({
 			found: false,
-			configPath: join(root, ".nimblings", "config.json"),
+			configPath: join(root, ".nimblings", "project.json"),
 		});
 		expect(loaded.diagnostics).toEqual([]);
 		expect(loaded.config.models).toEqual({
@@ -111,13 +118,14 @@ describe("project config loader", () => {
 			diagnostics: [],
 		});
 		expect(loaded.config.skills.roots).toEqual([
+			expect.objectContaining({ source: "nimblings_project_local", absolute_path: join(root, ".nimblings", "skills.local") }),
 			expect.objectContaining({
 				source: "nimblings_project",
 				absolute_path: join(root, ".nimblings", "skills"),
 			}),
 			expect.objectContaining({
 				source: "nimblings_global",
-				absolute_path: join(root, "user-home", ".nimblings", "skills"),
+				absolute_path: join(userHome, ".nimblings", "skills"),
 			}),
 		]);
 		expect(loaded.config.runtimeLimits).toEqual({
@@ -131,7 +139,10 @@ describe("project config loader", () => {
 	});
 
 	it("aggregates deterministic diagnostics without activating unknown sections", async () => {
-		const root = tempDir();
+		const container = tempDir();
+		const root = join(container, "project");
+		const userHome = join(container, "user-home");
+		mkdirSync(root, { recursive: true });
 		writeProjectConfig(root, {
 			skills: {
 				roots: ["../outside"],
@@ -146,8 +157,8 @@ describe("project config loader", () => {
 
 		const loaded = await loadProjectConfig({
 			projectRoot: root,
-			userHome: join(root, "user-home"),
-			globalConfigPath: join(root, "user-home", ".nimblings", "config.json"),
+			userHome,
+			globalConfigPath: join(userHome, ".nimblings", "config.json"),
 		});
 
 		expect(loaded.config.models).toMatchObject({
@@ -189,7 +200,7 @@ function tempDir(): string {
 function writeProjectConfig(root: string, value: unknown): void {
 	mkdirSync(join(root, ".nimblings"), { recursive: true });
 	writeFileSync(
-		join(root, ".nimblings", "config.json"),
+		join(root, ".nimblings", "project.json"),
 		JSON.stringify(value),
 		"utf8",
 	);

@@ -1,3 +1,4 @@
+import { withReplayCliHome } from "./replayCliHome";
 /**
  * `replay:requests:export` — runs the strict Replay of each selected Scenario
  * with this checkout's own code and writes every model request it sent (see
@@ -181,7 +182,7 @@ function failure(
 }
 
 if (import.meta.main) {
-	const result = await runReplayRequestExportCli(process.argv.slice(2));
+	const result = await withReplayCliHome(() => runReplayRequestExportCli(process.argv.slice(2)));
 	console.log(JSON.stringify({
 		exit_code: result.exit_code,
 		message: result.message,

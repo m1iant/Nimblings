@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -172,11 +172,20 @@ function drilldownPage(nodes: NodeRunSummaryDTO[]): FlowRunPageDTO {
 	};
 }
 
+function renderInspectorTree(element: ReactElement) {
+	const client = new QueryClient();
+	try {
+		return renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
+	} finally {
+		client.clear();
+	}
+}
+
 function renderInspector(
 	node: GraphVisualNodeDTO,
 	runtime: FlowRunPageDTO,
 ): string {
-	return renderToStaticMarkup(
+	return renderInspectorTree(
 		createElement(GraphInspector, {
 			selection: { kind: "node", id: node.graph_node_id },
 			node,
@@ -227,7 +236,7 @@ describe("Web detail surfaces", () => {
 
 	it("keeps another attempt's error out of a selected successful attempt", () => {
 		const page = attemptsPage(["failed", "succeeded"]), node = drilldownNode("run_2");
-		const html = renderToStaticMarkup(createElement(GraphInspector, { selection: { kind: "node", id: "node" }, node, nodes: [node], edges: [], flowRun: page, selectedNodeRunId: "run_2", onClose() {} }));
+		const html = renderInspectorTree(createElement(GraphInspector, { selection: { kind: "node", id: "node" }, node, nodes: [node], edges: [], flowRun: page, selectedNodeRunId: "run_2", onClose() {} }));
 		expect(html).not.toContain("Disk full on branch B");
 		expect(html).not.toContain("inspector-attempt-error");
 	});
@@ -240,7 +249,7 @@ describe("Web detail surfaces", () => {
 
 	it.each(["pending", "running"] as const)("does not reveal a later failure at a %s playback step", state => {
 		const page = attemptsPage(["failed"]), node = drilldownNode("run_1");
-		const html = renderToStaticMarkup(createElement(GraphInspector, {
+		const html = renderInspectorTree(createElement(GraphInspector, {
 			selection: { kind: "node", id: "node" }, node, nodes: [node], edges: [], flowRun: page,
 			selectedNodeRunId: "run_1", playback: state === "pending" ? "pending" : { node_run_id: "run_1", state: "running", status: "running", visit_no: 1 }, onClose() {},
 		}));
@@ -252,7 +261,7 @@ describe("Web detail surfaces", () => {
 		const runtime = drilldownPage([{node_run_id:"failed_attempt",graph_node_id:"node",attempt:1,status:"failed",execution_state:"ran",has_error:true,created_at:"2026-09-29T00:00:00Z",pending_ai_node_user_message_count:0}]);
 		runtime.latest_error = {code:"supplier_unavailable",message:"Supplier unavailable"};
 		runtime.recovery = {needed:true,status:"needs_recovery",target:{kind:"ainode_failure",producer_graph_node_id:"node",producer_node_run_id:"failed_attempt",producer_label:"Review supplier",conversation_id:"conversation",failed_graph_node_id:"node",failed_label:"Review supplier"},recommended_actions:[],can_resume:false,can_restart:false,can_cancel:false};
-		const render = (recoveryNoticeVisible: boolean) => renderToStaticMarkup(createElement(GraphInspector, {selection:{kind:"node",id:"node"},node,nodes:[node],edges:[],flowRun: runtime,recoveryNoticeVisible,onClose:()=>{}}));
+		const render = (recoveryNoticeVisible: boolean) => renderInspectorTree(createElement(GraphInspector, {selection:{kind:"node",id:"node"},node,nodes:[node],edges:[],flowRun: runtime,recoveryNoticeVisible,onClose:()=>{}}));
 		expect(render(false)).toContain("Supplier unavailable");
 		expect(render(true)).not.toContain("Supplier unavailable");
 		expect(render(true)).toContain("Successful execution");
@@ -382,7 +391,7 @@ describe("Web detail surfaces", () => {
 		},
 	);
 
-	it.each([false, true])("renders local line references as inert text without blocked labels (streaming=%s)", (streaming) => {
+	it.each([false, true])("renders local line references as clickable viewer links without blocked labels (streaming=%s)", (streaming) => {
 		const html = renderToStaticMarkup(createElement(MessageContent, {
 			text: "[docs/current/industry_rework/README.md#L13](docs/current/industry_rework/README.md#L13) and [Design](docs/guides/jokes.md#L1)",
 			streaming,
@@ -390,15 +399,17 @@ describe("Web detail surfaces", () => {
 		expect(html).toContain("docs/current/industry_rework/README.md#L13");
 		expect(html).toContain("Design");
 		expect(html).not.toContain("[blocked]");
-		expect(html).not.toContain("<a ");
-		expect(html).not.toContain("href=");
-		expect(html.match(/data-streamdown="inline-code"/g)).toHaveLength(2);
+		expect(html).toContain('href="/ui?file=docs%2Fcurrent%2Findustry_rework%2FREADME.md&amp;line=13"');
+		expect(html).toContain('href="/ui?file=docs%2Fguides%2Fjokes.md&amp;line=1"');
+		expect(html).toContain('target="_blank"');
+		expect(html).toContain('rel="noopener noreferrer"');
+		expect(html.match(/data-streamdown="link"/g)).toHaveLength(2);
 	});
 
-	it("renders safe nested Workspace files as inert text without false blocked labels", () => {
+	it("routes safe nested Workspace files via hybrid browser-native and viewer links without false blocked labels", () => {
 		const html = renderToStaticMarkup(
 			createElement(MessageContent, {
-				text: "[nested label](docs/foo.md) and [jokes.md](jokes.md) remain readable. The job was blocked earlier. [Docs](https://example.com/docs)",
+				text: "[nested label](docs/foo.md), [diagram](sample-project/assets/diagram-1.svg) and [jokes.md](jokes.md) remain readable. The job was blocked earlier. [Docs](https://example.com/docs)",
 			}),
 		);
 		expect(html).toContain("nested label");
@@ -406,12 +417,14 @@ describe("Web detail surfaces", () => {
 		expect(html).toContain("jokes.md");
 		expect(html).not.toContain("jokes.md [blocked]");
 		expect(html).toContain("The job was blocked earlier.");
+		expect(html).toContain('href="/ui?file=docs%2Ffoo.md"');
+		expect(html).toContain('href="/workspace/files/sample-project/assets/diagram-1.svg"');
+		expect(html).toContain('href="/ui?file=jokes.md"');
 		expect(html).toContain(">Docs</a>");
 		expect(html).toContain('href="https://example.com/docs"');
 		expect(html).toContain('target="_blank"');
 		expect(html).toContain('rel="noopener noreferrer"');
-		expect(html).toContain('data-streamdown="link"');
-		expect(html.match(/data-streamdown="inline-code"/g)).toHaveLength(2);
+		expect(html.match(/data-streamdown="link"/g)).toHaveLength(4);
 		const incompleteHtml = renderToStaticMarkup(
 			createElement(MessageContent, {
 				text: "[Docs](https://exam",

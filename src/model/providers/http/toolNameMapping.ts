@@ -55,17 +55,22 @@ export function providerToolCallFromFunction(input: {
 		};
 	}
 
-	const parsedArguments = parseProviderToolArguments(input.argumentsText);
+const parsedArguments = parseProviderToolArguments(input.argumentsText);
 	const argumentsJson = parsedArguments.ok
 		? parsedArguments.argumentsJson
 		: malformedProviderArguments(input, parsedArguments.message);
+
+	const splitCall = splitEmbeddedThoughtSignature(input.providerCallId);
+	const splitItem = splitEmbeddedThoughtSignature(input.providerItemId);
+	const thoughtSignature =
+		splitCall.thoughtSignature ?? splitItem.thoughtSignature;
 
 	return {
 		ok: true,
 		toolCall: {
 			tool_call_id:
-				input.providerCallId ??
-				input.providerItemId ??
+				splitCall.id ??
+				splitItem.id ??
 				`provider_tool_call:${input.providerName}`,
 			tool_id: mapping.tool.id,
 			arguments_json: argumentsJson,
@@ -77,14 +82,30 @@ export function providerToolCallFromFunction(input: {
 							input.argumentsText,
 							parsedArguments.message,
 						)),
-				...(input.providerCallId
-					? { provider_call_id: input.providerCallId }
-					: {}),
-				...(input.providerItemId
-					? { provider_item_id: input.providerItemId }
+				...(splitCall.id ? { provider_call_id: splitCall.id } : {}),
+				...(splitItem.id ? { provider_item_id: splitItem.id } : {}),
+				...(thoughtSignature
+					? { provider_thought_signature: thoughtSignature }
 					: {}),
 			},
 		},
+	};
+}
+
+const THOUGHT_SEPARATOR = "__thought__";
+
+export function splitEmbeddedThoughtSignature(value: string | undefined): {
+	id: string | undefined;
+	thoughtSignature: string | undefined;
+} {
+	if (!value) return { id: undefined, thoughtSignature: undefined };
+	const index = value.indexOf(THOUGHT_SEPARATOR);
+	if (index <= 0) return { id: value, thoughtSignature: undefined };
+	const id = value.slice(0, index);
+	const thoughtSignature = value.slice(index + THOUGHT_SEPARATOR.length);
+	return {
+		id,
+		thoughtSignature: thoughtSignature.length > 0 ? thoughtSignature : undefined,
 	};
 }
 

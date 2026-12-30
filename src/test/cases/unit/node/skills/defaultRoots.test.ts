@@ -28,7 +28,7 @@ function fixture() {
 		projectRoot,
 		userHome,
 		globalConfigPath: join(userHome, ".nimblings", "config.json"),
-		configPath: join(projectRoot, ".nimblings", "config.json"),
+		configPath: join(projectRoot, ".nimblings", "project.json"),
 	};
 }
 
@@ -62,6 +62,7 @@ describe("Nimblings default Skill folders", () => {
 			codexCompatibleRootsEnabled: false,
 			defaultPaths: {
 				global: join(f.userHome, ".nimblings", "skills"),
+				projectLocal: join(f.projectRoot, ".nimblings", "skills.local"),
 				project: join(f.projectRoot, ".nimblings", "skills"),
 			},
 		});
@@ -119,6 +120,7 @@ describe("Nimblings default Skill folders", () => {
 		const paths = resolveDefaultSkillPaths(f);
 		const ordered = [
 			join(f.projectRoot, "extras"),
+			paths.projectLocal,
 			paths.project,
 			join(f.projectRoot, ".agents", "skills"),
 			paths.global,
@@ -133,6 +135,7 @@ describe("Nimblings default Skill folders", () => {
 		});
 		expect(resolved.roots.map((root) => root.source)).toEqual([
 			"project_config",
+			"nimblings_project_local",
 			"nimblings_project",
 			"codex_compatible_local",
 			"nimblings_global",
@@ -171,6 +174,7 @@ describe("Nimblings default Skill folders", () => {
 		expect(resolved.roots[0].source).toBe("project_config");
 		const sameHome = resolveSkillCaptainConfig({ ...f, projectRoot: f.userHome });
 		expect(sameHome.roots.map((root) => root.source)).toEqual([
+			"nimblings_project_local",
 			"nimblings_project",
 		]);
 	});
@@ -193,6 +197,7 @@ describe("Nimblings default Skill folders", () => {
 		const projectOnly = await loadProjectConfig(f);
 		expect(projectOnly.config.skills.roots.map((root) => root.source)).toEqual([
 			"project_config",
+			"nimblings_project_local",
 			"nimblings_project",
 		]);
 		writeConfig(f.configPath, { skills: { global_skills_enabled: true } });

@@ -1,3 +1,7 @@
+import {
+	createScratchDirectoryManager,
+	nodeRunScratchScopeKey,
+} from "../../../../../tools";
 import { createTestPhaseLog } from "../../../../support/common/testPhaseLog";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -246,4 +250,89 @@ describe("Web search runs as a request of its own after the call is allowed", ()
 			.search({ query: "bun", domains: [], maxResults: 5 }, { signal: new AbortController().signal });
 		await expect(failed).rejects.toMatchObject({ code: "web_search_backend_failed", detail: { backend_usage: expected } });
 	});
+});
+
+it("allows only the active node's managed file grants under a workspace restriction", async () => {
+	const cwd = tempDir();
+	const scratchManager = createScratchDirectoryManager();
+	const scope = scratchManager.ensureScope(nodeRunScratchScopeKey("mine"));
+	const other = scratchManager.ensureScope(nodeRunScratchScopeKey("other"));
+	if (!scope.runDir) throw new Error("Missing run");
+	writeFileSync(join(scope.runDir, "in/data.txt"), "needle");
+	const log = join(scope.spillDir, "log");
+	writeFileSync(log, "needle");
+	const service = createToolInvocationService({
+		scratchManager,
+		registry: createToolRegistry(
+			createFileSystemToolHandlers({ defaultCwd: cwd }),
+		),
+		persistence: createInMemoryToolInvocationPersistence(),
+	});
+	const policy = nodePolicy({
+		files: { read: { allow: ["src/**"] }, write: { allow: [] } },
+	});
+	let n = 0;
+	const call = async (
+		tool: string,
+		input: Record<string, unknown>,
+		effectivePolicy = policy,
+	) => {
+		const id = "managed_" + ++n;
+		return (
+			await service.execute({
+				tool_id: "tool:" + tool,
+				input: input as never,
+				surface: "test",
+				tool_invocation_id: id,
+				operation_id: id,
+				provenance: { node_run_id: "mine" },
+				effectivePolicy,
+			})
+		).result;
+	};
+	try {
+		for (const path of ["@run/in/data.txt", log])
+			expect(await call("file.read", { path })).toMatchObject({ ok: true });
+		for (const dir of ["@scratch", "@run/out"]) {
+			const path = dir + "/a.txt";
+			expect(await call("file.write", { path, content: "test" })).toMatchObject(
+				{ ok: true },
+			);
+			expect(
+				await call("file.update", {
+					path,
+					replacements: [{ old_text: "test", new_text: "needle" }],
+				}),
+			).toMatchObject({ ok: true });
+		}
+		for (const cwd of ["@run/in", "@scratch"]) {
+			expect(
+				await call("search.glob", { cwd, pattern: "*.txt" }),
+			).toMatchObject({ ok: true });
+			expect(await call("search.grep", { cwd, query: "needle" })).toMatchObject(
+				{ ok: true, structured: { match_count: 1 } },
+			);
+		}
+		for (const path of [
+			"@run/in/new",
+			log,
+			join(other.scratchDir, "x"),
+			".nimblings/x",
+			"unapproved.txt",
+		])
+			expect(
+				await call("file.write", { path, content: "bad", overwrite: true }),
+			).toMatchObject({ ok: false });
+		const unrestricted = nodePolicy({ files: { write: { allow: "*" } } });
+		for (const path of [log, join(scope.runDir, "in/new")])
+			expect(
+				await call(
+					"file.write",
+					{ path, content: "bad", overwrite: true },
+					unrestricted,
+				),
+			).toMatchObject({ ok: false });
+	} finally {
+		scratchManager.disposeAll();
+	}
 });

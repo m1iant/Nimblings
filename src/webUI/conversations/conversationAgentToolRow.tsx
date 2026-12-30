@@ -10,7 +10,9 @@ import type {
 import {
 	AgentPromptDetails,
 	agentDetailNeedsTerminalRefresh,
+	agentExecutionConversationTab,
 	agentPromptForView,
+	agentSummaryConversationTab,
 	agentToolCompactPresentation,
 } from "../operations/agentToolPresentation";
 import { useOperationDetailRead, OperationDetailReadState } from "../operations/operationDetailRead";
@@ -82,6 +84,9 @@ export function ConversationAgentToolRow(props: {
 	const toggleExpanded = () => { setExpanded(!expanded); if (asyncWork) { if (!expanded) select(); else if (asyncSelected) background?.selectAsyncWork?.(undefined); } };
 	const canExpand = !props.summaryOnly && Boolean(props.tool.agent?.prompt_available ?? prompt?.text);
 	const executionTab = props.operationId ? openOperationTab(props.operationId, summary.title) : undefined;
+	const conversationTab =
+		(props.tool.agent ? agentSummaryConversationTab(props.tool.agent, teammateName) : undefined) ??
+		(data ? agentExecutionConversationTab(data, teammateName) : undefined);
 	const showDetails =
 		data &&
 		props.operationId &&
@@ -133,6 +138,16 @@ export function ConversationAgentToolRow(props: {
 			) : (
 				<div className="tool-line transcript-tool-line" role={asyncWork ? "button" : undefined} tabIndex={asyncWork ? 0 : undefined} aria-pressed={asyncWork ? asyncSelected : undefined} onClick={() => select(true)} onKeyDown={event => { if (asyncWork && ["Enter", " "].includes(event.key)) { event.preventDefault(); select(true); } }}>{line}</div>
 			)}
+			{props.openTab && conversationTab ? (
+				<button
+					type="button"
+					className="text-button tool-open-detail"
+					title="Open this agent’s conversation"
+					onClick={() => { select(); props.openTab?.(conversationTab); }}
+				>
+					Open conversation
+				</button>
+			) : null}
 			{props.openTab ? (
 				<button
 					type="button"

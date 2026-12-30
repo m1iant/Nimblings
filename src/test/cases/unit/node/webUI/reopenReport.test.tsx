@@ -109,6 +109,27 @@ describe("read-only reopen report document", () => {
    expect(fetcher).not.toHaveBeenCalled();expect(consoleError).not.toHaveBeenCalled();
   } finally {client.clear();consoleError.mockRestore();}
  });
+ it("renders the Workspace Home directory, getting-started guide permanently alongside the session table and empty state", () => {
+  const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity}}});
+  try {
+   const emptyHtml=renderToStaticMarkup(<QueryClientProvider client={client}><SessionPicker sessions={[]} workspaceRoot="/Users/test-user/my-project" loading={false} error={null} onChoose={()=>{}} onNew={()=>{}} onOpenTeammates={()=>{}} onRefresh={()=>{}} onOpenSettings={()=>{}} /></QueryClientProvider>);
+   expect(emptyHtml).toContain("my-project");
+   expect(emptyHtml).toContain("/Users/test-user/my-project");
+   expect(emptyHtml).not.toContain("Workspace Home");
+   expect(emptyHtml).not.toContain("Back to conversation");
+   expect(emptyHtml).toContain("Session history");
+   expect(emptyHtml).toContain("Your first session starts here.");
+   expect(emptyHtml).toContain("Getting started");
+   expect(emptyHtml).toContain("Configure models");
+   expect(emptyHtml).toContain("Define Teammates");
+   expect(emptyHtml).toContain("Start with Captain &amp; Graphs");
+   expect(emptyHtml).toContain("Captain");
+   expect(emptyHtml).toContain("Graph");
+   expect(emptyHtml).toContain("FlowRun");
+   expect(emptyHtml).toContain("Timeline");
+   expect(emptyHtml).toContain("start-mascot-image");
+  } finally {client.clear();}
+ });
 });
 
 it("distinguishes persistent Captain decisions, page hand-back and unattributed legacy hand-back", () => {

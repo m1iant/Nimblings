@@ -1,9 +1,12 @@
-import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { ConfigDiagnostic } from "./configDiagnostic";
 import { isConfigRecord } from "./configFiles";
 import { optionalBoolean } from "./configFieldReaders";
+import {
+	resolveGlobalNimblingsPaths,
+	resolveProjectControlPaths,
+} from "./nimblingsPaths";
 
 export type AuthoredSkillCaptainConfig = {
 	roots?: readonly string[];
@@ -15,6 +18,7 @@ export type AuthoredSkillCaptainConfig = {
 
 export type ResolvedSkillRootSource =
 	| "project_config"
+	| "nimblings_project_local"
 	| "nimblings_project"
 	| "nimblings_global"
 	| "codex_compatible_local"
@@ -33,7 +37,7 @@ export type ResolvedSkillCaptainConfig = {
 	projectRoot: string;
 	cwd?: string;
 	roots: ResolvedSkillRoot[];
-	defaultPaths: { global: string; project: string };
+	defaultPaths: { global: string; projectLocal: string; project: string };
 	globalSkillsEnabled: boolean;
 	projectSkillsEnabled: boolean;
 	codexCompatibleRootsEnabled: boolean;
@@ -45,6 +49,7 @@ export type ResolveSkillCaptainConfigInput = {
 	cwd?: string;
 	config?: AuthoredSkillCaptainConfig;
 	userHome?: string;
+	nimblingsHome?: string;
 };
 
 export function authoredSkillCaptainConfigFromRecord(
@@ -104,10 +109,15 @@ export function authoredSkillCaptainConfigFromRecord(
 export function resolveDefaultSkillPaths(input: {
 	projectRoot: string;
 	userHome?: string;
+	nimblingsHome?: string;
 }): ResolvedSkillCaptainConfig["defaultPaths"] {
 	return {
-		global: resolve(input.userHome ?? homedir(), ".nimblings", "skills"),
-		project: resolve(input.projectRoot, ".nimblings", "skills"),
+		global: resolveGlobalNimblingsPaths({
+			nimblingsHome: input.nimblingsHome,
+			userHome: input.userHome,
+		}).skillsDir,
+		projectLocal: resolveProjectControlPaths(input.projectRoot).skillsLocalDir,
+		project: resolveProjectControlPaths(input.projectRoot).skillsDir,
 	};
 }
 
@@ -156,6 +166,16 @@ export function resolveSkillCaptainConfig(
 		seen,
 	});
 	if (projectSkillsEnabled) {
+		addRoot({
+			projectRoot,
+			path: defaultPaths.projectLocal,
+			source: "nimblings_project_local",
+			phase: "phase2",
+			precedence: 350,
+			diagnostics,
+			roots,
+			seen,
+		});
 		addRoot({
 			projectRoot,
 			path: defaultPaths.project,

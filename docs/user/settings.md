@@ -12,9 +12,11 @@ under **Project** for the current Workspace.
    future calls. If Apply is unavailable, check for unsaved edits or active
    work across Sessions. Restarting Nimblings also loads saved settings.
 
-Global values live in `~/.nimblings/config.json`; project overrides live in
-`.nimblings/config.json` in the Workspace. These files may contain keys. Keep
-them private. To change one Teammate's model or abilities, use the
+Global values live in `~/.nimblings/config.json`; shared project overrides live in
+`.nimblings/project.json` and personal local overrides live in `.nimblings/project.local.json`.
+API keys and secrets are stored separately in `~/.nimblings/credentials.json` (`0600`)
+and are never written into project config files. Keep `~/.nimblings/credentials.json`
+private. To change one Teammate's model or abilities, use the
 [Teammates manager](conversations.md#teammates).
 
 ## Connect a model

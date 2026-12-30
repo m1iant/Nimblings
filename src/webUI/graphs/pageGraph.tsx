@@ -26,6 +26,7 @@ import { ReadOnlyFallback } from "../data/pageReadState";
 import { useReadQuery } from "../data/readQuery";
 import { qk } from "../data/queryKeys";
 import { GraphCanvas } from "./graphCanvasView";
+import type { ActiveSubgraphContext } from "./subgraphCanvasProjection";
 import {
 	confirmPreviewAndRun,
 	graphPreviewPrimaryAction,
@@ -69,15 +70,22 @@ export function GraphPanel(props: {
 	focusSelection?: GraphSelection | null;
 	onFocusSelectionChange?: (selection: GraphSelection | null) => void;
 	onVariableFocusChange?: (sourceKey: string, variableNames: readonly string[] | undefined) => void;
+	onActiveSubgraphChange?: (active: ActiveSubgraphContext | null) => void;
 	openTab: (tab: WebTab) => void;
 	openRunTab?: (tab: WebTab) => void;
 }) {
 	const runGraphVersion = useRunGraphVersionCommand();
 	const confirmGraphPreview = useConfirmGraphPreviewCommand();
 	const [runError, setRunError] = useState<RunRefusal | null>(null);
+	const [savedNotice, setSavedNotice] = useState<string | null>(null);
 	const failureDismissal = useFlowRunFailureDismissal(props.sessionId,props.graphId);
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [locateRequest, setLocateRequest] = useState<{ graphId: string; nodeId: string; sequence: number }>();
+	useEffect(() => {
+		if (!savedNotice) return;
+		const timer = setTimeout(() => setSavedNotice(null), 4000);
+		return () => clearTimeout(timer);
+	}, [savedNotice]);
 	const graphSummary = props.session.graphs.find(
 		(graph) => graph.graph_id === props.graphId,
 	);
@@ -168,6 +176,11 @@ export function GraphPanel(props: {
 	const graphStatus =
 		flowRunPage?.control_state ?? flowRunPage?.flow_status ??
 		(data ? "confirmed" : (previewData?.status ?? "draft"));
+	const graphStatusLabel =
+		!flowRunPage && !data && previewData?.status === "ok"
+			? "Ready to run"
+			: displayStatusText(graphStatus);
+	const revisionOrdinal = data?.revision_ordinal ?? previewData?.revision_ordinal;
 	const name = data?.name ?? previewData?.name ?? graphSummary?.name ?? "Graph";
 	const executionProfile =
 		data?.execution_profile ??
@@ -280,13 +293,23 @@ export function GraphPanel(props: {
 				{showsRun ? <button type="button" className="primary-button" disabled={runDisabled}
 					title={runUnavailableReason} aria-describedby={runUnavailableReason ? `graph-run-unavailable-${props.graphId}` : undefined}
 					onClick={() => void (data ? runConfirmedGraph() : runPreviewGraph())}><Play size={15} /> Run</button> : null}
+				<span className="graph-runtime-identity" title={revisionOrdinal !== undefined ? `${name} · V${revisionOrdinal}` : name}>
+					<strong className="graph-runtime-name">{name}</strong>
+					{revisionOrdinal !== undefined ? <span className="graph-runtime-rev muted">V{revisionOrdinal}</span> : null}
+				</span>
 				{flowRunPage?.presentation ? <span className="graph-run-index">FlowRun {flowRunPage.presentation.run_index}</span> : null}
-				<span className={`state-chip ${statusClass(graphStatus)}`}>{displayStatusText(graphStatus)}</span>
+				<span className={`state-chip ${statusClass(graphStatus)}`}>{graphStatusLabel}</span>
+				{savedNotice ? <span className="graph-saved-notice" role="status">{savedNotice}</span> : null}
 				<div className="graph-current-nodes">
 					<span className="muted">Current:</span>
-					{currentNodes.length ? currentNodes.map(node => <button key={node.graph_node_id} type="button" className="text-button graph-current-node"
-						title={node.label} aria-label={`Locate current node: ${node.label}`}
-						onClick={() => setLocateRequest(previous => ({ graphId: props.graphId, nodeId: node.graph_node_id, sequence: (previous?.sequence ?? 0) + 1 }))}>{node.label}</button>) : <span className="muted">—</span>}
+					{currentNodes.length ? currentNodes.map(node => {
+						const callPath = node.subgraph_origin?.call_path ?? node.subgraph_boundary?.call_path;
+						const pathSuffix = callPath?.length ? ` (${callPath.join(" › ")})` : "";
+						const displayLabel = `${node.label}${pathSuffix}`;
+						return <button key={node.graph_node_id} type="button" className="text-button graph-current-node"
+							title={displayLabel} aria-label={`Locate current node: ${displayLabel}`}
+							onClick={() => setLocateRequest(previous => ({ graphId: props.graphId, nodeId: node.graph_node_id, sequence: (previous?.sequence ?? 0) + 1 }))}>{displayLabel}</button>;
+					}) : <span className="muted">—</span>}
 				</div>
 				{flowRunPage && !flowRunPage.work_protection &&
 					["flow_run.pause", "flow_run.resume"].some(action => flowRunHasAction(flowRunPage, action))
@@ -345,12 +368,19 @@ export function GraphPanel(props: {
 						selection={props.focusSelection}
 						onSelectionChange={props.onFocusSelectionChange}
 						onRelatedVariablesChange={props.onVariableFocusChange}
+						onActiveSubgraphChange={props.onActiveSubgraphChange}
 						onOpenNodeRun={openNodeRun}
 						onOpenSource={openNodeSource}
 						onOpenOperation={(operationId, title) =>
 							props.openTab(openOperationTab(operationId, title))
 						}
 						editableBaseSnapshotId={editableBaseSnapshotId}
+						onSavedRevision={() => setSavedNotice("Revision saved")}
+						saveBlockedReason={
+							activeFlowRun
+								? "A FlowRun of this Graph is still active. You can edit this draft and save after the run ends."
+								: undefined
+						}
 					/>
 				</div>
 			) : (

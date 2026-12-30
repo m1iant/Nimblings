@@ -51,10 +51,10 @@ export function resolveAINodeIncomingText(
 }
 
 /** The string an AINode may receive from one predecessor result; undefined when the value is not a string. */
-function aiNodeIncomingString(item: Pick<IncomingResult, "sourceNodeKind" | "value">): string | undefined {
+function aiNodeIncomingString(item: Pick<IncomingResult, "sourceNodeKind" | "sourceIsSubgraphExit" | "value">): string | undefined {
 	if (item.value.kind === "text") return item.value.text;
 	if (item.value.kind !== "json") return undefined;
-	if (item.sourceNodeKind === "AINode") {
+	if (item.sourceNodeKind === "AINode" || (item.sourceIsSubgraphExit && isResultObjectShape(item.value.value))) {
 		const result = aiNodeResultFromNodeValue(item.value);
 		return result?.text;
 	}
@@ -74,10 +74,9 @@ export function incomingResultPlainValue(value: IncomingResultValue): JsonValue 
  */
 export function incomingResultReadableText(
 	value: IncomingResultValue,
-	nodeResultId: string,
 ): string {
 	if (value.kind === "text") return value.text;
-	if (value.kind === "artifact") return `[artifact:${nodeResultId}]`;
+	if (value.kind === "artifact") return `[artifact:${value.artifact_id}]`;
 	const result = aiNodeResultFromNodeValue(value);
 	if (result && isResultObjectShape(value.value)) return result.text;
 	// A string is handed over as written, never quoted and escaped once more.

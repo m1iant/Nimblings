@@ -3,10 +3,11 @@
 import { IdentityAvatar } from "../identityAvatar";
 import { graphNodeTeammateId } from "../../graphCanvas/nodePresentation";
 import { Handle, type NodeProps, Position, useStore } from "@xyflow/react";
-import { memo } from "react";
+import { memo, useCallback, useSyncExternalStore } from "react";
 import { flowRunShowsRunning, runtimeDisplayStatus } from "../flowRuns/runStatus";
 import { displayRunStatus } from "../../core";
 import { statusClass } from "../components/statusClass";
+import { aiNodeDraftKey, hasAINodeDraft, subscribeAINodeDraft } from "./aiNodeDraftStore";
 import { NodeKindIcon } from "./nodeKindVisual";
 import { displayGraphBadge, displayNodeKind, graphNodeStatusSummary, isVisibleGraphBadge } from "./graphLabels";
 import type { GraphNodeData } from "./graphCanvasElements";
@@ -18,6 +19,16 @@ function GraphCanvasNodeView(props: NodeProps) {
 	const data = props.data as GraphNodeData;
 	const zoom = useStore(state => state.transform[2]);
 	const node = data.node;
+	const draftKey =
+		node.node_kind === "AINode" && data.sessionId && data.graphId
+			? aiNodeDraftKey(data.sessionId, data.graphId, node.graph_node_id)
+			: "";
+	const subscribeDraft = useCallback(
+		(listener: () => void) => (draftKey ? subscribeAINodeDraft(draftKey, listener) : () => {}),
+		[draftKey],
+	);
+	const readDraftDirty = useCallback(() => (draftKey ? hasAINodeDraft(draftKey) : false), [draftKey]);
+	const hasUnsavedDraft = useSyncExternalStore(subscribeDraft, readDraftDirty, readDraftDirty);
 	const visibleBadges = data.playback ? [] : node.badges?.filter(badge => badge.kind !== "teammate" && isVisibleGraphBadge(badge)) ?? [];
 	const teammateId = graphNodeTeammateId(node);
 	const statusSummary = data.playback ? undefined : graphNodeStatusSummary(node, data.flowStatus);
@@ -51,7 +62,8 @@ function GraphCanvasNodeView(props: NodeProps) {
 			}}
 		>{label}</button>;
 	};
-	const shapeClass = `graph-node ${node.shape} ${teammateId ? "has-identity-avatar" : ""} ${runtimeStatusClass} ${
+	const subgraphSummary = node.subgraph_call_summary;
+	const shapeClass = `graph-node ${node.shape} ${subgraphSummary ? "graph-node-subgraph-call" : ""} ${teammateId ? "has-identity-avatar" : ""} ${runtimeStatusClass} ${
 		isCurrent ? "current" : ""
 	} ${playback === "pending" ? "graphPlaybackPending" : ""} ${
 		props.selected || data.selection?.id === node.graph_node_id
@@ -70,6 +82,7 @@ function GraphCanvasNodeView(props: NodeProps) {
 			style={runningHaloStyle(zoom)}
 		>
 			{isRunningNode || needsUser ? <span key="running-halo" className="graph-running-halo" data-tone={needsUser ? "input" : "running"} aria-hidden="true" /> : null}
+			{hasUnsavedDraft ? <span className="graph-node-draft-badge" title="Unsaved draft">Draft</span> : null}
 			{data.visitNo && data.visitNo > 1 ? <span className="graph-node-visit" title={`Visit ${data.visitNo} of this node in the FlowRun`}>#{data.visitNo}</span> : null}
 			<Handle
 				className="graph-flow-handle"
@@ -119,12 +132,17 @@ function GraphCanvasNodeView(props: NodeProps) {
 					{/* Every card names its type in small grey text, Decision included. */}
 					<div className="graph-node-kind">{displayNodeKind(node.node_kind)}</div>
 					<div className="graph-node-title" title={node.label}>{node.label}</div>
+					{subgraphSummary ? (
+						<div className="graph-node-subgraph-meta" title={`${subgraphSummary.target_graph_name} (${subgraphSummary.target_preview_id})`}>
+							{subgraphSummary.target_graph_name} · {subgraphSummary.inner_node_count} nodes
+						</div>
+					) : null}
 				</div>
 				{runtimeStatusClass === "success" ? <span className="graph-node-check" role="img" aria-label="Completed">✓</span> : null}
 			</div>
 			<div className="graph-node-labels">
-				{isRunningNode ? <span className="graph-node-running-label">Running</span> : null}
-				{needsUser ? <span className="graph-node-running-label graph-node-needs-user-label">! Waiting for you</span> : null}
+				{isRunningNode ? <span className="graph-node-running-label">{subgraphSummary?.active_node_label ? `Running: ${subgraphSummary.active_node_label}` : "Running"}</span> : null}
+				{needsUser ? <span className="graph-node-running-label graph-node-needs-user-label">{subgraphSummary?.blocked_reason ? `! ${subgraphSummary.blocked_reason}` : "! Waiting for you"}</span> : null}
 				{visibleBadges.length ? (
 					<section className="graph-badges" aria-label="Node badges">
 						{visibleBadges.map((badge, index) => (

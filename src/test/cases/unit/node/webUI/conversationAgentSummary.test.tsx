@@ -60,7 +60,7 @@ describe("Conversation Agent compact summaries", () => {
    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ConversationAgentToolRow, {
     sessionId, tool: nimbling, operationId, status: "success", summaryOnly: true, openTab: () => {},
    })));
-   expect(html).toMatch(/<img class="identity-avatar"[^>]*title="Review the actual files"/);
+   expect(html).toMatch(/<span class="identity-avatar"[^>]*title="Review the actual files"/);
   } finally { client.clear(); }
  });
  it("shows exact task, child status and navigation without mounting the full operation read", () => {

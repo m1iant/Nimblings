@@ -76,9 +76,12 @@ export function groupFields(fields: SettingsFieldDTO[]) {
 		},
 		{
 			name: "Provider access",
-			note: "Login or API Key",
+			note: "Local OAuth, API Key, and Gateway Base URL",
 			matches: (f: SettingsFieldDTO) =>
-				f.type === "secret" || f.key.endsWith("auth_source"),
+				f.type === "secret" ||
+				f.key.endsWith("auth_source") ||
+				f.key.endsWith("base_url") ||
+				f.key.endsWith("api_key_env"),
 		},
 		{
 			name: "Provider defaults",

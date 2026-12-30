@@ -210,12 +210,12 @@ describe("workspace draft lifecycle", () => {
 		).toBe(first);
 	});
 
-	it("uses the optional CLI draft coordinate once and ignores a late bootstrap after navigation", () => {
+	it("opens Workspace Home by default, uses the optional CLI draft coordinate once, and ignores a late bootstrap after navigation", () => {
 		expect(
 			completeWorkspaceBootstrap({ kind: "starting" }, "requested_cli_target"),
 		).toEqual({ kind: "draft", sessionId: "requested_cli_target" });
-		expect(completeWorkspaceBootstrap({ kind: "starting" })).toMatchObject({
-			kind: "draft",
+		expect(completeWorkspaceBootstrap({ kind: "starting" })).toEqual({
+			kind: "history",
 		});
 		const edited = { kind: "draft", sessionId } as const;
 		expect(completeWorkspaceBootstrap(edited, "late_cli_target")).toBe(edited);
@@ -514,10 +514,10 @@ describe("workspace browser wire", () => {
 		}));
 		const renamed = workspaceClient.renameSession(sessionId, "renamed").catch(error => error);
 		try {
-			await vi.advanceTimersByTimeAsync(9_000);
+			await vi.advanceTimersByTimeAsync(59_999);
 			expect(signal.aborted).toBe(false);
 		} finally {
-			await vi.advanceTimersByTimeAsync(21_001);
+			await vi.advanceTimersByTimeAsync(1);
 			expect(await renamed).toBeInstanceOf(WorkspaceMutationError);
 			expect(signal.aborted).toBe(true);
 		}

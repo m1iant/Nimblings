@@ -206,6 +206,11 @@ export function reconcileCompletedAINodeQueues(
 	db: SessionDbHandle,
 	flowRunId: string,
 	at = nowIso(),
+	prepare?: (
+		nodeRunId: string,
+		graph: ReturnType<typeof parseStoredGraph>,
+		node: ReturnType<typeof parseStoredGraph>["nodes"][number],
+	) => { unbind(): void; afterCommit(): void },
 ): number {
 	return graphExecutionImmediate(db, (tx) => {
 		const candidates = tx.sqlite.prepare(`
@@ -232,7 +237,8 @@ export function reconcileCompletedAINodeQueues(
 		for (const row of candidates) {
 			// Queued chat messages never hold back the node: they are answered in
 			// the Teammate's Conversation after the node Turn, not by the node.
-			const node = parseStoredGraph(row).nodes.find((item) => item.graph_node_id === row.graph_node_id);
+			const graph = parseStoredGraph(row);
+			const node = graph.nodes.find((item) => item.graph_node_id === row.graph_node_id);
 			if (node?.kind !== "AINode") continue;
 			const completion = tx.sqlite.prepare(`
 				SELECT tool.result_item_id, finished.event_seq AS finished_event_seq
@@ -264,8 +270,17 @@ export function reconcileCompletedAINodeQueues(
 			const result = readNormalizedToolResultItemSync(tx, completion.result_item_id);
 			const completed = result.ok ? aiNodeResultFromToolStructured(result.payload.structured) : undefined;
 			if (!completed) throw new Error(`ainode_completion_result_invalid: ${row.turn_id}`);
-			publishNodeResultInTx(tx, { node_run_id: row.node_run_id,
-				value: aiNodeResultNodeValue(completed), created_at: at });
+			const view = prepare?.(row.node_run_id, graph, node);
+			try {
+				publishNodeResultInTx(tx, {
+					node_run_id: row.node_run_id,
+					value: aiNodeResultNodeValue(completed),
+					created_at: at,
+				});
+				if (view) tx.registerTransactionHooks?.({ after_commit: view.afterCommit });
+			} finally {
+				view?.unbind();
+			}
 			published++;
 		}
 		return published;

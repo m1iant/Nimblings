@@ -3,6 +3,8 @@ import "streamdown/styles.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import { ConversationInputStoreProvider } from "./conversations/input/conversationInputProvider";
+import { useReadQuery } from "./data/readQuery";
+import { workspaceClient } from "./navigation/workspaceClient";
 import { QueryProvider } from "./data/queryClient";
 import "./styles.css";
 import "./conversation-presentation.css";
@@ -12,6 +14,10 @@ import "./graph-canvas.css";
 import "./sidebar.css";
 import "./conversation-alignment.css";
 import { restoreTheme } from "./components/theme";
+import {
+	parseWorkspaceFileViewerLocation,
+	WorkspaceFileViewerPage,
+} from "./components/workspaceFileViewer";
 
 window.addEventListener(
 	"error",
@@ -32,11 +38,34 @@ if (!root) {
 	throw new Error("Nimblings root element is missing.");
 }
 
+const fileViewerTarget = parseWorkspaceFileViewerLocation(window.location.search);
+
 createRoot(root).render(
-	<QueryProvider>
-		<ConversationInputStoreProvider><App /></ConversationInputStoreProvider>
-	</QueryProvider>,
+	fileViewerTarget ? (
+		<WorkspaceFileViewerPage
+			path={fileViewerTarget.path}
+			line={fileViewerTarget.line}
+		/>
+	) : (
+		<QueryProvider>
+			<WorkspaceApp />
+		</QueryProvider>
+	),
 );
+
+function WorkspaceApp() {
+	const workspace = useReadQuery(["workspace", "bootstrap"], ({ timeoutMs }) =>
+		workspaceClient.bootstrap({ timeoutMs }),
+	);
+	// Never restore a queue until the server has identified its workspace.
+	if (workspace.isPending && !workspace.isPaused) return <div role="status">Opening workspace…</div>;
+	const scope = workspace.displayData?.workspace_scope ?? null;
+	return (
+		<ConversationInputStoreProvider key={scope ?? "offline"} storageScope={scope}>
+			<App />
+		</ConversationInputStoreProvider>
+	);
+}
 
 function isResizeObserverLoopError(message: string | undefined): boolean {
 	return (

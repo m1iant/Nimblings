@@ -1,11 +1,12 @@
+import { lookupWorkspaceStoragePaths } from "../../config";
 import { nodeUserInterruptBoundarySql } from "../flowRuns/flowReopenPolicy";
 import { readOpenNodeConversationInterruptsSync } from "../flowRuns/nodeConversationInterrupt";
 import { holdReopenedQueuesInTx, readLatestEndedRuntimeCutsSync, readRuntimeTurnCutSync } from "./sessionRuntimeLifecycle";
-import { execFileSync } from "node:child_process";
+import { trashPaths } from "../trashPaths";
 import { markReopenedNodeInterruptsInTx } from "../flowRuns/nodeConversationInterrupt";
 import { pruneStagedInputUploads } from "../commands/inputUploadStaging";
 import { readdirSync, lstatSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join } from "node:path";
 
 import { shellBackgroundCallSql, type JsonValue } from "../../core";
 import {
@@ -655,10 +656,11 @@ function captainFlowRunNotAdmitted(operationId: string): JsonValue {
 }
 
 function cleanupArtifactStagingFiles(db: StorageReader): string[] {
-	const root = resolve(db.session.project_root, ".nimblings", "artifacts");
+	const root = lookupWorkspaceStoragePaths(db.session.project_root)?.sessionArtifactsDir(db.session.session_id);
+	if (!root) return [];
 	const removed: string[] = [];
 	for (const path of walkArtifactFiles(root)) {
-		const name = path.slice(path.lastIndexOf("/") + 1);
+		const name = basename(path);
 		if (!/^[^/]+\.artifact\.\d+\.[0-9a-f-]{36}\.tmp$/u.test(name)) {
 			continue;
 		}
@@ -669,7 +671,7 @@ function cleanupArtifactStagingFiles(db: StorageReader): string[] {
 		const stat = lstatSync(path);
 		if (!stat.isFile() || stat.isSymbolicLink()) continue;
 		try {
-			execFileSync("/usr/bin/trash", [path]);
+			trashPaths([path]);
 			removed.push(path);
 		} catch (error) {
 			console.error("[nimblings] Failed to clean unreferenced artifact staging file after startup recovery", path, error);

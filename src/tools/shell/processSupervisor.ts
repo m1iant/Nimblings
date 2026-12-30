@@ -4,6 +4,7 @@ import { type Socket, createConnection } from "node:net";
 import { ShellOutputBuffer } from "./outputBuffer";
 import { ShellModelOutputBuffer } from "./modelOutputBuffer";
 import { ShellOutputRouter } from "./outputRouter";
+import { ShellOutputSpillWriter } from "./outputSpill";
 import { type ParsedReadiness, parseReadiness } from "./readiness";
 import type {
 	ManagedShellProcessSnapshot,
@@ -15,6 +16,8 @@ import type {
 	ShellExecInput,
 	ShellOutputChunkSink,
 	ShellOutputSnapshot,
+	ShellOutputSpillOptions,
+	ShellOutputSpillSnapshot,
 	ShellReadinessResult,
 	ShellSupervisorResult,
 	ShellSupervisorStatus,
@@ -52,6 +55,7 @@ export type ProcessSupervisorSpawnObserver = Readonly<{
 		process_ref: string | null;
 		command: string;
 		cwd: string | undefined;
+		managed_env?: Readonly<Record<string, string>>;
 	}>): ProcessSupervisorPreparedSpawn;
 }>;
 
@@ -62,6 +66,23 @@ export const SHELL_MODEL_OUTPUT_BYTES = 40 * 1024;
  * to color their output as in a console; a variable the command sets itself wins.
  * The model's text has the color codes removed.
  */
+export const MANAGED_SHELL_ENV_KEYS = [
+	"NIMBLINGS_SCRATCH_DIR",
+	"NIMBLINGS_RUN_DIR",
+] as const;
+
+export function extractManagedShellEnv(
+	env: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+	if (!env) return undefined;
+	const managed: Record<string, string> = {};
+	for (const key of MANAGED_SHELL_ENV_KEYS) {
+		const value = env[key];
+		if (typeof value === "string" && value.length > 0) managed[key] = value;
+	}
+	return Object.keys(managed).length > 0 ? managed : undefined;
+}
+
 export const SHELL_COLOR_ENVIRONMENT: Readonly<Record<string, string>> = {
 	FORCE_COLOR: "1",
 	CLICOLOR_FORCE: "1",
@@ -91,6 +112,9 @@ type ManagedProcessRecord = {
 	console: ShellOutputRouter["console"];
 	/** Both streams in arrival order without color codes, as the model reads them. */
 	output?: ShellModelOutputBuffer;
+	spill?: ShellOutputSpillWriter;
+	releasePin?: () => void;
+	stopPinWatch?: () => void;
 	startedAt: number;
 	status: ShellSupervisorStatus;
 	exit_code: number | null;
@@ -120,6 +144,7 @@ export function toolInvocationIdForShellProcessRef(processRef: string): string |
 export class ShellProcessSupervisor {
 	private readonly checkpointEnvironments = new WeakMap<ChildProcessWithoutNullStreams, Record<string, string>>();
 	private readonly checkpointFrozen = new Set<string>();
+	private readonly closedChildren = new WeakSet<ChildProcessWithoutNullStreams>();
 
 	/** Only an explicit offline-test capability calls this; no persistence is changed. */
 	async freezeForCheckpoint(processRef: string): Promise<ShellProcessCheckpoint> {
@@ -215,6 +240,8 @@ export class ShellProcessSupervisor {
 			cancellation?: ShellCancellationSignal;
 			/** Internal identity for the live console view; a foreground run has no managed process. */
 			processRef?: string;
+			spill?: ShellOutputSpillOptions;
+			acquireBackgroundPin?: () => () => void;
 		} = {},
 	): Promise<ShellSupervisorResult> {
 		const startedAt = this.now();
@@ -230,7 +257,14 @@ export class ShellProcessSupervisor {
 				startedAt,
 			);
 		}
-		const spawned = await this.spawnShell(input, startedAt, options.processRef);
+		const spawned = await this.spawnShell(
+			input,
+			startedAt,
+			options.processRef,
+			undefined,
+			options.spill,
+			options.acquireBackgroundPin,
+		);
 		if (!spawned.ok) return spawned.result;
 
 		const { child } = spawned;
@@ -289,8 +323,13 @@ export class ShellProcessSupervisor {
 					this.foregroundConsoles.delete(processRef);
 					this.foregroundDetachers.delete(processRef);
 				}
+				if (unconfirmed || !this.closedChildren.has(child)) {
+					spawned.markSpillIncomplete();
+				}
+				spawned.closeSpill();
 				const stdoutSnapshot = spawned.stdout.snapshot();
 				const stderrSnapshot = spawned.stderr.snapshot();
+				const spillSnapshot = spawned.spillSnapshot();
 				const cancellation =
 					stopReason === "host_closing" ? {
 						code: "shell_host_closing",
@@ -310,6 +349,7 @@ export class ShellProcessSupervisor {
 						stdout: stdoutSnapshot,
 						stderr: stderrSnapshot,
 						output: spawned.output.snapshot(),
+						spill: spillSnapshot,
 						timedOut: stopReason === "timeout",
 						error: unconfirmed ? {
 							code: "shell_close_unconfirmed",
@@ -325,6 +365,7 @@ export class ShellProcessSupervisor {
 					});
 				if (unconfirmed) {
 					const heldRef = processRef ?? this.nextObserverCleanupProcessRef(child.pid);
+					const releasePin = onceCallback(options.acquireBackgroundPin?.());
 					// The result owns the captured output now. Discard the buffers and drain
 					// future bytes without retaining them while this process handle is held.
 					spawned.discardOutput();
@@ -332,17 +373,25 @@ export class ShellProcessSupervisor {
 						foregroundUnconfirmed: true, process_ref: heldRef,
 						input: { command: input.command, cwd: input.cwd, shell: input.shell, mode: "foreground", output_limit: { max_stdout_bytes: 0, max_stderr_bytes: 0 } },
 						child, stdout: spawned.stdout, stderr: spawned.stderr, console: spawned.console,
+						releasePin,
 						startedAt, status: "running", exit_code: exitCode, signal,
 					};
 					this.terminalStops.delete(heldRef);
 					this.processes.set(heldRef, record);
+					const schedulePinRelease = this.createProcessTreePinReleaser(record);
 					child.once("close", (code, endedBy) => {
 						record.status = "exited"; record.exit_code = code; record.signal = endedBy;
-						if (this.processes.get(heldRef) === record) {
+						schedulePinRelease();
+						if (this.processes.get(heldRef) === record && !this.processTreeMayBeAlive(child)) {
 							this.processes.delete(heldRef);
 							this.terminalStops.add(heldRef);
 						}
 					});
+					if (this.closedChildren.has(child)) schedulePinRelease();
+				} else if (this.processTreeMayBeAlive(child)) {
+					// A foreground leader exited while children in its process group kept running: retain scratch pin until the group exits.
+					const releasePin = onceCallback(options.acquireBackgroundPin?.());
+					this.watchProcessTreeExit(child, releasePin);
 				}
 				resolve(result);
 			};
@@ -367,6 +416,7 @@ export class ShellProcessSupervisor {
 				if (timeout) clearTimeout(timeout);
 				this.foregroundConsoles.delete(processRef);
 				this.foregroundDetachers.delete(processRef);
+				const releasePin = onceCallback(options.acquireBackgroundPin?.());
 				const record: ManagedProcessRecord = {
 					process_ref: processRef,
 					input,
@@ -375,6 +425,8 @@ export class ShellProcessSupervisor {
 					stderr: spawned.stderr,
 					console: spawned.console,
 					output: spawned.output,
+					spill: spawned.spill,
+					releasePin,
 					startedAt,
 					status: "ready",
 					exit_code: null,
@@ -382,17 +434,24 @@ export class ShellProcessSupervisor {
 				};
 				this.terminalStops.delete(processRef);
 				this.processes.set(processRef, record);
+				const schedulePinRelease = this.createProcessTreePinReleaser(record);
 				child.once("close", (code, signal) => {
 					record.exit_code = code;
 					record.signal = signal;
 					record.status = "exited";
 					for (const listener of this.naturalExitListeners) listener();
+					schedulePinRelease();
 				});
 				child.once("error", () => {
 					record.status = "failed";
 					record.exit_code = null;
 					record.signal = null;
-					this.processes.delete(processRef);
+					if (!this.closedChildren.has(child)) record.spill?.markIncomplete();
+					record.spill?.close();
+					schedulePinRelease();
+					if (!this.processTreeMayBeAlive(child)) {
+						this.processes.delete(processRef);
+					}
 				});
 				resolve({
 					...this.resultFromSnapshots({
@@ -406,6 +465,7 @@ export class ShellProcessSupervisor {
 						stdout: spawned.stdout.snapshot(),
 						stderr: spawned.stderr.snapshot(),
 						output: spawned.output.snapshot(),
+						spill: spawned.spillSnapshot(),
 						timedOut: false,
 						readiness: { kind: "process_started", status: "ready" },
 					}),
@@ -429,7 +489,13 @@ export class ShellProcessSupervisor {
 
 	async startAsync(
 		input: ShellExecInput,
-		options: { processRef: string; cancellation?: ShellCancellationSignal; testCheckpoint?: ShellProcessCheckpoint },
+		options: {
+			processRef: string;
+			cancellation?: ShellCancellationSignal;
+			testCheckpoint?: ShellProcessCheckpoint;
+			spill?: ShellOutputSpillOptions;
+			acquireBackgroundPin?: () => () => void;
+		},
 	): Promise<ShellSupervisorResult> {
 		const preCancelled = shellCancellationReason(options.cancellation);
 		if (preCancelled) {
@@ -457,10 +523,13 @@ export class ShellProcessSupervisor {
 			startedAt,
 			options.processRef,
 			options.testCheckpoint,
+			options.spill,
+			options.acquireBackgroundPin,
 		);
 		if (!spawned.ok) return spawned.result;
 
 		const { child, stdout, stderr } = spawned;
+		const releasePin = onceCallback(options.acquireBackgroundPin?.());
 		const record: ManagedProcessRecord = {
 			process_ref: options.processRef,
 			input,
@@ -469,6 +538,8 @@ export class ShellProcessSupervisor {
 			stderr,
 			console: spawned.console,
 			output: spawned.output,
+			spill: spawned.spill,
+			releasePin,
 			startedAt,
 			status: "running",
 			exit_code: null,
@@ -476,18 +547,25 @@ export class ShellProcessSupervisor {
 		};
 		this.terminalStops.delete(record.process_ref);
 		this.processes.set(record.process_ref, record);
+		const schedulePinRelease = this.createProcessTreePinReleaser(record);
 
 		child.once("close", (code, signal) => {
 			record.exit_code = code;
 			record.signal = signal;
 			record.status = "exited";
 			for (const listener of this.naturalExitListeners) listener();
+			schedulePinRelease();
 		});
 		child.once("error", () => {
 			record.status = "failed";
 			record.exit_code = null;
 			record.signal = null;
-			this.processes.delete(record.process_ref);
+			if (!this.closedChildren.has(child)) record.spill?.markIncomplete();
+			record.spill?.close();
+			schedulePinRelease();
+			if (!this.processTreeMayBeAlive(child)) {
+				this.processes.delete(record.process_ref);
+			}
 		});
 
 		const readinessWait = this.waitForReadiness(record, readiness, spawned.readinessOutput);
@@ -516,6 +594,7 @@ export class ShellProcessSupervisor {
 				signal: stopResult.signal,
 				stdout: stopResult.stdout,
 				stderr: stopResult.stderr,
+				spill: stopResult.spill,
 				timedOut: false,
 				readiness: shellCancellationReadinessResult(
 					readiness,
@@ -537,6 +616,7 @@ export class ShellProcessSupervisor {
 				signal: stopResult.signal,
 				stdout: stopResult.stdout,
 				stderr: stopResult.stderr,
+				spill: stopResult.spill,
 				timedOut: readinessResult.status === "timeout",
 				readiness: readinessResult,
 				error: {
@@ -563,6 +643,7 @@ export class ShellProcessSupervisor {
 			signal: record.signal,
 			stdout: stdoutSnapshot,
 			stderr: stderrSnapshot,
+			spill: spawned.spillSnapshot(),
 			timedOut: false,
 			readiness: readinessResult,
 		});
@@ -610,6 +691,14 @@ export class ShellProcessSupervisor {
 				record.child.stdin.destroy();
 				record.child.stdout.destroy();
 				record.child.stderr.destroy();
+			}
+			if (!this.closedChildren.has(record.child)) {
+				record.spill?.markIncomplete();
+			}
+			record.spill?.close();
+			if (!this.processTreeMayBeAlive(record.child)) {
+				record.stopPinWatch?.();
+				record.releasePin?.();
 			}
 			this.processes.delete(processRef);
 			this.terminalStops.add(processRef);
@@ -694,6 +783,8 @@ export class ShellProcessSupervisor {
 		startedAt: number,
 		processRef?: string,
 		checkpoint?: ShellProcessCheckpoint,
+		spillOptions?: ShellOutputSpillOptions,
+		acquireBackgroundPin?: () => () => void,
 	): Promise<
 		| {
 				ok: true;
@@ -701,6 +792,10 @@ export class ShellProcessSupervisor {
 				stdout: ShellOutputBuffer;
 				stderr: ShellOutputBuffer;
 				output: ShellModelOutputBuffer;
+				spill?: ShellOutputSpillWriter;
+				markSpillIncomplete(): void;
+				closeSpill(): void;
+				spillSnapshot(): ShellOutputSpillSnapshot | undefined;
 				readinessOutput?: { stdout: ShellOutputBuffer; stderr: ShellOutputBuffer };
 				console: ShellOutputRouter["console"];
 				discardOutput(): void;
@@ -713,6 +808,16 @@ export class ShellProcessSupervisor {
 		// What the model reads: both streams in the order they arrived, head and tail kept,
 		// without color codes.
 		let output = checkpoint?.output ? ShellModelOutputBuffer.fromCheckpoint(checkpoint.output) : new ShellModelOutputBuffer(SHELL_MODEL_OUTPUT_BYTES, input.output_limit);
+		let spill = spillOptions
+			? new ShellOutputSpillWriter({
+					spillDir: spillOptions.spillDir,
+					fileId: spillOptions.fileId,
+					maxModelBytes: SHELL_MODEL_OUTPUT_BYTES,
+					outputLimit: input.output_limit,
+					maxSpillBytes: spillOptions.maxSpillBytes,
+					verifySpillDir: spillOptions.verifySpillDir,
+				})
+			: undefined;
 		let router = new ShellOutputRouter({
 			processRef,
 			checkpoint: checkpoint?.console,
@@ -726,12 +831,14 @@ export class ShellProcessSupervisor {
 		// A foreground run's ref only names its live console; observers see managed processes only.
 		const managedProcessRef = input.mode === "background" ? processRef : undefined;
 		let preparedSpawn: ProcessSupervisorPreparedSpawn | undefined;
+		const managedEnv = extractManagedShellEnv(input.env);
 		try {
 			preparedSpawn = this.spawnObserver?.prepareSpawn({
 				mode: input.mode,
 				process_ref: managedProcessRef ?? null,
 				command: input.command,
 				cwd: input.cwd,
+				...(managedEnv ? { managed_env: managedEnv } : {}),
 			});
 		} catch {
 			return {
@@ -781,13 +888,26 @@ export class ShellProcessSupervisor {
 		child.stdout.on("error", () => undefined);
 		child.stderr.on("error", () => undefined);
 		let childIoAttached = false;
-		const onStdout = (chunk: Buffer | string) => router.push("stdout", chunk);
-		const onStderr = (chunk: Buffer | string) => router.push("stderr", chunk);
-		const onOutputClose = () => {
+		const onStdout = (chunk: Buffer | string) => {
+			const raw = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+			spill?.pushBytes("stdout", raw);
+			router.push("stdout", raw);
+		};
+		const onStderr = (chunk: Buffer | string) => {
+			const raw = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+			spill?.pushBytes("stderr", raw);
+			router.push("stderr", raw);
+		};
+		const flushOutput = () => {
 			router.flush();
+			spill?.close();
 			if (!processRef) return;
 			try { this.consoleOutputSink?.({ process_ref: processRef, console: router.console.state() }); }
 			catch { /* Console persistence must not change the command's result. */ }
+		};
+		const onOutputClose = () => {
+			this.closedChildren.add(child);
+			flushOutput();
 		};
 		const attachChildIo = () => {
 			if (childIoAttached) return;
@@ -847,6 +967,8 @@ export class ShellProcessSupervisor {
 					stdout,
 					stderr,
 					console: router.console,
+					spill,
+					acquireBackgroundPin,
 					startedAt,
 				});
 				observerStopProcessRef = retained.process_ref;
@@ -871,6 +993,9 @@ export class ShellProcessSupervisor {
 						},
 					};
 				}
+				retained.stopPinWatch?.();
+				retained.spill?.close();
+				retained.releasePin?.();
 				if (this.processes.get(retained.process_ref)?.child === child) {
 					this.processes.delete(retained.process_ref);
 				}
@@ -895,12 +1020,17 @@ export class ShellProcessSupervisor {
 			readinessOutput,
 			get stdout() { return stdout; }, get stderr() { return stderr; },
 			get output() { return output; }, get console() { return router.console; },
+			get spill() { return spill; },
+			markSpillIncomplete() { spill?.markIncomplete(); },
+			closeSpill() { spill?.close(); },
+			spillSnapshot() { return spill?.snapshot(); },
 			discardOutput() {
-				onOutputClose();
+				flushOutput();
 				child.stdout.off("data", onStdout); child.stderr.off("data", onStderr);
 				child.off("close", onOutputClose);
 				stdout = new ShellOutputBuffer(0); stderr = new ShellOutputBuffer(0);
 				output = new ShellModelOutputBuffer(0, { max_stdout_bytes: 0, max_stderr_bytes: 0 });
+				spill = undefined;
 				router = new ShellOutputRouter({ consoleBytes: 0, plain: () => undefined });
 				child.stdout.resume(); child.stderr.resume();
 			},
@@ -1264,6 +1394,7 @@ export class ShellProcessSupervisor {
 		stdout: ShellOutputSnapshot;
 		stderr: ShellOutputSnapshot;
 		output?: ShellOutputSnapshot;
+		spill?: ShellOutputSpillSnapshot;
 		timedOut: boolean;
 		readiness?: ShellReadinessResult;
 		error?: ShellSupervisorResult["error"];
@@ -1280,6 +1411,7 @@ export class ShellProcessSupervisor {
 			stdout: input.stdout,
 			stderr: input.stderr,
 			...(input.output ? { output: input.output } : {}),
+			...(input.spill ? { spill: input.spill } : {}),
 			timed_out: input.timedOut,
 			duration_ms: this.now() - input.startedAt,
 			readiness: input.readiness,
@@ -1311,7 +1443,7 @@ export class ShellProcessSupervisor {
 		child: ChildProcessWithoutNullStreams,
 		timeoutMs: number,
 	): Promise<void> {
-		if (this.childIsClosed(child)) return Promise.resolve();
+		if (this.closedChildren.has(child)) return Promise.resolve();
 		return new Promise((resolve) => {
 			const timeout = setTimeout(() => {
 				child.off("close", onClose);
@@ -1362,9 +1494,12 @@ export class ShellProcessSupervisor {
 		stdout: ShellOutputBuffer;
 		stderr: ShellOutputBuffer;
 		console: ShellOutputRouter["console"];
+		spill?: ShellOutputSpillWriter;
+		acquireBackgroundPin?: () => () => void;
 		startedAt: number;
 	}): ManagedProcessRecord {
 		const processRef = this.nextObserverCleanupProcessRef(input.child.pid);
+		const releasePin = onceCallback(input.acquireBackgroundPin?.());
 		const record: ManagedProcessRecord = {
 			process_ref: processRef,
 			input: input.input,
@@ -1372,6 +1507,8 @@ export class ShellProcessSupervisor {
 			stdout: input.stdout,
 			stderr: input.stderr,
 			console: input.console,
+			spill: input.spill,
+			releasePin,
 			startedAt: input.startedAt,
 			status: this.childIsClosed(input.child) ? "exited" : "running",
 			exit_code: input.child.exitCode,
@@ -1379,17 +1516,64 @@ export class ShellProcessSupervisor {
 		};
 		this.terminalStops.delete(processRef);
 		this.processes.set(processRef, record);
+		const schedulePinRelease = this.createProcessTreePinReleaser(record);
 		input.child.once("close", (code, signal) => {
 			record.exit_code = code;
 			record.signal = signal;
 			record.status = "exited";
+			schedulePinRelease();
 		});
 		input.child.once("error", () => {
 			record.status = "failed";
 			record.exit_code = null;
 			record.signal = null;
+			if (!this.closedChildren.has(input.child)) record.spill?.markIncomplete();
+			record.spill?.close();
+			schedulePinRelease();
 		});
+		if (this.closedChildren.has(input.child)) schedulePinRelease();
 		return record;
+	}
+
+	/**
+	 * Releases a managed process's scratch pin only once the entire owned process group
+	 * has exited, not merely when the shell leader closes its pipes.
+	 */
+	private createProcessTreePinReleaser(record: ManagedProcessRecord): () => void {
+		let stopWatch: (() => void) | undefined;
+		record.stopPinWatch = () => {
+			stopWatch?.();
+			stopWatch = undefined;
+		};
+		const finish = () => {
+			stopWatch = undefined;
+			record.releasePin?.();
+			if (record.foregroundUnconfirmed && this.processes.get(record.process_ref) === record) {
+				this.processes.delete(record.process_ref);
+				this.terminalStops.add(record.process_ref);
+			}
+		};
+		return () => {
+			if (stopWatch) return;
+			stopWatch = this.watchProcessTreeExit(record.child, finish);
+		};
+	}
+
+	private watchProcessTreeExit(
+		child: ChildProcessWithoutNullStreams,
+		onExited: () => void,
+	): (() => void) | undefined {
+		if (!this.processTreeMayBeAlive(child)) {
+			onExited();
+			return undefined;
+		}
+		const pollTimer = setInterval(() => {
+			if (this.processTreeMayBeAlive(child)) return;
+			clearInterval(pollTimer);
+			onExited();
+		}, 25);
+		pollTimer.unref?.();
+		return () => clearInterval(pollTimer);
 	}
 
 	private nextObserverCleanupProcessRef(pid: number | undefined): string {
@@ -1454,10 +1638,22 @@ function emptySnapshot(): ShellOutputSnapshot {
 function snapshottedOutput(record: ManagedProcessRecord): {
 	stdout: ShellOutputSnapshot;
 	stderr: ShellOutputSnapshot;
+	spill?: ShellOutputSpillSnapshot;
 } {
+	const spill = record.spill?.snapshot();
 	return {
 		stdout: record.stdout.snapshot(),
 		stderr: record.stderr.snapshot(),
+		...(spill ? { spill } : {}),
+	};
+}
+
+function onceCallback(fn?: () => void): () => void {
+	let called = false;
+	return () => {
+		if (called) return;
+		called = true;
+		fn?.();
 	};
 }
 

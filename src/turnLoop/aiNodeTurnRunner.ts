@@ -151,6 +151,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 			nodeTasksSettled!: boolean;
 			contextSettled!: boolean;
 			consecutiveArgumentRetries!: number;
+			consecutiveLengthTruncations!: number;
 			limitState!: AINodeTurnLimitState;
 			round!: AINodeTurnRound;
 			*initialize(): TurnPhaseGenerator<TurnPhaseResult<AINodeTurnResult>> {
@@ -188,6 +189,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 				// without text) go back to the model; a model that keeps repeating the
 				// same mistake must end the Turn instead of looping forever.
 				this.consecutiveArgumentRetries = 0;
+				this.consecutiveLengthTruncations = 0;
 				this.limitState = {
 					limits: resolveAINodeTurnRuntimeLimits(input.context.runtimeLimits),
 					modelCalls: input.context.initialModelCallCount ?? 0,
@@ -404,8 +406,28 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 						return { kind: "rebuild" };
 					}
 					round.nonFrameworkCalls = findNonFrameworkToolCalls(response);
-					if (round.nonFrameworkCalls.length > 0)
+					if (round.nonFrameworkCalls.length > 0) {
+						this.consecutiveLengthTruncations = 0;
 						return { kind: "tools" };
+					}
+					if (response.stop_reason === "length" && !findFrameworkToolCall(response)) {
+						this.consecutiveLengthTruncations += 1;
+						if (this.consecutiveLengthTruncations <= 3) {
+							this.toolResultFollowups.push(
+								markToolResultBatch(
+									{
+										toolId: AI_NODE_COMPLETE_TOOL_ID,
+										ok: false,
+										summary: "Previous response was truncated (stop_reason: length).",
+										modelText:
+											"Error: Your previous response was truncated because it reached the provider's maximum output token limit (stop_reason: length) before completing a tool call. Do not emit the entire long output in one response; split the work into smaller incremental steps (or write a small generator script) and continue.",
+									},
+									round.responseInput.context.modelCallId,
+								),
+							);
+							return { kind: "rebuild" };
+						}
+					}
 				}
 				const interpreted = (yield* wait(runner.interpretAINodeModelResponse(round.responseInput, response, this.limitState, round.request.tools?.map(tool => tool.id) ?? [])));
 				if (interpreted.kind === "retry_tool_result") {
@@ -417,6 +439,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 					return { kind: "rebuild" };
 				}
 				this.consecutiveArgumentRetries = 0;
+				this.consecutiveLengthTruncations = 0;
 				if (interpreted.kind === "failed" && response.error?.code === "provider_context_length") {
 					// The provider refused the context: summarise earlier history and retry, unless this call already followed a compaction.
 					if (!round.followedCompaction) {
@@ -788,6 +811,20 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 				listedToolIds,
 			);
 		}
+		if (response.stop_reason === "length") {
+			return {
+				kind: "failed",
+				diagnostics: [
+					{
+						code: "AI_NODE_OUTPUT_TRUNCATED",
+						message:
+							"Model output hit the provider maximum output token limit (stop_reason: length) repeatedly without completing a tool call.",
+					},
+				],
+				sourceRef: baseSource,
+				modelResponse: response,
+			};
+		}
 		const assistantText = modelFinalText(response);
 		if (assistantText) {
 			return {
@@ -1027,6 +1064,7 @@ function buildAINodeModelRequest(
 			graphNodeId: input.context.graphNodeId,
 			nodeLabel: input.node.label,
 			...(input.context.continuedFrom ? { continuedFrom: input.context.continuedFrom } : {}),
+			...(input.context.subgraphVisit ? { subgraphVisit: input.context.subgraphVisit } : {}),
 		} }),
 		...(input.context.nodeTasks ? { nodeTasks: input.context.nodeTasks } : {}),
 		// This visit message is the Turn input; child results follow their native tool calls.

@@ -1,5 +1,8 @@
-import { isConversationReopenNoticePendingSync } from "../conversations/conversationReopenPolicy";
-import { readCurrentRuntimeEpochSync } from "../sessions/sessionRuntimeLifecycle";
+import {
+	readFlowRunNoticeReopenBlockSync,
+	readNoticeCommandReopenBlockSync,
+	readNoticeSourceReopenBlockSync,
+} from "../conversations/conversationReopenPolicy";
 import { agentSpawnBackgroundSql } from "../../core";
 import { agentNoticeReportedSql } from "../agents/agentSpawnNoticeRule";
 import { readTeammateNoticeTurnBudgetSync } from "../agents/teammateNoticeTurnBudget";
@@ -13,6 +16,8 @@ import { conversationDeferredSql, readSessionKillInProgressSync } from "../sessi
 import { MAX_NOTICE_DELIVERIES, noticeCarrierCountsSql } from "../sqlite/schema/schemaNoticeCarrier";
 import { readUnresolvedRetryableTurnIdSync } from "../conversations/namedAgentTurn";
 import { readReminderNoticeFlowRunBlockSync } from "./reminderFlowPolicy";
+import { readUndeliveredRuntimeNoticesForTurnSync } from "./captainRuntimeNoticeFactOwner";
+import { readUndeliveredAgentSpawnNoticesForTurnSync } from "../agents/agentSpawnDeliveryFactOwner";
 import type { SessionDbHandle, StorageReader } from "../types";
 
 export type BackgroundOwnerFact = { kind: "captain" | "teammate"; conversation_id: string; teammate_id?: string };
@@ -127,26 +132,60 @@ export function readBackgroundNoticeFactsSync(source: StorageReader): Background
 	`).all() as SourceRow[];
 	if (!rows.length) return [];
 	const killing = readSessionKillInProgressSync(source), execution = readSessionExecutionStateSync(source);
-	const epoch = readCurrentRuntimeEpochSync(source);
-	const conversations = new Map<string, { reopen: boolean; room: ReturnType<typeof readConversationRoomSync>; held: boolean; budget?: ReturnType<typeof readTeammateNoticeTurnBudgetSync>; running: boolean; resumeTurnId?: string }>();
+	const conversations = new Map<string, {
+		room: ReturnType<typeof readConversationRoomSync>;
+		held: boolean;
+		budget?: ReturnType<typeof readTeammateNoticeTurnBudgetSync>;
+		running: boolean;
+		runningTurnId?: string;
+		inTurnRuntimeKeys?: Set<string>;
+		inTurnSpawnKeys?: Set<string>;
+		resumeTurnId?: string;
+	}>();
 	return rows.map(row => {
 		let current = conversations.get(row.conversation_id);
 		if (!current) {
+			const runningTurn = source.sqlite.prepare(
+				"SELECT turn_id FROM turns WHERE conversation_id=? AND status NOT IN ('completed','failed','cancelled','interrupted') ORDER BY created_at DESC LIMIT 1",
+			).get(row.conversation_id) as { turn_id: string } | undefined;
 			current = {
-				reopen: isConversationReopenNoticePendingSync(source, row.conversation_id),
 				room: readConversationRoomSync(source, row.conversation_id),
 				held: readCommandQueueStateSync(source, `conversation:${row.conversation_id}`).held,
 				resumeTurnId: readUnresolvedRetryableTurnIdSync(source, row.conversation_id),
 				...(row.actor_kind === "teammate" ? { budget: readTeammateNoticeTurnBudgetSync(source, row.conversation_id) } : {}),
-				running: Boolean(source.sqlite.prepare("SELECT 1 FROM turns WHERE conversation_id=? AND status NOT IN ('completed','failed','cancelled','interrupted') LIMIT 1").get(row.conversation_id)),
+				running: Boolean(runningTurn),
+				...(runningTurn ? { runningTurnId: runningTurn.turn_id } : {}),
 			}; conversations.set(row.conversation_id, current);
 		}
+		const isInTurnInjectable = (() => {
+			if (row.command_id || !current.runningTurnId || row.source_kind === "flow") return false;
+			if (row.source_kind === "spawn") {
+				current.inTurnSpawnKeys ??= new Set(
+					readUndeliveredAgentSpawnNoticesForTurnSync(source, current.runningTurnId).map((n) => n.agent_spawn_id),
+				);
+				return current.inTurnSpawnKeys.has(row.notice_key);
+			}
+			current.inTurnRuntimeKeys ??= new Set(
+				readUndeliveredRuntimeNoticesForTurnSync(source, current.runningTurnId).map((n) => n.notice_id),
+			);
+			return current.inTurnRuntimeKeys.has(row.notice_key);
+		})();
 		const reasons: BackgroundNoticeReason[] = [], exhausted = !row.counted && row.attempts >= MAX_NOTICE_DELIVERIES;
 		if (exhausted) reasons.push({ kind: "delivery_exhausted" });
 		else {
 			if (killing) reasons.push({ kind: "kill" });
 			if (row.stop_held) reasons.push({ kind: "stop" });
-			if (current.reopen && epoch) reasons.push({ kind: "reopen", epoch_id: epoch.epoch_id, conversation_id: row.conversation_id, waiting_for: "message_or_resume" });
+			const reopen = row.command_id
+				? readNoticeCommandReopenBlockSync(source, { input_item_id: row.input_item_id })
+				: row.source_kind === "flow"
+					? readFlowRunNoticeReopenBlockSync(source, row.source_id, row.conversation_id)
+					: readNoticeSourceReopenBlockSync(source, {
+						kind: row.source_kind,
+						source_id: row.source_id,
+						conversation_id: row.conversation_id,
+						established_event_seq: row.established_event_seq,
+					});
+			if (reopen) reasons.push({ kind: "reopen", epoch_id: reopen.epoch_id, conversation_id: row.conversation_id, waiting_for: "message_or_resume" });
 			const flowRun = row.source_kind === "reminder" ? readReminderNoticeFlowRunBlockSync(source, row.notice_key) : undefined;
 			if (flowRun) reasons.push({ kind: "flow", ...flowRun });
 			const interrupt = row.command_id
@@ -156,10 +195,10 @@ export function readBackgroundNoticeFactsSync(source: StorageReader): Background
 					: readNoticeSourceInterruptBlockSync(source, { kind: row.source_kind, source_id: row.source_id, conversation_id: row.conversation_id, established_event_seq: row.established_event_seq });
 			if (interrupt || current.resumeTurnId) reasons.push({ kind: "interrupt", ...(interrupt ? { command_id: interrupt.command_id } : {}), ...(current.resumeTurnId ? { resume_turn_id: current.resumeTurnId } : {}) });
 			if (current.room.kind !== "none") reasons.push({ kind: "node_room", flow_run_id: current.room.flow_run_id, room_state: current.room.kind });
-			if (!row.command_id && current.budget?.reached) reasons.push({ kind: "turn_limit", used: current.budget.used, limit: current.budget.limit });
-			if (current.held) reasons.push({ kind: "queue_held" });
+			if (!isInTurnInjectable && !row.command_id && current.budget?.reached) reasons.push({ kind: "turn_limit", used: current.budget.used, limit: current.budget.limit });
+			if (!isInTurnInjectable && current.held) reasons.push({ kind: "queue_held" });
 			if (execution.status === "paused") reasons.push({ kind: "session_paused" });
-			if (current.running) reasons.push({ kind: "reply_running" });
+			if (!isInTurnInjectable && current.running) reasons.push({ kind: "reply_running" });
 			if (!reasons.length) reasons.push({ kind: row.command_id ? "queued" : "waiting_delivery" });
 		}
 		return {

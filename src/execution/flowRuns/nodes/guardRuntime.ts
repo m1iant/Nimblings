@@ -12,7 +12,7 @@ import {
 	type JsonValue,
 	safeStringPrefix,
 } from "../../../core";
-import type { GraphNode, GraphDefinition } from "../../../graph";
+import { visibleVariablesForNode, type GraphNode, type GraphDefinition } from "../../../graph";
 import {
 	createGuardRunner,
 	type GuardCheckResult,
@@ -33,7 +33,7 @@ import {
 	type TypeScriptExecutionService,
 } from "../../../typescriptExecution";
 import { DEFAULT_RUNTIME_LIMITS } from "../../constants";
-import { readFlowRunVariableValues } from "./flowVariableValues";
+import { readScopedFlowRunVariableValues } from "./flowVariableValues";
 import type { ExecutionIdSource, ExecutionLimits } from "../../types";
 import { locateNodeException } from "./nodeException";
 
@@ -167,6 +167,7 @@ export function typeScriptGuardExecutor(input: {
 		const id =
 			input.deps.ids?.next("guard_typescript") ??
 			`guard_typescript_${input.nodeRunId}`;
+		const visible = visibleVariablesForNode(input.node, input.graph.contract.variables);
 		const outcome = await runSessionGuard(
 			input.deps.db,
 			() =>
@@ -174,19 +175,17 @@ export function typeScriptGuardExecutor(input: {
 					code: checker.code,
 					operationRef: { typescriptExecutionId: id, operationId: id },
 					compileBindings: {
-						variables: input.graph.contract.variables.map(({ name, type }) => ({
-							name,
+						variables: visible.map(({ localName, type }) => ({
+							name: localName,
 							type,
 						})),
-						readableVariables: input.graph.contract.variables.map(
-							(variable) => variable.name,
-						),
+						readableVariables: visible.map((variable) => variable.localName),
 						writableVariables: [],
 					},
 					handoffText: context.controlHandoffText,
 					handoffValue: context.controlHandoffValue,
 					inputs: typeScriptInputsFromGuardContext(context),
-					variableSnapshot: readFlowRunVariableValues(input.deps.db, input.flowRunId),
+					variableSnapshot: readScopedFlowRunVariableValues(input.deps.db, input.flowRunId, input.node),
 					timeoutMs: checker.timeout_ms,
 				}),
 			{

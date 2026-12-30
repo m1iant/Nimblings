@@ -157,6 +157,8 @@ export function nodeSummary(node: ObjectValue): ObjectValue {
 					},
 				}
 			: {}),
+		...(node.subgraph_origin ? { subgraph_origin: node.subgraph_origin } : {}),
+		...(node.subgraph_boundary ? { subgraph_boundary: node.subgraph_boundary } : {}),
 	};
 }
 

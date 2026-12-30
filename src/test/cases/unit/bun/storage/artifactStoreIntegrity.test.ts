@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import {
 	existsSync,
 	readdirSync,
@@ -16,6 +17,7 @@ import {
 	createGraphWithSnapshot,
 	createNodeRun,
 	createSessionDbHandle,
+	openSessionDbSync,
 	getArtifactTextSync,
 	getArtifactSync,
 	isNormalizedArtifactId,
@@ -182,7 +184,8 @@ describe("ArtifactStore durability and integrity", () => {
 			bytes: new Uint8Array([2]),
 			storage_preference: "file",
 		});
-		const root = resolve(db.session.project_root, ".nimblings", "artifacts");
+		const root = ensureWorkspaceStoragePaths(db.session.project_root).sessionArtifactsDir(db.session.session_id);
+		expect(existsSync(join(db.session.project_root, ".nimblings", "artifacts"))).toBe(false);
 		for (const record of [explicit, generated]) {
 			expect(isNormalizedArtifactId(record.artifact_id)).toBe(true);
 			expect(record.storage_path).toBeDefined();
@@ -190,6 +193,29 @@ describe("ArtifactStore durability and integrity", () => {
 			expect(descendant).not.toBe("");
 			expect(descendant.startsWith("..")).toBe(false);
 			expect(isAbsolute(descendant)).toBe(false);
+		}
+	});
+
+	it("isolates identical file Artifact IDs in two Sessions of one workspace", async () => {
+		const first = await openTempSessionDb();
+		const project = first.session.project_root;
+		const second = openSessionDbSync({ project_root: project, session_id: "second" }).db;
+		try {
+			for (const [db, text] of [[first, "first"], [second, "second"]] as const) {
+				const record = await publishTestArtifact(db, {
+					artifact_id: "artifact_shared",
+					artifact_kind: "test.identity",
+					mime: "text/plain",
+					bytes: new TextEncoder().encode(text),
+					storage_preference: "file",
+				});
+				const root = ensureWorkspaceStoragePaths(project).sessionArtifactsDir(db.session.session_id);
+				expect(record.storage_path).toBe(join(root, "sh", "artifact_shared.artifact"));
+			}
+			expect(getArtifactTextSync(first, "artifact_shared")).toBe("first");
+			expect(getArtifactTextSync(second, "artifact_shared")).toBe("second");
+		} finally {
+			second.close();
 		}
 	});
 
@@ -907,7 +933,7 @@ function artifactAdmissionSnapshot(db: SessionDbHandle): {
 }
 
 function artifactTreeEntries(db: SessionDbHandle): string[] {
-	const root = join(db.session.project_root, ".nimblings", "artifacts");
+	const root = ensureWorkspaceStoragePaths(db.session.project_root).sessionArtifactsDir(db.session.session_id);
 	if (!existsSync(root)) return [];
 	const entries: string[] = [];
 	const visit = (directory: string) => {

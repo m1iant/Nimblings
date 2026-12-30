@@ -1,3 +1,4 @@
+import { withReplayCliHome } from "./replayCliHome";
 import { readAsyncDeskFacts } from "./scenarioAsyncDeskChecks";
 import { readBusyBoundary, readBusyTeammateFacts, type BusyBoundaries } from "./scenarioBusyTeammateFacts";
 import { evaluateBusyTeammate } from "./scenarioBusyTeammateChecks";
@@ -189,7 +190,7 @@ export async function checkScenarios(argv: readonly string[]) {
                       finally { await output.close(); }
                     }
                   }
-                  let asyncDeskFacts;
+                  let asyncDeskFacts: ReturnType<typeof readAsyncDeskFacts> | undefined;
                   if (scenario === "example-4-async-desk") {
                     const { Database } = await import("bun:sqlite");
                     const db = new Database(resolve(input.binding.owned_paths.session, "sessions", `${controller.currentState.session_id}.sqlite`), { readonly: true });
@@ -227,5 +228,5 @@ export async function checkScenarios(argv: readonly string[]) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  process.exitCode = await checkScenarios(process.argv.slice(2));
+  process.exitCode = await withReplayCliHome(() => checkScenarios(process.argv.slice(2)));
 }

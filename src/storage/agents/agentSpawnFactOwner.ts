@@ -49,6 +49,7 @@ export type AdmitAgentChildRoundInput = {
 		parent_actor_id: string;
 		teammate_id?: string;
 		conversation_id: string;
+		title?: string;
 		created_at: string;
 	};
 	spawn: SpawnAgentChildInput;

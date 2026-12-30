@@ -65,14 +65,16 @@ class CapturingAdapter extends FakeProviderAdapter {
 function fixture() {
 	const root = mkdtempSync(join(tmpdir(), "nimblings-settings-apply-"));
 	fixtures.push(root);
+	const globalDir = join(root, "global");
 	const input = {
 		workspaceRoot: join(root, "workspace"),
 		skillUserHome: join(root, "home"),
-		globalConfigPath: join(root, "global.json"),
+		globalConfigPath: join(globalDir, "config.json"),
 		port: 0,
 		liveProviderCalls: false,
 	};
 	mkdirSync(input.workspaceRoot, { recursive: true });
+	mkdirSync(globalDir, { recursive: true });
 	writeFileSync(input.globalConfigPath, "{}");
 	return { ...input, root };
 }

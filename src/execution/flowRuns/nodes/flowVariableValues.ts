@@ -1,7 +1,8 @@
 import type { JsonObject, JsonValue } from "../../../core";
-import { parseJsonValue, type SessionDbHandle, type StorageReader } from "../../../storage";
+import { projectVariableSnapshotForNode, type GraphNode } from "../../../graph";
+import { parseJsonValue, type StorageReader } from "../../../storage";
 
-/** A Flow's set variable values by name (unset ones are absent), optionally only the named ones. */
+/** A Flow's set variable values by storage name (unset ones are absent), optionally only the named ones. */
 export function readFlowRunVariableValues(
 	db: StorageReader,
 	flowRunId: string,
@@ -25,4 +26,19 @@ export function readFlowRunVariableValues(
 		}
 	}
 	return result;
+}
+
+/**
+ * Read the Flow's set variables projected into `node`'s local variable scope:
+ * root nodes see only root variables (never private `sg__*` keys); expanded
+ * subgraph nodes see only their own declared variables under local names.
+ */
+export function readScopedFlowRunVariableValues(
+	db: StorageReader,
+	flowRunId: string,
+	node: GraphNode,
+	selectedLocalNames?: ReadonlySet<string>,
+): JsonObject {
+	const storageValues = readFlowRunVariableValues(db, flowRunId);
+	return projectVariableSnapshotForNode(node, storageValues, selectedLocalNames);
 }

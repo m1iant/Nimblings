@@ -86,6 +86,91 @@ const IncomingContractSchema: z.ZodType<GraphIncomingContract> =
 			.strict(),
 	]);
 
+const GraphNodeSubgraphOriginSchema = z
+	.object({
+		call_site_id: z.string().min(1),
+		call_path: z.array(z.string().min(1)).min(1),
+		parent_call_site_id: z.string().min(1).optional(),
+		source_graph_id: z.string().min(1),
+		source_preview_id: z.string().min(1),
+		source_snapshot_id: z.string().min(1),
+		source_graph_name: z.string().min(1),
+		source_node_id: GraphLocalIdSchema,
+		source_node_label: z.string().min(1).optional(),
+		end_relay: z.literal(true).optional(),
+	})
+	.strict();
+
+const GraphNodeSubgraphTargetVariableSchema = z
+	.object({
+		local_name: GraphLocalIdSchema,
+		storage_name: GraphLocalIdSchema,
+		type: z.enum(["string", "number", "boolean", "json"]),
+		initial: jsonValueSchema.optional(),
+	})
+	.strict();
+
+const GraphNodeSubgraphBoundarySchema = z.discriminatedUnion("role", [
+	z
+		.object({
+			role: z.literal("enter"),
+			call_site_id: z.string().min(1),
+			call_path: z.array(z.string().min(1)).min(1),
+			parent_call_site_id: z.string().min(1).optional(),
+			target_graph_id: z.string().min(1),
+			target_preview_id: z.string().min(1),
+			target_snapshot_id: z.string().min(1),
+			target_graph_name: z.string().min(1),
+			variable_scope_mode: z.enum(["visit", "run"]),
+			target_variables: z.array(GraphNodeSubgraphTargetVariableSchema),
+			nested_reset_variables: z
+				.array(
+					z
+						.object({
+							storage_name: GraphLocalIdSchema,
+							initial: jsonValueSchema.optional(),
+						})
+						.strict(),
+				)
+				.optional(),
+			has_prepare: z.boolean(),
+		})
+		.strict(),
+	z
+		.object({
+			role: z.literal("exit"),
+			call_site_id: z.string().min(1),
+			call_path: z.array(z.string().min(1)).min(1),
+			parent_call_site_id: z.string().min(1).optional(),
+			target_graph_id: z.string().min(1),
+			target_preview_id: z.string().min(1),
+			target_snapshot_id: z.string().min(1),
+			target_graph_name: z.string().min(1),
+			has_receive: z.boolean(),
+		})
+		.strict(),
+]);
+
+const GraphSubgraphCallRecordSchema = z
+	.object({
+		call_site_id: z.string().min(1),
+		call_path: z.array(z.string().min(1)).min(1),
+		parent_call_site_id: z.string().min(1).optional(),
+		label: z.string().min(1).optional(),
+		target_graph_id: z.string().min(1),
+		target_preview_id: z.string().min(1),
+		target_snapshot_id: z.string().min(1),
+		target_graph_name: z.string().min(1),
+		target_graph_hash: z.string().min(1),
+		enter_node_id: GraphLocalIdSchema,
+		exit_node_id: GraphLocalIdSchema,
+		member_node_ids: z.array(GraphLocalIdSchema),
+		variable_scope_mode: z.enum(["visit", "run"]),
+		publish_outputs: z.boolean(),
+		variable_map: z.record(GraphLocalIdSchema, GraphLocalIdSchema),
+	})
+	.strict();
+
 const BaseNodeSchema = z
 	.object({
 		graph_node_id: GraphLocalIdSchema,
@@ -96,6 +181,10 @@ const BaseNodeSchema = z
 		input_guard: inputGuardConfigSchema.optional(),
 		output_guard: outputGuardConfigSchema.optional(),
 		ability_request: requestedAbilityPolicySchema.optional(),
+		inherited_ability_requests: z.array(requestedAbilityPolicySchema).optional(),
+		subgraph_origin: GraphNodeSubgraphOriginSchema.optional(),
+		subgraph_boundary: GraphNodeSubgraphBoundarySchema.optional(),
+		variable_scope: z.record(GraphLocalIdSchema, GraphLocalIdSchema).optional(),
 	})
 	.strict();
 
@@ -120,6 +209,7 @@ const OutputNodeConfigSchema = z
 	.object({
 		title: z.string().min(1).optional(),
 		format: z.enum(["plain_text", "markdown", "json"]).optional(),
+		subgraph_return: z.boolean().optional(),
 	})
 	.strict()
 	.optional()
@@ -179,6 +269,18 @@ const ToolNodeConfigSchema = z
 	})
 	.strict();
 
+const GraphCallNodeConfigSchema = z
+	.object({
+		graph_preview_id: z.string().min(1),
+		reads_variables: z.array(GraphLocalIdSchema).optional(),
+		writes_variables: z.array(GraphLocalIdSchema).optional(),
+		prepare: z.string().min(1).optional(),
+		receive: z.string().min(1).optional(),
+		variable_scope: z.enum(["visit", "run"]).optional(),
+		publish_outputs: z.boolean().optional(),
+	})
+	.strict();
+
 export const GraphNodeSchema = z.discriminatedUnion("kind", [
 	BaseNodeSchema.extend({
 		kind: z.literal("StartNode"),
@@ -216,6 +318,10 @@ export const GraphNodeSchema = z.discriminatedUnion("kind", [
 	BaseNodeSchema.extend({
 		kind: z.literal("ToolNode"),
 		config: ToolNodeConfigSchema,
+	}).strict(),
+	BaseNodeSchema.extend({
+		kind: z.literal("GraphCall"),
+		config: GraphCallNodeConfigSchema,
 	}).strict(),
 ]);
 
@@ -271,6 +377,7 @@ export const GraphPayloadSchema = z
 		contract: GraphContractSchema,
 		nodes: z.array(GraphNodeSchema).min(1),
 		edges: z.array(GraphEdgeSchema),
+		subgraph_calls: z.array(GraphSubgraphCallRecordSchema).optional(),
 	})
 	.strict();
 

@@ -17,7 +17,7 @@ beforeAll(async () => { workspace = await mkdtemp(join(tmpdir(), "nimblings-do-c
 afterAll(async () => { await rm(workspace, { recursive: true, force: true }); });
 
 const point = (owner = "doer") => ({ owner, requirement: "requirements/request.md:3", problem: `Repair the ${owner}'s unmet requirement` });
-const pass = { verdict: "pass", points: [], report_path: ".nimblings/work/result/validation.md" };
+const pass = { verdict: "pass", points: [], report_path: "@run/in/result/validation.md" };
 const revise = { verdict: "revise", points: [point(), point("checker")], report_path: "review/requirements-gap.md" };
 const validationSchema = {
 	type: "object", required: ["verdict", "points"], additionalProperties: false,

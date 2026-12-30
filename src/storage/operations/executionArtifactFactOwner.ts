@@ -107,8 +107,8 @@ export function completeTypeScriptExecutionInTx(
 			| "unknown";
 		result?: JsonValue;
 		diagnostics?: JsonValue;
-		/** A TypeScriptNode's variable writes, in order; kept so a continued Run can restore them. */
-		variable_writes?: readonly { name: string; value: JsonValue }[];
+		/** A TypeScriptNode's variable writes (and SubgraphEnter unsets), in order; kept so a continued Run can restore them. */
+		variable_writes?: readonly ({ name: string; value: JsonValue } | { name: string; unset: true })[];
 		terminal_at?: string;
 	},
 ): void {
@@ -135,7 +135,13 @@ export function completeTypeScriptExecutionInTx(
 					: stableJson(input.diagnostics)
 				: stableJson(input.diagnostics ?? { code: input.outcome }),
 			input.outcome === "success" && input.variable_writes
-				? stableJson(input.variable_writes.map((write) => ({ name: write.name, value: write.value })))
+				? stableJson(
+						input.variable_writes.map((write) =>
+							"unset" in write
+								? { name: write.name, unset: true }
+								: { name: write.name, value: write.value },
+						),
+					)
 				: null,
 			input.typescript_execution_id,
 		);
@@ -451,7 +457,7 @@ export function publishAcceptedInputArtifactInTx(
 	return artifact;
 }
 
-function publishArtifactRecordInTx(
+export function publishArtifactRecordInTx(
 	tx: StorageTransaction,
 	input: PublishArtifactInput,
 ): { artifact_id: string; sha256: string; size_bytes: number } {

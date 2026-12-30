@@ -1,8 +1,12 @@
+import { createFileSystemToolHandlers, createScratchDirectoryManager } from "../../../../../tools";
+import { readArtifactBytesSync } from "../../../../../storage";
 import { prepareSessionRuntimeStartup } from "../../../../../storage";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { testTime } from "../../../../support/common/testTime";
 
 import { createCaptainEffectivePolicy } from "../../../../../server/captain/captainToolSet";
 import {
@@ -11,8 +15,12 @@ import {
 	createGraphFixtureBuilder,
 } from "../../../../support";
 import {
+	createAINodeExecutionServices,
 	createInMemoryFlowRunModelCancellationRegistry,
 } from "../../../../../execution";
+import type { ModelStreamEvent } from "../../../../../model";
+import { FakeProviderAdapter } from "../../../../support/fakes/modelProviderFake";
+import { ensureCaptainSessionFacts } from "../../../../../server";
 import type { GuardRunner } from "../../../../../guards";
 import {
 	completeNodeWithoutResult,
@@ -1074,3 +1082,312 @@ async function listNodeRuns(db: SessionDbHandle, flowRunId: string) {
 function parseJson(value: string | null): unknown {
 	return value === null ? undefined : JSON.parse(value);
 }
+
+it("seals ShellNode files and forwards the same artifact ID to the next shell", async () => {
+	const db = await openTempSessionDb();
+	const scratchManager = createScratchDirectoryManager();
+	try {
+		await persistCompiledGraph(
+			db,
+			"version_run_files",
+			createGraphFixtureBuilder()
+				.start("s")
+				.shellNode("a", {
+					command: 'printf hello > "$NIMBLINGS_RUN_DIR/out/file.txt"',
+					cwd: process.cwd(),
+					timeout_ms: testTime(3_000),
+				})
+				.shellNode("b", {
+					command:
+						'test ! -w "$NIMBLINGS_RUN_DIR/in" && cat "$NIMBLINGS_RUN_DIR/in/file.txt"',
+					cwd: process.cwd(),
+					timeout_ms: testTime(3_000),
+					output_guard: enumOutputGuard(["hello"]),
+				})
+				.end("e")
+				.edge("sa", "s", "a")
+				.edge("ab", "a", "b")
+				.edge("be", "b", "e")
+				.build(),
+		);
+		const services = createCurrentTestFlowServices({
+			db,
+			scratchManager,
+			ids: createDeterministicIdSource("files"),
+			extraHandlers: createForegroundRealShellToolHandlers({ scratchManager }),
+		});
+		const { flowRunId } = await services.flowRunService.startGraphVersionRun({
+			graphVersionId: "version_run_files",
+			clientCommandId: "run_files",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await services.drainSchedulerUntilIdle({ flowRunId })).terminalStatus,
+		).toBe("succeeded");
+		const links = db.sqlite
+			.prepare(
+				"SELECT artifact_id,node_result_id FROM artifact_links WHERE node_result_id IS NOT NULL",
+			)
+			.all() as { artifact_id: string; node_result_id: string }[];
+		expect(links).toHaveLength(2);
+		expect(links[0].artifact_id).toBe(links[1].artifact_id);
+		expect(links[0].artifact_id).not.toBe(links[0].node_result_id);
+		expect(
+			Buffer.from(
+				readArtifactBytesSync(db, links[0].artifact_id) ?? [],
+			).toString(),
+		).toBe("hello");
+		const prior = db.sqlite
+			.prepare("SELECT node_run_id FROM node_runs WHERE graph_node_id='b'")
+			.get() as { node_run_id: string };
+		const continued = await services.flowRunService.startGraphVersionRun({
+			graphVersionId: "version_run_files",
+			clientCommandId: "continue_files",
+			requestedBy: { actorId: "actor_captain" },
+			continueFromNodeRunId: prior.node_run_id,
+		});
+		expect(continued.status).toBe("accepted");
+		expect(
+			(
+				await services.drainSchedulerUntilIdle({
+					flowRunId: continued.flowRunId,
+				})
+			).terminalStatus,
+		).toBe("succeeded");
+		expect(
+			db.sqlite
+				.prepare(
+					"SELECT l.artifact_id FROM node_runs n JOIN node_results r USING(node_run_id) JOIN artifact_links l USING(node_result_id) WHERE n.flow_run_id=?",
+				)
+				.all(continued.flowRunId),
+		).toEqual([{ artifact_id: links[0].artifact_id }]);
+	} finally {
+		scratchManager.disposeAll();
+	}
+});
+
+it("collects both branches through a TypeScript join and disambiguates identical filenames", async () => {
+	const db = await openTempSessionDb();
+	const scratchManager = createScratchDirectoryManager();
+	try {
+		const graph = createGraphFixtureBuilder()
+			.start("start")
+			.typeScriptNode("fork", {
+				code: 'return JSON.stringify({a:"go",b:"go"});',
+			})
+			.shellNode("left", {
+				command: 'printf left > "$NIMBLINGS_RUN_DIR/out/name"',
+			})
+			.shellNode("right", {
+				command: 'printf right > "$NIMBLINGS_RUN_DIR/out/name"',
+			})
+			.typeScriptNode("join", { code: 'return "joined";' })
+			.shellNode("check", {
+				command: 'cat "$NIMBLINGS_RUN_DIR"/in/*',
+				output_guard: enumOutputGuard(["leftright", "rightleft"]),
+			})
+			.end("end")
+			.edge("sf", "start", "fork")
+			.edge("fa", "fork", "left")
+			.edge("fb", "fork", "right")
+			.edge("aj", "left", "join", { input_name: "a" })
+			.edge("bj", "right", "join", { input_name: "b" })
+			.edge("jc", "join", "check")
+			.edge("ce", "check", "end")
+			.build();
+		await persistCompiledGraph(db, "version_join_files", graph);
+		const services = createCurrentTestFlowServices({
+			db,
+			scratchManager,
+			ids: createDeterministicIdSource("joinfiles"),
+			extraHandlers: createForegroundRealShellToolHandlers({ scratchManager }),
+		});
+		const { flowRunId } = await services.flowRunService.startGraphVersionRun({
+			graphVersionId: "version_join_files",
+			clientCommandId: "join_files",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await services.drainSchedulerUntilIdle({ flowRunId })).terminalStatus,
+		).toBe("succeeded");
+		expect(
+			db.sqlite
+				.prepare(
+					"SELECT DISTINCT l.artifact_id FROM node_runs n JOIN node_results r USING(node_run_id) JOIN artifact_links l USING(node_result_id) WHERE n.graph_node_id='check'",
+				)
+				.all(),
+		).toHaveLength(2);
+	} finally {
+		scratchManager.disposeAll();
+	}
+});
+
+it("rejects symbolic links when sealing without publishing partial outputs", async () => {
+	const db = await openTempSessionDb();
+	const scratchManager = createScratchDirectoryManager();
+	try {
+		await persistCompiledGraph(
+			db,
+			"unsafe_output",
+			createGraphFixtureBuilder()
+				.start("start")
+				.shellNode("emit", {
+					command: 'cd "$NIMBLINGS_RUN_DIR/out" && echo valid > a && ln -s a b',
+				})
+				.end("end")
+				.edge("sa", "start", "emit")
+				.edge("ae", "emit", "end")
+				.build(),
+		);
+		const services = createCurrentTestFlowServices({
+			db,
+			scratchManager,
+			ids: createDeterministicIdSource("unsafe"),
+			extraHandlers: createForegroundRealShellToolHandlers({ scratchManager }),
+		});
+		const { flowRunId } = await services.flowRunService.startGraphVersionRun({
+			graphVersionId: "unsafe_output",
+			clientCommandId: "unsafe_run",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await services.drainSchedulerUntilIdle({ flowRunId })).terminalStatus,
+		).toBe("failed");
+		expect(
+			db.sqlite
+				.prepare(
+					"SELECT artifact_id FROM artifacts WHERE artifact_kind LIKE 'run.output/%'",
+				)
+				.all(),
+		).toEqual([]);
+	} finally {
+		scratchManager.disposeAll();
+	}
+});
+
+it("reads each round's distinct @run/in log across multiple failing test-fix iterations", async () => {
+	const db = await openTempSessionDb();
+	await ensureCaptainSessionFacts(db, undefined, undefined);
+	const scratchManager = createScratchDirectoryManager();
+	const workDir = mkdtempSync(join(tmpdir(), "nimblings-multiround-log-"));
+	writeFileSync(join(workDir, "round.txt"), "0");
+	const announcedPaths: string[] = [];
+	const observedLogs: string[] = [];
+
+	const seenNodeRuns = new Set<string>();
+
+	class MultiRoundLogAdapter extends FakeProviderAdapter {
+		override async *stream(
+			input: Parameters<FakeProviderAdapter["stream"]>[0],
+		): AsyncIterable<ModelStreamEvent> {
+			const items = input.request.input;
+			const nodeRunId = input.request.provenance.node_run_id ?? "";
+			if (!seenNodeRuns.has(nodeRunId)) {
+				seenNodeRuns.add(nodeRunId);
+				const joined = items.map((item) => item.text).join("\n");
+				const matches = [...joined.matchAll(/Full log: (@run\/in\/fix-tests\/\S+)/g)];
+				const latest = matches.at(-1)?.[1];
+				if (!latest) {
+					throw new Error(`Expected announced @run/in log path in visit input: ${joined}`);
+				}
+				announcedPaths.push(latest);
+				yield {
+					kind: "tool_call_completed" as const,
+					tool_call: {
+						tool_call_id: `read-${announcedPaths.length}`,
+						tool_id: "tool:file.read",
+						arguments_json: { path: latest },
+					},
+				};
+				yield {
+					kind: "completed" as const,
+					response: { status: "completed" as const, stop_reason: "tool_calls" as const },
+				};
+				return;
+			}
+			const toolResults = items.filter((item) => item.kind === "tool_result");
+			const lastTool = toolResults.at(-1);
+			if (!lastTool) throw new Error("Expected file.read tool result");
+			observedLogs.push(lastTool.text);
+			yield {
+				kind: "tool_call_completed" as const,
+				tool_call: {
+					tool_call_id: `complete-${observedLogs.length}`,
+					tool_id: "tool:ai_node.complete",
+					arguments_json: { text: `fixed round ${observedLogs.length}` },
+				},
+			};
+			yield {
+				kind: "completed" as const,
+				response: { status: "completed" as const, stop_reason: "tool_calls" as const },
+			};
+		}
+	}
+
+	try {
+		const graph = createGraphFixtureBuilder()
+			.start("start")
+			.shellNode("tests_1", {
+				cwd: workDir,
+				nonzero_exit: "result",
+				command: [
+					'r=$(($(cat round.txt) + 1)); printf "%s" "$r" > round.txt',
+					'if [ "$r" -ge 3 ]; then echo "PASS"; exit 0; fi',
+					'mkdir -p "$NIMBLINGS_RUN_DIR/out/fix-tests"',
+					'f="$(mktemp "$NIMBLINGS_RUN_DIR/out/fix-tests/test-XXXXXX")"',
+					'printf "FAIL round-%s-unique-error\\n" "$r" > "$f"',
+					'echo "Full log: @run/in/fix-tests/$(basename "$f")"',
+					'grep -E "FAIL" "$f" | head -n 30',
+					"exit 1",
+				].join("; "),
+			})
+			.decisionNode("route_1", {
+				code: 'return (ctx.handoffText ?? "").includes("PASS") ? "pass" : "fail";',
+			})
+			.typeScriptNode("msg_1", {
+				code: 'return ctx.handoffText ?? "";',
+			})
+			.aiNode("fix_1", {
+				context_mode: "fresh",
+				initial_prompt: "Read the announced @run/in log path and complete.",
+			})
+			.end("done")
+			.edge("s_t", "start", "tests_1")
+			.edge("t_r", "tests_1", "route_1")
+			.edge("r_d", "route_1", "done", { condition: { kind: "decision_case", value: "pass" } })
+			.edge("r_m", "route_1", "msg_1", { condition: { kind: "decision_case", value: "fail" } })
+			.edge("m_f", "msg_1", "fix_1")
+			.edge("f_t", "fix_1", "tests_1")
+			.build();
+		await persistCompiledGraph(db, "version_multiround_logs", graph);
+		const services = createAINodeExecutionServices({
+			db,
+			scratchManager,
+			ids: createDeterministicIdSource("multiround"),
+			model: { provider_id: "fake", model_id: "deterministic" },
+			adapter: new MultiRoundLogAdapter(),
+			extraHandlers: [
+				...createForegroundRealShellToolHandlers({ scratchManager }),
+				...createFileSystemToolHandlers({ defaultCwd: workDir }),
+			],
+		});
+		const { flowRunId } = await services.flowRunService.startGraphVersionRun({
+			graphVersionId: "version_multiround_logs",
+			clientCommandId: "multiround_run",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await services.drainSchedulerUntilIdle({ flowRunId })).terminalStatus,
+		).toBe("succeeded");
+		expect(announcedPaths).toHaveLength(2);
+		expect(announcedPaths[0]).not.toBe(announcedPaths[1]);
+		expect(observedLogs).toHaveLength(2);
+		expect(observedLogs[0]).toContain("FAIL round-1-unique-error");
+		expect(observedLogs[0]).not.toContain("FAIL round-2-unique-error");
+		expect(observedLogs[1]).toContain("FAIL round-2-unique-error");
+		expect(observedLogs[1]).not.toContain("FAIL round-1-unique-error");
+	} finally {
+		scratchManager.disposeAll();
+		rmSync(workDir, { recursive: true, force: true });
+	}
+});

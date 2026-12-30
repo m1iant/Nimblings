@@ -35,13 +35,22 @@ const confirming = (kind: "stop" | "kill", over: Partial<Extract<SessionStopFlow
 const noop = () => undefined;
 
 describe("left Session controls: Pause/Continue, Stop and Kill", () => {
-	it("shows Pause Session, Stop and Kill on a running Session, all usable", () => {
+	it("shows Pause Session, Stop and Kill on a running Session, all usable as icon buttons with hover tooltips", () => {
 		const html = renderShell(sessionPage());
 		expect(html).toContain("Pause Session");
+		expect(html).toContain('aria-label="Pause Session"');
+		expect(html).toContain("session-control-icon-btn");
+		expect(html).toContain('<span class="sr-only">Pause Session</span>');
 		const stop = button(html, "session-stop") as string;
 		const kill = button(html, "session-kill") as string;
 		expect(stop).toContain(">Stop<");
+		expect(stop).toContain('aria-label="Stop"');
+		expect(stop).toContain('title="Stop —');
+		expect(stop).toContain("session-control-icon-btn");
 		expect(kill).toContain(">Kill<");
+		expect(kill).toContain('aria-label="Kill"');
+		expect(kill).toContain('title="Kill —');
+		expect(kill).toContain("session-control-icon-btn");
 		expect(stop).not.toContain("disabled");
 		expect(stop).not.toMatch(/class="[^"]*\bdanger\b/);
 		expect(kill).not.toContain("disabled");

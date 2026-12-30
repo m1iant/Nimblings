@@ -49,11 +49,11 @@ function tempDir(prefix: string): string {
 describe("resend project adapter configuration", () => {
 	function projectConfig(value: unknown): string {
 		const root = tempDir("nimblings-resend-project-config-");
-		const global = join(root, "isolated-global.json");
-		writeFileSync(global, "{}\n");
-		vi.stubEnv("NIMBLINGS_GLOBAL_CONFIG_PATH", global);
+		const isolatedHome = tempDir("nimblings-resend-home-");
+		writeFileSync(join(isolatedHome, "config.json"), "{}\n");
+		vi.stubEnv("NIMBLINGS_HOME", isolatedHome);
 		mkdirSync(join(root, ".nimblings"));
-		writeFileSync(join(root, ".nimblings", "config.json"), JSON.stringify(value));
+		writeFileSync(join(root, ".nimblings", "project.json"), JSON.stringify(value));
 		return root;
 	}
 
@@ -83,7 +83,7 @@ describe("resend project adapter configuration", () => {
 				usageCostRates: { currency: "USD", inputPerMillionTokens: 2, cachedInputPerMillionTokens: 0.2, outputPerMillionTokens: 8 },
 				requestTimeoutMs: 12345,
 			},
-			source: `project:${join(root, ".nimblings", "config.json")}`,
+			source: `project:${join(root, ".nimblings", "project.json")}`,
 		});
 	});
 
@@ -99,7 +99,7 @@ describe("resend project adapter configuration", () => {
 				usageCostRates: { currency: "USD", inputPerMillionTokens: 1, cachedInputPerMillionTokens: 0.1, outputPerMillionTokens: 4 },
 				requestTimeoutMs: 67890,
 			},
-			source: `project:${join(root, ".nimblings", "config.json")}`,
+			source: `project:${join(root, ".nimblings", "project.json")}`,
 		});
 	});
 });
@@ -308,7 +308,7 @@ describe("resend request body", () => {
 		expect(location.path).toBe("input.0.content.0.text");
 	});
 
-	it("keeps quotes, newlines, Chinese text and dollar signs literal", () => {
+	it("keeps quotes, newlines, Unicode text and dollar signs literal", () => {
 		const body: ResendBody = {
 			model: "gpt-6.1-sol",
 			instructions: 'Rule: "read first"\nthen $1 write',

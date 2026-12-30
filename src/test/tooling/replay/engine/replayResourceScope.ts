@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { lstat, mkdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -256,6 +256,7 @@ export class ReplayResourceScope {
 
 	buildToolEnvironment(
 		hostEnvironment: Readonly<Record<string, string | undefined>> = process.env,
+		managedEnvironment?: Readonly<Record<string, string>>,
 	): Readonly<Record<string, string>> {
 		const environment = Object.create(null) as Record<string, string>;
 		for (const name of HOST_ENVIRONMENT_ALLOWLIST) {
@@ -280,6 +281,44 @@ export class ReplayResourceScope {
 				writable: false,
 				configurable: false,
 			});
+		}
+		if (managedEnvironment) {
+			for (const [name, value] of Object.entries(managedEnvironment)) {
+				if (name !== "NIMBLINGS_SCRATCH_DIR" && name !== "NIMBLINGS_RUN_DIR") {
+					throw new Error(`Replay resource managed environment variable is not allowed: ${name}`);
+				}
+				if (
+					typeof value !== "string" ||
+					value.length === 0 ||
+					value.includes("\0") ||
+					!isAbsolute(value) ||
+					value.split(/[\\/]/).includes("..")
+				) {
+					throw new Error(`Replay resource managed environment path is invalid: ${name}`);
+				}
+				let stat: ReturnType<typeof lstatSync>;
+				try {
+					stat = lstatSync(value);
+				} catch {
+					throw new Error(`Replay resource managed environment path does not exist: ${name}`);
+				}
+				if (stat.isSymbolicLink() || !stat.isDirectory()) {
+					throw new Error(`Replay resource managed environment path must be a real directory: ${name}`);
+				}
+				const real = realpathSync(value);
+				if (
+					real === this.observedOwnedPaths.tmpdir ||
+					!pathIsWithin(this.observedOwnedPaths.tmpdir, real)
+				) {
+					throw new Error(`Replay resource managed environment path is outside granted tmpdir: ${name}`);
+				}
+				Object.defineProperty(environment, name, {
+					value: real,
+					enumerable: true,
+					writable: false,
+					configurable: false,
+				});
+			}
 		}
 		for (const grant of this.grantedPorts) {
 			if (!grant.environment_variable) continue;
@@ -311,7 +350,7 @@ export class ReplayResourceScope {
 		return {
 			prepareSpawn: (input) => {
 				this.assertSpawnAllowed(input.cwd, allowedRootIds);
-				const environment = this.buildToolEnvironment(hostEnvironment);
+				const environment = this.buildToolEnvironment(hostEnvironment, input.managed_env);
 				return {
 					environment,
 					spawned: (control) => {

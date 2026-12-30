@@ -210,7 +210,7 @@ describe("Fresh AppServer Conversation page", () => {
 			conversation_id: "conversation_own_question", input_item_id: "input_own_question",
 			turn_id: "turn_own_question", created_at: "2026-10-19T00:00:01.000Z",
 		});
-		const question = `## Automatic edits stopped; choose the next step\n\nReason for stopping: **BLOCKED**。\nCurrent section: S02.\n\n${"- Option description.\n".repeat(400)}`;
+		const question = `## Automatic edits stopped; choose the next step\n\nReason for stopping: **BLOCKED**.\nCurrent section: S02.\n\n${"- Option description.\n".repeat(400)}`;
 		expect(question.length).toBeGreaterThan(3000);
 		startModelCall(db, { model_call_id: "model_own_question", turn_id: "turn_own_question",
 			provider_id: "fixture", model_id: "deterministic", created_at: "2026-10-19T00:00:02.000Z" });

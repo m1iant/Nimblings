@@ -3,15 +3,20 @@ import {
 	preflightAndCompileTypeScript,
 	type TypeScriptCompileBindings,
 	type TypeScriptDiagnostic,
+	type TypeScriptExecutionKind,
 } from "../typescriptExecution";
 import { type GraphDiagnostic, graphError } from "./definition/diagnostics";
+import { parseDraftGraphStrict } from "./definition/schema";
 import { hashGraphPayload } from "./revisionIdentity";
 import type {
 	DraftGraph,
 	GraphEdge,
 	GraphNode,
 	GraphContract,
+	GraphSubgraphCallRecord,
 } from "./definition/types";
+import { expandGraphCalls } from "./subgraph/expand";
+import { visibleVariablesForNode } from "./subgraph/variableScope";
 import {
 	type TeammateResolutionCapability,
 	type GraphActorContext,
@@ -24,6 +29,8 @@ export type CompiledGraph = {
 	contract: GraphContract;
 	nodes: GraphNode[];
 	edges: GraphEdge[];
+	subgraph_calls?: GraphSubgraphCallRecord[];
+	authored_draft_graph?: DraftGraph;
 	graph_hash: string;
 };
 
@@ -33,6 +40,7 @@ export type CompileGraphInput = {
 	draft: DraftGraph;
 	actor: GraphActorContext;
 	projectRoot: string;
+	rootGraphId?: string;
 };
 
 export type CompileGraphResult =
@@ -43,7 +51,32 @@ export async function compileGraph(
 	input: CompileGraphInput,
 	deps: GraphCompileDeps = {},
 ): Promise<CompileGraphResult> {
-	const validation = await validateDraftGraph(input, deps);
+	const parsed = parseDraftGraphStrict(input.draft);
+	if (!parsed.ok) {
+		return { ok: false, diagnostics: parsed.diagnostics };
+	}
+	const authoredDraft = parsed.value;
+	const hasGraphCall = authoredDraft.nodes.some((node) => node.kind === "GraphCall");
+
+	let draftToValidate: DraftGraph = authoredDraft;
+	let subgraphCalls: GraphSubgraphCallRecord[] = [];
+	if (hasGraphCall) {
+		const expanded = await expandGraphCalls({
+			draft: authoredDraft,
+			subgraphResolver: deps.subgraphResolver,
+			rootGraphId: input.rootGraphId,
+		});
+		if (!expanded.ok) {
+			return { ok: false, diagnostics: expanded.diagnostics };
+		}
+		draftToValidate = expanded.expanded;
+		subgraphCalls = expanded.subgraphCalls;
+	}
+
+	const validation = await validateDraftGraph(
+		{ ...input, draft: draftToValidate },
+		deps,
+	);
 	if (!validation.ok) return validation;
 
 	const typeScriptDiagnostics = compileEmbeddedTypeScript(validation.draft);
@@ -70,10 +103,12 @@ export async function compileGraph(
 		contract: resolvedContract.contract,
 		nodes: validation.draft.nodes,
 		edges: validation.draft.edges,
+		...(subgraphCalls.length > 0 ? { subgraph_calls: subgraphCalls } : {}),
 	};
 
 	const compiled: CompiledGraph = {
 		...payload,
+		...(hasGraphCall ? { authored_draft_graph: authoredDraft } : {}),
 		graph_hash: hashGraphPayload(payload),
 	};
 
@@ -82,16 +117,24 @@ export async function compileGraph(
 
 function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 	const diagnostics: GraphDiagnostic[] = [];
-	const variables = draft.contract.variables.map(({ name, type }) => ({
-		name,
-		type,
-	}));
-	const allVariableNames = variables.map((variable) => variable.name);
 
 	for (const [nodeIndex, node] of draft.nodes.entries()) {
+		const visible = visibleVariablesForNode(node, draft.contract.variables);
+		const variables = visible.map(({ localName, type }) => ({
+			name: localName,
+			type,
+		}));
+		const allVariableNames = variables.map((variable) => variable.name);
+
 		if (node.kind === "TypeScriptNode") {
 			const code = node.config.code;
-			const path = `$.nodes[${nodeIndex}].config.code`;
+			const boundary = node.subgraph_boundary;
+			const path =
+				boundary?.role === "enter"
+					? `$.nodes[${nodeIndex}].config.prepare`
+					: boundary?.role === "exit"
+						? `$.nodes[${nodeIndex}].config.receive`
+						: `$.nodes[${nodeIndex}].config.code`;
 			if (!code) {
 				diagnostics.push(
 					graphError(
@@ -100,6 +143,44 @@ function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 						`TypeScriptNode ${node.graph_node_id} requires config.code`,
 						{ ref: { graph_node_id: node.graph_node_id } },
 					),
+				);
+			} else if (boundary?.role === "enter") {
+				diagnostics.push(
+					...compileNodeTypeScript({
+						node,
+						kind: "subgraph_prepare",
+						code,
+						path,
+						bindings: {
+							variables,
+							readableVariables: node.config.reads_variables?.length
+								? node.config.reads_variables
+								: allVariableNames,
+							writableVariables: [],
+							targetVariables: boundary.target_variables.map((item) => ({
+								name: item.local_name,
+								type: item.type,
+							})),
+						},
+					}),
+				);
+			} else if (boundary?.role === "exit") {
+				diagnostics.push(
+					...compileNodeTypeScript({
+						node,
+						kind: "subgraph_receive",
+						code,
+						path,
+						bindings: {
+							variables,
+							readableVariables: node.config.reads_variables?.length
+								? node.config.reads_variables
+								: allVariableNames,
+							writableVariables: node.config.writes_variables?.length
+								? node.config.writes_variables
+								: allVariableNames,
+						},
+					}),
 				);
 			} else {
 				diagnostics.push(
@@ -160,7 +241,7 @@ function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 
 function compileNodeTypeScript(input: {
 	node: GraphNode;
-	kind: "node" | "decision" | "guard";
+	kind: TypeScriptExecutionKind;
 	code: string;
 	path: string;
 	bindings: TypeScriptCompileBindings;
@@ -182,15 +263,39 @@ function graphTypeScriptDiagnostic(
 	diagnostic: TypeScriptDiagnostic,
 ): GraphDiagnostic {
 	const sourceLocation = typeScriptSourceLocation(diagnostic.path);
+	const boundary = node.subgraph_boundary;
+	const origin = node.subgraph_origin;
+	const subject = boundary
+		? `GraphCall ${boundary.call_site_id} (${boundary.role === "enter" ? "prepare" : "receive"} -> ${boundary.target_graph_name} ${boundary.target_preview_id})`
+		: origin
+			? `${node.kind} ${node.graph_node_id} (subgraph ${origin.source_graph_name} ${origin.source_preview_id} node ${origin.source_node_id} at call ${origin.call_site_id})`
+			: `${node.kind} ${node.graph_node_id}`;
 	return graphError(
 		"GRAPH_COMPILE_INVALID",
 		path,
-		`${node.kind} ${node.graph_node_id} TypeScript failed: ${diagnostic.message}${sourceLocation}`,
+		`${subject} TypeScript failed: ${diagnostic.message}${sourceLocation}`,
 		{
 			ref: { graph_node_id: node.graph_node_id },
 			details: {
 				typescript_diagnostic_code: diagnostic.code,
 				...(diagnostic.path ? { typescript_source_path: diagnostic.path } : {}),
+				...(boundary
+					? {
+							call_site_id: boundary.call_site_id,
+							call_path: boundary.call_path,
+							target_graph_id: boundary.target_graph_id,
+							target_preview_id: boundary.target_preview_id,
+						}
+					: {}),
+				...(origin
+					? {
+							call_site_id: origin.call_site_id,
+							call_path: origin.call_path,
+							source_graph_id: origin.source_graph_id,
+							source_preview_id: origin.source_preview_id,
+							source_node_id: origin.source_node_id,
+						}
+					: {}),
 			},
 		},
 	);

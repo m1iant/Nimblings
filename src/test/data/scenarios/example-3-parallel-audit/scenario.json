@@ -1,7 +1,7 @@
 {
   "scenario_id": "example-3-parallel-audit",
   "title": "Offline Release Audit Desk",
-  "description": "Audit a small local product catalog with three parallel checks (data consistency, inventory summary, human-confirmed sampling) that join into one filterable release report.",
+  "description": "Audit a small local product catalog with three parallel checks (data consistency, inventory summary, human-confirmed sampling) that join into one filterable release report. [response-provenance:src/test/scenario-provenance/example-3-parallel-audit.json]",
   "classification": "large_visual_scenario",
   "input_state": "strict_ready",
   "workspace": {

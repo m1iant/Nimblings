@@ -76,9 +76,9 @@
     },
     {
       "entry_id": "response-captain-002-003",
-      "sha256": "aad06f18e4c450c90c90e91eecf5f96916ad2d9074fd2cc2e432eb3b8332694c",
+      "sha256": "9bacf3b586f63226a2b27a791b202b937b9a60b7b2c194f1594bdd27902bfb34",
       "classification": "modified",
-      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual Captain/2/3 request eab678b318ae440fbee40fced02a280aa92f2928d1a79f1eecee9f1e16ecff6e: correct returned Preview identity; preserve original build Guard and authorize minimal erased types; native missing-QA evidence failure, Input and QA-only reevaluation. Replacements split by behavioral node sections to preserve bounded strings. Replacements split by behavioral node sections to preserve bounded strings. Task102/3: remove the question node Teammate binding as authorized; keep first recovery option.",
+      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual Captain/2/3 request eab678b318ae440fbee40fced02a280aa92f2928d1a79f1eecee9f1e16ecff6e: correct returned Preview identity; preserve original build Guard and authorize minimal erased types; native missing-QA evidence failure, Input and QA-only reevaluation. Replacements split by behavioral node sections to preserve bounded strings. Replacements split by behavioral node sections to preserve bounded strings. Task102/3: remove the question node Teammate binding as authorized; keep first recovery option. Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
         "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",

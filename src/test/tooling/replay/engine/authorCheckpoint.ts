@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveGlobalNimblingsPaths } from "../../../../config";
 import { stableJson } from "../../../../storage";
 import { runtimeReferences } from "./runtimeReferenceManifest";
 import { scenarioResponseProvenance } from "./responseProvenance";
@@ -55,14 +56,17 @@ function treeDigest(root: string, skip: (name: string) => boolean = () => false)
 }
 function fingerprints(isolation?: Isolation): Fingerprints {
 	const userHome = isolation?.skill_user_home ?? homedir();
-	const config = isolation?.global_config_path ?? join(homedir(), ".nimblings", "config.json");
+	const globalPaths = resolveGlobalNimblingsPaths(
+		isolation?.skill_user_home ? { userHome: isolation.skill_user_home } : {},
+	);
+	const config = isolation?.global_config_path ?? globalPaths.configFile;
 	return {
 		product_sha256: treeDigest(join(sourceRoot, "src"), name => name === "test" || name.startsWith("test/")),
 		tooling_sha256: digest([treeDigest(join(sourceRoot, "src/test/tooling")), treeDigest(join(sourceRoot, "scripts")),
 			...["package.json", "bun.lock", "tsconfig.json"].map(name => hash(readFileSync(join(sourceRoot, name))))]),
 		environment_sha256: digest({ bun: process.versions.bun, arch: process.arch,
 			config: existsSync(config) ? hash(readFileSync(config)) : null,
-			skills: [".nimblings/skills", ".agents/skills", ".codex/skills"].map(path => treeDigest(join(userHome, path))) }),
+			skills: [globalPaths.skillsDir, join(userHome, ".agents/skills"), join(userHome, ".codex/skills")].map(path => treeDigest(path)) }),
 	};
 }
 function assertLocation(directory: string, binding: ReplayResourceRuntimeBinding, artifactDirectory: string) {
@@ -111,7 +115,7 @@ function vacuum(source: string, destination: string) {
 	const db = new Database(source, { readonly: true });
 	try { db.run("VACUUM INTO ?", [destination]); } finally { db.close(); }
 }
-function copyTree(source: string, destination: string, workspace = false, resourceRebind?: { old_tmpdir: string; new_tmpdir: string; preserved: string[] }) {
+function copyTree(source: string, destination: string, workspace = false, resourceRebind?: { old_tmpdir: string; new_tmpdir: string; preserved: string[] }, raw = false) {
 	mkdirSync(destination, { recursive: true });
 	const copy = (from: string, to: string) => {
 		const stat = lstatSync(from);
@@ -122,7 +126,7 @@ function copyTree(source: string, destination: string, workspace = false, resour
 		} else if (stat.isDirectory()) {
 			mkdirSync(to, { recursive: true });
 			for (const name of readdirSync(from)) {
-				if (workspace && from === source && [".git", ".nimblings"].includes(name) || /\.sqlite(?:-(?:wal|shm)|\.lock(?:-journal)?)$/.test(name)) continue;
+				if (workspace && from === source && name === ".git" || !raw && /\.sqlite(?:-(?:wal|shm)|\.lock(?:-journal)?)$/.test(name)) continue;
 				copy(join(from, name), join(to, name));
 			}
 			chmodSync(to, stat.mode & 0o777);
@@ -143,14 +147,14 @@ function copyTree(source: string, destination: string, workspace = false, resour
 						resourceRebind.preserved.push(path); return;
 					}
 				}
-				refuse("checkpoint_runtime_mismatch", `The restore target initial file differs：${path}`);
+				refuse("checkpoint_runtime_mismatch", `The restore target initial file differs: ${path}`);
 			}
-			if (from.endsWith(".sqlite")) vacuum(from, to); else copyFileSync(from, to);
+			if (!raw && from.endsWith(".sqlite")) vacuum(from, to); else copyFileSync(from, to);
 			chmodSync(to, stat.mode & 0o777);
 		} else refuse("checkpoint_path_invalid", "Checkpoints do not support live sockets or other special files");
 	};
 	for (const name of readdirSync(source)) {
-		if (workspace && [".git", ".nimblings"].includes(name) || /\.sqlite(?:-(?:wal|shm)|\.lock(?:-journal)?)$/.test(name)) continue;
+		if (workspace && name === ".git" || !raw && /\.sqlite(?:-(?:wal|shm)|\.lock(?:-journal)?)$/.test(name)) continue;
 		copy(join(source, name), join(destination, name));
 	}
 }
@@ -165,6 +169,19 @@ function inventory(root: string): Record<string, FileEntry> {
 	};
 	visit(root); return files;
 }
+export const CHECKPOINT_SCRATCH_STAGING_DIR = "checkpoint-scratch";
+
+function unlockTreeForRemoval(root: string) {
+	if (!existsSync(root)) return;
+	const walk = (target: string) => {
+		const stat = lstatSync(target);
+		if (!stat.isDirectory() || stat.isSymbolicLink()) return;
+		chmodSync(target, 0o700);
+		for (const name of readdirSync(target)) walk(join(target, name));
+	};
+	walk(root);
+}
+
 export function saveAuthorCheckpoint(input: {
 	directory: string; binding: ReplayResourceRuntimeBinding; artifact_directory: string; scenario: LoadedScenarioInput;
 	state: AuthorCheckpointState; ledger_path: string; run_id: string; session_id: string; n: number; isolation?: Isolation;
@@ -185,6 +202,10 @@ export function saveAuthorCheckpoint(input: {
 	try {
 		copyTree(input.binding.owned_paths.workspace, join(staging, "workspace"), true);
 		copyTree(input.binding.owned_paths.session, join(staging, "session"));
+		const scratchSource = join(input.binding.owned_paths.tmpdir, "nimblings-scratch");
+		if (input.state.takeovers?.length && existsSync(scratchSource)) {
+			copyTree(scratchSource, join(staging, "tmpdir", "nimblings-scratch"), false, undefined, true);
+		}
 		vacuum(input.ledger_path, join(staging, "replay-ledger.sqlite"));
 		mkdirSync(join(staging, "input"));
 		writeFileSync(join(staging, "input/scenario.json"), stableJson(input.scenario.scenario));
@@ -205,7 +226,7 @@ export function saveAuthorCheckpoint(input: {
 		writeFileSync(join(staging, "manifest.json"), JSON.stringify(manifest, null, 2), { mode: 0o600 });
 		renameSync(staging, directory);
 		return manifest;
-	} finally { if (existsSync(staging)) rmSync(staging, { recursive: true, force: true }); }
+	} finally { if (existsSync(staging)) { unlockTreeForRemoval(staging); rmSync(staging, { recursive: true, force: true }); } }
 }
 function relocateArtifacts(path: string, original: AuthorCheckpointManifest["original_roots"], roots: { workspace: string; session: string }) {
 	const old = { workspace: normalized(original.workspace), session: normalized(original.session) };
@@ -248,9 +269,24 @@ export function loadAuthorCheckpoint(input: {
 		refuse("checkpoint_prefix_mismatch", `The scenario/provenance/reference prefix hash changed (${fields.join(",")})`);
 	}
 	if (state.actions.pending_captain_previews.length) refuse("checkpoint_invalid", "The checkpoint has unfinished previews");
+	const savedScratch = join(directory, "tmpdir", "nimblings-scratch");
+	const needsManagedScratch = manifest.takeovers.some(
+		item => item.kind === "shell" && Boolean(
+			item.input.env?.NIMBLINGS_SCRATCH_DIR ||
+			item.input.env?.NIMBLINGS_RUN_DIR ||
+			item.environment.NIMBLINGS_SCRATCH_DIR ||
+			item.environment.NIMBLINGS_RUN_DIR,
+		),
+	);
+	if (needsManagedScratch && !existsSync(savedScratch)) {
+		refuse("checkpoint_invalid", "The checkpoint is missing saved managed temporary directories required for Shell takeover");
+	}
 	const resourceRebind = { old_tmpdir: manifest.original_roots.tmpdir, new_tmpdir: input.binding.owned_paths.tmpdir, preserved: [] as string[] };
 	copyTree(join(directory, "workspace"), input.binding.owned_paths.workspace, true, resourceRebind);
 	copyTree(join(directory, "session"), input.binding.owned_paths.session);
+	if (existsSync(savedScratch)) {
+		copyTree(savedScratch, join(input.binding.owned_paths.tmpdir, CHECKPOINT_SCRATCH_STAGING_DIR), false, undefined, true);
+	}
 	for (const name of readdirSync(join(input.binding.owned_paths.session, "sessions")).filter(name => name.endsWith(".sqlite"))) {
 		relocateArtifacts(join(input.binding.owned_paths.session, "sessions", name), manifest.original_roots, input.binding.owned_paths);
 	}

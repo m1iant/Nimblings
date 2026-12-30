@@ -128,9 +128,9 @@ describe("shell.exec handback_seconds", () => {
 		expect((finished as { structured?: Record<string, unknown> }).structured?.moved_to_background).toBeUndefined();
 	});
 
-	it("does not apply the two-minute default timeout to a command that has a handback time", () => {
+	it("does not apply the five-minute default timeout to a command that has a handback time", () => {
 		const base: ShellExecInput = { command: "x", mode: "foreground", output_limit: { max_stdout_bytes: 1, max_stderr_bytes: 1 } };
-		expect(withAgentShellDefaultTimeout(base, "captain_agent_tool_call").timeout_ms).toBe(120_000);
+		expect(withAgentShellDefaultTimeout(base, "captain_agent_tool_call").timeout_ms).toBe(300_000);
 		expect(withAgentShellDefaultTimeout({ ...base, handback_seconds: 300 }, "captain_agent_tool_call").timeout_ms).toBeUndefined();
 		expect(withAgentShellDefaultTimeout({ ...base, handback_seconds: 300, timeout_ms: 90_000 }, "captain_agent_tool_call").timeout_ms).toBe(90_000);
 	});

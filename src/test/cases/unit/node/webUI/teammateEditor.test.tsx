@@ -58,7 +58,7 @@ describe("Teammate editor", () => {
 		try {
 			const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(TeammateManagerPanel, { sessionId })));
 			expect(html).toContain("Edit Teammate definition model and reasoning effort");
-			expect(html).not.toContain("Change model and reasoning effort for this conversation");
+			expect(html).not.toContain("Change provider, model and reasoning effort for this conversation");
 			for (const match of html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)) expect(match[1]).not.toContain("<button");
 			expect(html).toContain('aria-label="Teammate model"');
 		} finally { client.clear(); }

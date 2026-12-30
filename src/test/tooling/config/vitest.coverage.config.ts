@@ -18,6 +18,7 @@ if (productionFiles.length === 0) {
 
 export default defineConfig({
 	test: {
+		setupFiles: ["src/test/support/common/isolatedNimblingsHome.ts"],
 		deps: {
 			interopDefault: true,
 			optimizer: {

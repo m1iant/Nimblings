@@ -157,7 +157,7 @@ export class RestartHostRun {
 		const start = workspaceHost ? startNimblingsWorkspaceServer : startNimblingsServer;
 		const host = await start({
 			workspaceRoot: this.workspaceRoot, sessionId: RESTART_SESSION_ID, port: 0, liveProviderCalls: false, generateSessionTitles: false,
-			globalConfigPath: join(this.taskDir, "global.json"), skillUserHome: join(this.taskDir, "home"),
+			globalConfigPath: join(this.taskDir, "global", "config.json"), skillUserHome: join(this.taskDir, "home"),
 			modelAdapters: [this.model], model: modelRef, graphGeneratorModel: modelRef,
 			...serverOptions,
 		});
@@ -270,7 +270,8 @@ export async function withRestartHost<T>(scenarioName: string, run: (restart: Re
 	let failure: unknown;
 	try {
 		mkdirSync(restart.workspaceRoot, { recursive: true });
-		writeFileSync(join(taskDir, "global.json"), "{}");
+		mkdirSync(join(taskDir, "global"), { recursive: true });
+		writeFileSync(join(taskDir, "global", "config.json"), "{}");
 		writeRestartTeammates(restart.workspaceRoot, (await restartScenario(scenarioName)).teammates ?? []);
 		result = await run(restart);
 	} catch (error) {

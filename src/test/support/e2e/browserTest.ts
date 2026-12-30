@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, type Page, type BrowserContext } from "@playwright/test";
+import "../common/isolatedNimblingsHome";
 import { openFdSentinels } from "./fdSentinels";
 
 type RouteOwner = Page | BrowserContext;

@@ -29,7 +29,8 @@ export async function handleSettingsRoute(
 		}
 	}
 	const isReconnect = segments.length === 3 && segments[1] === "mcp" && segments[2] === "reconnect";
-	if (!isReconnect && (
+	const isRefreshProviders = segments.length === 3 && segments[1] === "providers" && segments[2] === "refresh";
+	if (!isReconnect && !isRefreshProviders && (
 		segments.length !== 2 ||
 		!["global", "project", "apply"].includes(segments[1] ?? "")
 	))
@@ -38,12 +39,14 @@ export async function handleSettingsRoute(
 			message: "Settings route not found.",
 		});
 	const isApply = segments[1] === "apply";
-	if (method !== (isApply || isReconnect ? "POST" : "PUT"))
+	if (method !== (isApply || isReconnect || isRefreshProviders ? "POST" : "PUT"))
 		return jsonResponse(405, {
 			status: "error",
-			message: isApply || isReconnect
-				? "Applying settings or reconnecting MCP requires POST."
-				: "Settings changes require PUT.",
+			message: isRefreshProviders
+				? "Refreshing providers requires POST."
+				: isApply || isReconnect
+					? "Applying settings or reconnecting MCP requires POST."
+					: "Settings changes require PUT.",
 		});
 	const origin = singleHeader(request.headers.origin);
 	const host = singleHeader(request.headers.host);
@@ -86,6 +89,8 @@ export async function handleSettingsRoute(
 			200,
 			await (isReconnect
 				? service.reconnectMcp ? service.reconnectMcp(body) : Promise.reject(new SettingsServiceError(400, "MCP reconnect is unavailable on this host."))
+				: isRefreshProviders
+				? service.refreshProviders ? service.refreshProviders() : service.read()
 				: isApply
 				? service.apply(body)
 				: service.save(segments[1] === "global" ? "global" : "project", body)),

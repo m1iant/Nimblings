@@ -18,7 +18,8 @@
 }
 /* A named icon takes the pointer only to show its name on hover; clicks still reach the row or card. */
 .identity-avatar[title] { pointer-events: auto; }
-.tree-title > .identity-avatar { width: var(--tree-avatar-size, 30px); height: var(--tree-avatar-size, 30px); }
+.tree-title > .identity-avatar,
+.tree-person-avatar > .identity-avatar { width: var(--tree-avatar-size, 32px); height: var(--tree-avatar-size, 32px); }
 .tab-trigger > .identity-avatar { width: 26px; height: 26px; }
 .agent-heading > .identity-avatar { width: 36px; height: 36px; }
 .tool-kind .identity-avatar, .ai-node-teammate .identity-avatar,

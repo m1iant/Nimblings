@@ -167,6 +167,19 @@ describe("replay-watch retained Teammate files", () => {
 		expect(existsSync(resolve(retained, "application.txt"))).toBe(false);
 	});
 
+	it("restores same-named team and local files in separate directories", () => {
+		const source = workspace();
+		const retained = workspace();
+		for (const dir of ["teammates", "teammates.local"]) {
+			mkdirSync(resolve(source, ".nimblings", dir), { recursive: true });
+			writeFileSync(resolve(source, ".nimblings", dir, "writer.md"), dir);
+		}
+		restoreReplayWatchTeammates(retained, captureReplayWatchTeammates(source));
+		for (const dir of ["teammates", "teammates.local"]) {
+			expect(readFileSync(resolve(retained, ".nimblings", dir, "writer.md"), "utf8")).toBe(dir);
+		}
+	});
+
 	it("keeps a Scenario with no Teammate directory empty", async () => {
 		const source = workspace();
 		const retained = workspace();

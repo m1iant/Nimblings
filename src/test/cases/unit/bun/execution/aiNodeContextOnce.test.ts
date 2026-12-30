@@ -179,19 +179,20 @@ describe("AINode context: each thing once", () => {
 		try {
 			await f.run();
 			const node = f.adapter.requests[0]!;
-			// Size the first note against the actual fixed context, leaving a full
-			// budget-to-threshold gap before small followups cross the threshold.
-			// A fixed long note can overflow when tools grow, or fail to reach it when they shrink.
-			const limits = node.limits!;
-			const compactAt = modelCompactionThreshold(limits);
-			const headroom = modelRequestInputBudget(node) - compactAt;
-			const noteTokens = compactAt - estimateModelRequestInputTokens(node) - headroom;
-			expect(noteTokens).toBeGreaterThan(0);
-			const longNote = "word ".repeat(Math.floor((noteTokens * ESTIMATED_BYTES_PER_TOKEN) / "word ".length));
-			// One long note, then short ones: the conversation grows past the compaction point in steps smaller than
-			// the gap between that point and the input budget, so the compaction request still fits.
+			// Measure direct chat after a small probe. Node tools and tasks have a different fixed cost.
 			for (let index = 1; index <= 10 && compactions === 0; index += 1) {
-				expect(submitCommand(f.db, { command_type: "ainode.send_message", conversation_id: node.provenance.conversation_id!, client_command_id: `chat_note_${index}`, input: { text: `Note ${index}: ${index === 1 ? longNote : "word ".repeat(240)}` } }).kind).toBe("accepted");
+				let words = 240;
+				if (index === 2) {
+					const chat = f.adapter.requests.at(-1)!;
+					expect(chat.provenance.node_run_id).toBeUndefined();
+					const compactAt = modelCompactionThreshold(chat.limits!);
+					const headroom = modelRequestInputBudget(chat) - compactAt;
+					// Reserve half the threshold-to-budget gap for the tool result and short followups.
+					const noteTokens = compactAt - estimateModelRequestInputTokens(chat) - Math.floor(headroom / 2);
+					expect(noteTokens).toBeGreaterThan(0);
+					words = Math.floor((noteTokens * ESTIMATED_BYTES_PER_TOKEN) / "word ".length);
+				}
+				expect(submitCommand(f.db, { command_type: "ainode.send_message", conversation_id: node.provenance.conversation_id!, client_command_id: `chat_note_${index}`, input: { text: `Note ${index}: ${"word ".repeat(words)}` } }).kind).toBe("accepted");
 				await f.services.agentRuntime.drainReadyTurns();
 				await f.services.agentRuntime.waitForIdle();
 			}

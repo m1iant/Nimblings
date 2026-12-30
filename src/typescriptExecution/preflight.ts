@@ -92,6 +92,13 @@ type __NimblingsNodeContext<TReadableVariables, TWritableVariables> =
   __NimblingsBaseContext<TReadableVariables> & {
     readonly variables: __NimblingsVariableReader<TReadableVariables> & __NimblingsVariableWriter<TWritableVariables>
   }
+type __NimblingsSubgraphReceiveContext<TReadableVariables, TWritableVariables> =
+  __NimblingsNodeContext<TReadableVariables, TWritableVariables> & {
+    /** The subgraph's final Flow result value (string or JSON object). */
+    readonly result: any
+    /** Readable text of the subgraph's final Flow result. */
+    readonly resultText?: string
+  }
 `
 
 export type PreflightCompileResult =
@@ -309,13 +316,19 @@ function wrapSource(input: {
   const contextType =
     input.kind === 'node'
       ? '__NimblingsNodeContext<__NimblingsReadableVariables, __NimblingsWritableVariables>'
-      : '__NimblingsBaseContext<__NimblingsReadableVariables>'
+      : input.kind === 'subgraph_receive'
+        ? '__NimblingsSubgraphReceiveContext<__NimblingsReadableVariables, __NimblingsWritableVariables>'
+        : '__NimblingsBaseContext<__NimblingsReadableVariables>'
   const returnType =
     input.kind === 'node'
       ? 'string'
       : input.kind === 'decision'
         ? 'string | boolean'
-        : 'boolean | __NimblingsGuardCheckResult'
+        : input.kind === 'subgraph_prepare'
+          ? '__NimblingsSubgraphInitialVariables'
+          : input.kind === 'subgraph_receive'
+            ? '__NimblingsJsonValue'
+            : 'boolean | __NimblingsGuardCheckResult'
   const prefix = `${declarations}\nexport default async function __nimblingsGeneratedTypeScript(ctx: ${contextType}): Promise<${returnType}> {\n`
   return {
     source: `${prefix}${input.code}\n}\n`,
@@ -328,6 +341,7 @@ function variableTypeDeclarations(bindings?: TypeScriptCompileBindings): string 
     return [
       'type __NimblingsReadableVariables = Record<string, any>',
       'type __NimblingsWritableVariables = Record<string, any>',
+      'type __NimblingsSubgraphInitialVariables = Record<string, __NimblingsJsonValue>',
     ].join('\n')
   }
   const variablesByName = new Map(
@@ -336,10 +350,22 @@ function variableTypeDeclarations(bindings?: TypeScriptCompileBindings): string 
   const allNames = [...variablesByName.keys()]
   const readableNames = bindings.readableVariables ?? allNames
   const writableNames = bindings.writableVariables ?? allNames
+  const targetType = bindings.targetVariables
+    ? targetVariableMapType(bindings.targetVariables)
+    : 'Record<string, __NimblingsJsonValue>'
   return [
     `type __NimblingsReadableVariables = ${variableMapType(readableNames, variablesByName)}`,
     `type __NimblingsWritableVariables = ${variableMapType(writableNames, variablesByName)}`,
+    `type __NimblingsSubgraphInitialVariables = ${targetType}`,
   ].join('\n')
+}
+
+function targetVariableMapType(variables: readonly TypeScriptCompileVariable[]): string {
+  if (variables.length === 0) return 'Record<string, never>'
+  const entries = variables.map(
+    variable => `${JSON.stringify(variable.name)}?: ${typeScriptTypeForVariable(variable)}`,
+  )
+  return `{ ${entries.join('; ')} }`
 }
 
 function variableMapType(

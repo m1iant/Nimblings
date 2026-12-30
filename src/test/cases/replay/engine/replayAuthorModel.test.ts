@@ -1,4 +1,5 @@
-import { loadProjectConfig, resolveModelRuntimeConfig } from "../../../../config";
+import { withReplayCliHome } from "../../../tooling/replay/commands/replayCliHome";
+import { ensureWorkspaceStoragePaths, loadProjectConfig, resolveModelRuntimeConfig } from "../../../../config";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -342,14 +343,61 @@ describe("answer one exported authoring request", () => {
 });
 
 
+it("imports the replay backend without changing the caller home", () => {
+	const { directory } = fixture();
+	const result = spawnSync("bun", ["-e", `
+		const home = process.env.NIMBLINGS_HOME;
+		await import("./src/test/tooling/replay/engine/replayResourceSandboxBackend.ts");
+		if (process.env.NIMBLINGS_HOME !== home) throw new Error("home changed");
+	`], { env: { ...process.env, NIMBLINGS_HOME: directory }, encoding: "utf8" });
+	expect(result.status, result.stderr).toBe(0);
+});
+
+it("reads caller model settings during authoring without registering replay projects there", async () => {
+	const { directory } = fixture();
+	const caller = join(dirname(directory), "caller");
+	mkdirSync(caller);
+	vi.stubEnv("NIMBLINGS_HOME", caller);
+	const models = { default_provider_id: "openai", providers: { openai: {
+		model_id: "fixture-model", auth_source: "api_key",
+	} } };
+	writeFileSync(join(caller, "config.json"), JSON.stringify({ models }));
+	writeFileSync(
+		join(caller, "credentials.json"),
+		JSON.stringify({ version: 1, global: { providers: { openai: "synthetic-fixture-key" } } }),
+		{ mode: 0o600 },
+	);
+	let temporary: string | undefined;
+	await withReplayCliHome(async () => {
+		temporary = process.env.NIMBLINGS_HOME;
+		const paths = ensureWorkspaceStoragePaths(directory);
+		expect(paths.workspaceDir.startsWith(`${temporary}/workspaces/`)).toBe(true);
+		const generate = configuredAuthoringModel(directory, "captain", {
+			load_config: async input => {
+				const loaded = await loadProjectConfig(input);
+				const config = loaded.config.models;
+				if (!config.configured || !config.ok) throw new Error("missing model");
+				expect(config.config.providers.openai?.modelId).toBe("fixture-model");
+				expect(config.config.providers.openai?.apiKey).toBe("synthetic-fixture-key");
+				throw new Error("stop before provider call");
+			},
+		});
+		await expect(generate.generate({} as ModelRequest)).rejects.toThrow("stop before provider call");
+	}, { includeCredentials: true });
+	expect(process.env.NIMBLINGS_HOME).toBe(caller);
+	expect(existsSync(join(caller, "workspaces"))).toBe(false);
+	expect(temporary && existsSync(temporary)).toBe(false);
+});
+
 describe("configured authoring transport with an in-memory HTTP service", () => {
 	it.each(["completed body", "streamed parts", "native continuation", "HTTP failure"])("uses the product adapter and environment proxy once (%s)", async mode => {
 		const status = mode === "HTTP failure" ? 503 : 200;
 		const { directory, options } = fixture();
 		const resolved = resolveModelRuntimeConfig({ default_provider_id: "openai", providers: { openai: { model_id: "fixture-model", api_key: "synthetic-fixture-key", auth_source: "api_key", reasoning_effort: "high" } } });
 		if (!resolved.ok) throw new Error("Invalid fake model config");
-		// All config reads stay inside this test-owned root; no normal config or credentials.
-		const loaded = await loadProjectConfig({ projectRoot: directory, userHome: directory, globalConfigPath: join(directory, "missing-global.json") });
+		// All config reads stay inside test-owned dirs; no normal config or credentials.
+		const isolatedGlobalDir = join(mkdtempSync(join(tmpdir(), "nimblings-replay-global-")), "global");
+		const loaded = await loadProjectConfig({ projectRoot: directory, userHome: isolatedGlobalDir, globalConfigPath: join(isolatedGlobalDir, "config.json") });
 		loaded.config.models = { configured: true, ...resolved };
 		const loadConfig = vi.fn(async () => loaded);
 		vi.stubEnv("HTTPS_PROXY", "http://proxy.example.invalid");

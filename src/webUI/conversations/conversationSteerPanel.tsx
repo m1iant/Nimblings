@@ -8,6 +8,7 @@ import type {
 } from "../../server";
 import { readClient } from "../data/readClient";
 import { qk } from "../data/queryKeys";
+import { queueReadRetryDelay, shouldRetryQueueRead } from "./input/conversationInputTransport";
 
 /** Read one complete immutable snapshot, including pending inputs beyond delivered history. */
 export async function readConversationSteerPages(
@@ -61,7 +62,8 @@ export function useConversationSteers(
 		queryKey: qk.steerPage(params),
 		queryFn: readQueryFn(({ signal, readClient }) => readConversationSteerPages(params, signal, readClient.turnSteers)),
 		enabled: Boolean(conversationId),
-		retry: false,
+		retry: shouldRetryQueueRead,
+		retryDelay: queueReadRetryDelay,
 	});
 }
 

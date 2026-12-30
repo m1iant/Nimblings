@@ -1,7 +1,12 @@
 import type { ModelSelectionDTO } from "../../server";
-import { effortDisplayName, modelDisplayName } from "../../core";
+import {
+	effortDisplayName,
+	modelCompactDisplayName,
+	providerShortLabel,
+} from "../../core";
 import { InlineModelPicker } from "./inlineModelPicker";
 import type { ModelSelectionTarget } from "./modelSelectionClient";
+import { useModelAlias } from "./useProviderCatalog";
 import "./model-controls.css";
 
 export function AgentModelBadge(props: {
@@ -28,20 +33,44 @@ export function AgentModelBadge(props: {
 
 function ModelBadgeContents(props: { selection: ModelSelectionDTO; compact?: boolean }) {
 	const selection = props.selection;
-	const fullModel = selection.model_id
-		? modelDisplayName(selection.model_id)
+	const aliasName = useModelAlias(selection.provider_id, selection.model_id);
+	const provider = selection.provider_id ? providerShortLabel(selection.provider_id) : null;
+	const model = selection.model_id
+		? modelCompactDisplayName(selection.model_id, aliasName)
 		: "Model unavailable";
-	const model = props.compact ? fullModel.replace(/^GPT-[\d.]+ /, "") : fullModel;
+	const isDefaultEffort =
+		selection.effort_source !== "unavailable" &&
+		!selection.reasoning_effort &&
+		Boolean(selection.default_reasoning_effort);
 	const effort =
 		selection.effort_source === "unavailable"
 			? "Effort unavailable"
 			: selection.reasoning_effort
 				? effortDisplayName(selection.reasoning_effort)
-				: "Provider default";
+				: selection.supported_reasoning_efforts?.length === 0
+					? (props.compact ? null : "No reasoning")
+					: selection.default_reasoning_effort
+						? effortDisplayName(selection.default_reasoning_effort)
+						: "Provider default";
+	const effortTitle = isDefaultEffort && selection.default_reasoning_effort
+		? `Default (${effortDisplayName(selection.default_reasoning_effort)})`
+		: effort ?? undefined;
 	return (
 		<>
+			{provider ? (
+				<span className="agent-model-provider" title={selection.provider_id ?? undefined}>
+					{provider}
+				</span>
+			) : null}
 			<span className="agent-model-name" title={selection.model_id ?? undefined}>{model}</span>
-			<span className="agent-model-effort">{effort}</span>
+			{effort ? (
+				<span
+					className={`agent-model-effort${isDefaultEffort ? " is-default" : ""}`}
+					title={effortTitle}
+				>
+					{effort}
+				</span>
+			) : null}
 		</>
 	);
 }

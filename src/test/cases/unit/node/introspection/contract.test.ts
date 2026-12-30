@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	normalizeIntrospectionRequest,
 	introspectionInputSchema,
+	introspectionViewParameters,
 	INTROSPECTION_DOMAINS,
 } from "../../../../../introspection/contract";
 import { readContent, asObject, IntrospectionReadError } from "../../../../../introspection/contentRead";
@@ -18,6 +19,9 @@ describe("behavioral introspection contracts and content", () => {
 			.toThrow("node_ids expected array");
 		expect(() => normalizeIntrospectionRequest("graph", { view: "nodes", graph_id: "g", node_ids: "worker" }))
 			.toThrow("parameter list in the graph tool description");
+		expect(introspectionViewParameters("query")).toContain("messages(conversation_id|turn_id|message_id*,");
+		expect(() => normalizeIntrospectionRequest("query", { view: "messages" }))
+			.toThrow(/messages requires conversation_id, turn_id, or message_id.*conversations or turns/);
 	});
 
 	it("separates four tools, rejects paging, cross-domain views and body reads without IDs", () => {

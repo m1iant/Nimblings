@@ -75,8 +75,15 @@ export function ConversationRoomNotice(props: { room: ConversationRoomDTO | unde
 }
 
 /** Where a message typed into this agent's box goes right now. */
-export function roomComposerPlaceholder(room: ConversationRoomDTO | undefined, busy: boolean): string {
-	if (!room) return busy ? "Message this Agent · queued while working" : "Message this Agent";
+export function roomComposerPlaceholder(
+	room: ConversationRoomDTO | undefined,
+	busy: boolean,
+	delegatedWorking = false,
+): string {
+	if (!room) {
+		if (delegatedWorking) return "Guide this delegated task · it reads this before its next step";
+		return busy ? "Message this Agent · queued while working" : "Message this Agent";
+	}
 	if (room.state === "interrupting") return "Wait for Interrupt to finish · your draft stays here";
 	if (room.state === "working") return `Guide ${room.node_label} · it reads this before its next step`;
 	if (room.state === "questionnaire") return `Write to ${room.node_label} instead of answering the questionnaire`;

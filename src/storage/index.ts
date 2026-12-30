@@ -160,6 +160,7 @@ export {
 export {
 	ARTIFACT_CONTENT_RANGE_MAX_BYTES,
 	ARTIFACT_PUBLIC_PREVIEW_MAX_BYTES,
+	readNodeInputArtifactSync,
 	readArtifactPublicPreviewSync,
 	readArtifactRangeSync,
 	readPublishedArtifactTextSync,
@@ -403,6 +404,11 @@ export {
 export { parseGraphSnapshot } from "./graphs/graphSnapshotCodec";
 export { graphValueMatchesType, validateFlowRunInitialVariables } from "./flowRuns/flowVariablePolicy";
 export {
+	findEnclosingSubgraphEnterNodeRun,
+	readFlowRunSubgraphVisits,
+	type SubgraphVisitRecord,
+} from "./flowRuns/subgraphVisits";
+export {
 	conversationItemPublishedAtEventSync,
 	type HistoricalCommandState,
 	type HistoricalInputRequestState,
@@ -579,6 +585,7 @@ export {
 	InvalidDurableSessionIdError,
 	openSessionDb,
 	openSessionDbSync,
+	lookupSessionDbRef,
 	resolveSessionDbRef,
 	SessionPathIdentityError,
 } from "./sessions/sessionDb";
@@ -741,6 +748,7 @@ export {
 	readInputDeliverySync,
 	type InputDeliveryState,
 } from "./commands/inputDelivery";
+export { readInputDeliveryFenceSync } from "./commands/inputDeliveryFence";
 export { readTurnModelRetryStateSync } from "./operations/modelRetryState";
 export { readModelRequestProgressSync } from "./operations/modelRequestProgress";
 export { readNoticeDeliveryStatusSync } from "./notices/noticeDeliveryOwedSql";
@@ -809,3 +817,9 @@ export { submitReopenHandBack, readReopenHandBackSync, runReopenHandBackAction }
 export { attachReopenReportSectionForTurn, reopenReportSectionItemText, REOPEN_REPORT_SECTION_KIND } from "./reopening/reopenHandbackDelivery";
 
 export { resolveRestartReport } from "./reopening/restartResolveFactOwner";
+
+export {
+	bindNodeArtifacts,
+	incomingArtifactIds,
+	resultArtifactId,
+} from "./flowRuns/nodeArtifacts";

@@ -5,7 +5,7 @@ import "./components/relativeTime";
 import "./operations/backgroundAgentStopButton";
 import { tabTreeWorkKey } from "./navigation/tabRuntimeFacts";
 import { IdentityAvatarProvider } from "./identityAvatar";
-import { NimblingsLogo, WorkspaceBrand } from "./components/nimblingsLogo";
+import { NimblingsLogo } from "./components/nimblingsLogo";
 import "./conversations/aiNodeConversation";
 import "./components/readableValueView";
 import "./settings/agentModelBadge";
@@ -24,7 +24,7 @@ import {
 } from "./navigation/openTab";
 import {
 	PanelLeft,
-	ChevronDown,
+	Home,
 	History,
 	Plus,
 	Settings2,
@@ -85,8 +85,10 @@ import {
 	buildSessionTree,
 	TEAMMATES_GROUP_ID,
 	graphTreeItemId,
+	runningGraphIdsToAutoExpand,
 	type TreeItem,
 } from "./sessions/sessionTree";
+import type { ActiveSubgraphContext } from "./graphs/subgraphCanvasProjection";
 import { readGraphWorkspaceState, storeGraphWorkspaceState } from "./navigation/workspaceState";
 import { FLOW_RUN_FIRST_READ_LEASE_MS } from "./flowRuns/flowRunFirstRead";
 import { useVisibleTabStrip } from "./components/detailLayout";
@@ -253,7 +255,7 @@ export function App() {
 		setSelection((current) => current.kind === "history" ? current : { kind: "history", returnTo: current });
 	};
 	const chooseSession = (id: string) => setSelection({ kind: "session", sessionId: id });
-	const workspace = useReadQuery(["workspace", "bootstrap"], ({ timeoutMs }) => workspaceClient.bootstrap({ timeoutMs }), { enabled: selection.kind === "starting" || selection.kind === "draft" });
+	const workspace = useReadQuery(["workspace", "bootstrap"], ({ timeoutMs }) => workspaceClient.bootstrap({ timeoutMs }), { enabled: selection.kind === "starting" || selection.kind === "draft" || selection.kind === "history" });
 	const bootstrap = workspace.displayData;
 	useEffect(() => {
 		if (selection.kind === "starting" && bootstrap?.status === "ok") setSelection((current) => completeWorkspaceBootstrap(current, bootstrap.initial_draft_session_id));
@@ -296,11 +298,12 @@ export function App() {
 				) : selection.kind === "history" ? (
 					<SessionPicker
 						sessions={sessions.displayData?.sessions ?? []}
+						workspaceRoot={bootstrap?.workspace_root}
 						loading={sessions.isLoading}
 						error={sessions.error}
 						onChoose={chooseSession}
 						onNew={newConversation}
-						onBack={() => setSelection((current) => current.kind === "history" ? current.returnTo : current)}
+						onBack={selection.returnTo ? () => setSelection((current) => current.kind === "history" && current.returnTo ? current.returnTo : current) : undefined}
 						onOpenTeammates={() => setTeammatesOpen(true)}
 						onRefresh={() => void sessions.refetch()}
 						onOpenSettings={() => showSettings(true)}
@@ -400,25 +403,28 @@ export function SessionWorkspace(props: {
 	const treeContentRef = useRef<HTMLDivElement>(null);
 	const [conversationFocus, setConversationFocus] = useState<ConversationItemFocusRequest>();
 	const conversationFocusSequence = useRef(0);
-	const items = useMemo(
-		() =>
-			buildSessionTree(
-				sessionData,
-				tree.displayData?.status === "ok" ? tree.displayData : undefined,
-				processes.displayData?.status === "ok" ? processes.displayData : undefined,
-				background,
-			),
-		[sessionData, tree.displayData, processes.displayData, background],
-	);
-	const runtimeIndex = useMemo(
-		() =>
-			buildSessionRuntimeIndex(
-				sessionData,
-				tree.displayData?.status === "ok" ? tree.displayData : undefined,
-			),
-		[sessionData, tree.displayData],
-	);
-	const captainTreeItem = items.find((item) => item.kind === "captain");
+	const [activeSubgraph, setActiveSubgraph] = useState<ActiveSubgraphContext | null>(null);
+	const handleActiveSubgraphChange = useCallback((next: ActiveSubgraphContext | null) => {
+		setActiveSubgraph((current) => {
+			if (!current && !next) return current;
+			if (
+				current &&
+				next &&
+				current.parentGraphId === next.parentGraphId &&
+				current.parentGraphVersionId === next.parentGraphVersionId &&
+				current.parentGraphPreviewId === next.parentGraphPreviewId &&
+				current.parentFlowRunId === next.parentFlowRunId &&
+				current.targetGraphId === next.targetGraphId &&
+				current.callPathKey === next.callPathKey &&
+				current.mode === next.mode &&
+				current.variableBindings === next.variableBindings &&
+				current.liveVariables === next.liveVariables
+			) {
+				return current;
+			}
+			return next;
+		});
+	}, []);
 	const [initialGraphWorkspace] = useState(() =>
 		readGraphWorkspaceState(props.sessionId),
 	);
@@ -430,6 +436,33 @@ export function SessionWorkspace(props: {
 	);
 	const activeTabIdRef = useRef(activeTabId);
 	activeTabIdRef.current = activeTabId;
+	const activeTabForSubgraph = tabs.find((t) => t.id === activeTabId);
+	const effectiveActiveSubgraph =
+		activeSubgraph &&
+		activeTabForSubgraph?.kind === "graph" &&
+		activeTabForSubgraph.graphId === activeSubgraph.parentGraphId
+			? activeSubgraph
+			: null;
+	const items = useMemo(
+		() =>
+			buildSessionTree(
+				sessionData,
+				tree.displayData?.status === "ok" ? tree.displayData : undefined,
+				processes.displayData?.status === "ok" ? processes.displayData : undefined,
+				background,
+				effectiveActiveSubgraph,
+			),
+		[sessionData, tree.displayData, processes.displayData, background, effectiveActiveSubgraph],
+	);
+	const runtimeIndex = useMemo(
+		() =>
+			buildSessionRuntimeIndex(
+				sessionData,
+				tree.displayData?.status === "ok" ? tree.displayData : undefined,
+			),
+		[sessionData, tree.displayData],
+	);
+	const captainTreeItem = items.find((item) => item.kind === "captain");
 	const [recentTabIds, setRecentTabIds] = useState<string[]>(() =>
 		initialGraphWorkspace.recentTabIds.length
 			? initialGraphWorkspace.recentTabIds
@@ -442,6 +475,42 @@ export function SessionWorkspace(props: {
 	const [expanded, setExpanded] = useState<Set<string>>(
 		() => new Set([TEAMMATES_GROUP_ID, "graphs", "processes"]),
 	);
+	useEffect(() => {
+		if (!effectiveActiveSubgraph?.targetGraphId) return;
+		const targetTreeId = graphTreeItemId(effectiveActiveSubgraph.targetGraphId);
+		setExpanded((current) => {
+			if (current.has("graphs") && current.has(targetTreeId)) return current;
+			const next = new Set(current);
+			next.add("graphs");
+			next.add(targetTreeId);
+			return next;
+		});
+	}, [effectiveActiveSubgraph?.targetGraphId, effectiveActiveSubgraph?.callPathKey]);
+	const autoExpandedAgentIdsRef = useRef<Set<string>>(new Set());
+	const autoExpandedFlowRunIdsRef = useRef<Set<string>>(new Set());
+	useEffect(() => {
+		const toExpand: string[] = [];
+		const visit = (list: readonly TreeItem[]) => {
+			for (const item of list) {
+				if (
+					(item.kind === "captain" || item.kind === "teammate") &&
+					(item.children?.length ?? 0) > 0 &&
+					!autoExpandedAgentIdsRef.current.has(item.id)
+				) {
+					autoExpandedAgentIdsRef.current.add(item.id);
+					toExpand.push(item.id);
+				}
+				if (item.children?.length) visit(item.children);
+			}
+		};
+		visit(items);
+		if (toExpand.length === 0) return;
+		setExpanded((current) => {
+			const next = new Set(current);
+			for (const id of toExpand) next.add(id);
+			return next;
+		});
+	}, [items]);
 	const contentSurfaceRef = useRef<HTMLDivElement>(null);
 	const [blockerFocus,setBlockerFocus] = useState<{selector:string;fallbackSelector?:string} | null>(null);
 	const [blockerFocusStatus,setBlockerFocusStatus] = useState<string | null>(null);
@@ -524,13 +593,17 @@ export function SessionWorkspace(props: {
 				});
 			return next;
 		});
-		setExpanded((current) => {
-			const next = new Set(current);
-			for (const graph of sessionData.graphs) {
-				next.add(graphTreeItemId(graph.graph_id));
-			}
-			return next;
-		});
+		const runningGraphsToExpand = runningGraphIdsToAutoExpand(
+			sessionData.active_flow_runs,
+			autoExpandedFlowRunIdsRef.current,
+		);
+		if (runningGraphsToExpand.length > 0) {
+			setExpanded((current) => {
+				const next = new Set(current);
+				for (const id of runningGraphsToExpand) next.add(id);
+				return next;
+			});
+		}
 	}, [sessionData]);
 
 	useEffect(() => {
@@ -779,42 +852,62 @@ export function SessionWorkspace(props: {
 		<div className={`app-shell has-sidebar-resizer${navigationCollapsed ? " navigation-collapsed" : ""}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
 			<aside className="left-panel">
 				<div className="panel-header workspace-header">
-					<WorkspaceBrand title={props.sessionTitle} />
-					<div className="panel-actions">
-						<button
-							type="button"
-							className="icon-button"
-							onClick={props.onChooseSession}
-							title="Choose session"
-						>
-							<ChevronDown size={16} />
-						</button>
-						<button
-							type="button"
-							className="icon-button"
-							onClick={props.onCreateSession}
-							title="New conversation"
-						>
-							<Plus size={16} />
-						</button>
-						<NewNimblingButton sessionId={props.sessionId} openTab={tab => {
-							setExpanded(current => current.has(TEAMMATES_GROUP_ID) ? current : new Set([...current, TEAMMATES_GROUP_ID]));
-							void openTab(tab);
-						}} />
-						<button
-							type="button"
-							className="icon-button"
-							onClick={() =>
-								openTab({
-									id: "teammates",
-									kind: "teammates",
-									title: "Teammates",
-								})
-							}
-							title="Teammates"
-						>
-							<Users size={16} />
-						</button>
+					<div className="workspace-brand-row">
+						<NimblingsLogo size={42} />
+						<div className="workspace-brand-meta">
+							<div className="workspace-brand-name">Nimblings</div>
+							<div className="panel-actions workspace-toolbar">
+								<button
+									type="button"
+									className="icon-button"
+									onClick={props.onChooseSession}
+									title="Start page & sessions"
+									aria-label="Choose session"
+								>
+									<Home size={16} />
+								</button>
+								<button
+									type="button"
+									className="icon-button"
+									onClick={props.onCreateSession}
+									title="New conversation"
+									aria-label="New conversation"
+								>
+									<Plus size={16} />
+								</button>
+								<NewNimblingButton sessionId={props.sessionId} openTab={tab => {
+									setExpanded(current => current.has(TEAMMATES_GROUP_ID) ? current : new Set([...current, TEAMMATES_GROUP_ID]));
+									void openTab(tab);
+								}} />
+								<button
+									type="button"
+									className="icon-button"
+									onClick={() =>
+										openTab({
+											id: "teammates",
+											kind: "teammates",
+											title: "Teammates",
+										})
+									}
+									title="Teammates"
+									aria-label="Teammates"
+								>
+									<Users size={16} />
+								</button>
+								<button
+									type="button"
+									className="icon-button workspace-settings-icon"
+									onClick={props.onOpenSettings}
+									title="Settings"
+									aria-label="Settings"
+								>
+									<Settings2 size={16} />
+								</button>
+							</div>
+						</div>
+					</div>
+					<div className="session-title" title={props.sessionTitle}>
+						{props.sessionTitle}
 					</div>
 				</div>
 				<SessionExecutionControl sessionId={props.sessionId} session={sessionData} onOpenReopenReport={() => void openTab(reopenReportTab)} />
@@ -887,13 +980,6 @@ export function SessionWorkspace(props: {
 					))}
 					</div>
 				</nav>
-				<button
-					type="button"
-					className="workspace-settings-entry"
-					onClick={props.onOpenSettings}
-				>
-					<Settings2 size={16} /> Settings
-				</button>
 			</aside>
 			<div
 				className="sidebar-resizer"
@@ -974,6 +1060,7 @@ export function SessionWorkspace(props: {
 								isTabActive={id => activeTabIdRef.current === id}
 								onGraphFocusChange={updateGraphFocus}
 								onVariableFocusChange={updateSidebarVariableFocus}
+								onActiveSubgraphChange={handleActiveSubgraphChange}
 								onTabTitleChange={updateTabTitle}
 								onFlowRunAvailable={refreshFlowRun}
 							/>

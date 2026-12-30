@@ -1,0 +1,324 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-3-parallel-audit",
+  "responses": [
+    {
+      "entry_id": "model-captain-1-1",
+      "sha256": "6c91ac28b435402d6327568b4f80ab7f5e7610990ec733a2db71ef885522d8ee",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-2",
+      "sha256": "0fa29199423876cc2fe26a65c2fb3da56fe8eec55908fc0f5db02f50a402ff3b",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-3",
+      "sha256": "65f5555f0ae6cf5a10d41432d048c52d9bdd8078fd93ae01852761a1224235a8",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-4",
+      "sha256": "ebdbe5b0353c6223e9f23f420c0c6366b98f3af29afc6900dafa333669c4b12c",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-captain-1-5",
+      "sha256": "4510b43b03746512a960943787520e106c5a5fa2c370f46f2c19162988013747",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-6",
+      "sha256": "6e3025a03a3aff9cdf233aed17db2462bd1239272044b5e1097dae98c253a30c",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-2-1",
+      "sha256": "a314cd942f18a050704a0d4465a61c7b49c35e858104593c85fd5f4d79eb684c",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-stockkeeper-direct-1-1",
+      "sha256": "3ec8fb1547613f29a934a79c694a7f7a5edf9a3df56c5972c3fa4762b957a3ab",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-stockkeeper-direct-1-2",
+      "sha256": "07ce0c1d67f30f0be98b00eef98351171a3baac4460ceae9ca53fe04c75d0a54",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-stockkeeper-direct-2-1",
+      "sha256": "e03bcb77a93aafaa18f347449f68315359f391f31fae1f1c9b3cf157e5552bcb",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-stockkeeper-direct-3-1",
+      "sha256": "b2e8556866ba09a380099ddec7cb06544f0aa5282ca192fb9234ff6658beb680",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-1",
+      "sha256": "1095b62fb92fe4166d1500aedf3e55f26ae65decd4b240d8f86b12a280de1b10",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-1",
+      "sha256": "ceb51fccf3e4e45d9ac8b19d704af1935fbb2a87da6523749eac37cf949d865f",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-1",
+      "sha256": "24a7a4cdb394a1bdeee52d9eac7bf4992a1dc2d1b0a9acb13afd9106cc8c9dac",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-2",
+      "sha256": "041a0d106fe4622acbf8e63c71cc107f63745b2ac18dbf8e9e3d47c0074a86ef",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-2",
+      "sha256": "e7887af094fadecd08da90fdc6eec198c3e4167e939bea577162e5d8c4495122",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-3",
+      "sha256": "1bbb61614762f0ae183478354ee2627b93f2055b744021f9cb6208d4ce14dbba",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-4",
+      "sha256": "9a7877beddb07d708e051986daf77e2842d1cec75397757ddffa7bf02443b4b0",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-2",
+      "sha256": "5fd0e217383adf6c0de89e6eb145522352bfff8b96840cdbee6f311e3751fa4c",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-3",
+      "sha256": "b19386f5f887c01d2a01a2c3a921fef2afab5e46377a727a43d577b46d53377b",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-3",
+      "sha256": "f6756a7c8c269c3fc8789a88186810d618c6fa75c7f219992b05edaece384aad",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-4",
+      "sha256": "39f9d235f1fc4a9a035d4c0983e4ab86f83aedf7d39ca5d49ba940d99e655f4a",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-4",
+      "sha256": "bf7e73846fd13f9eb0d0ed59932a6198b035862eb5d998b153fb2f637aea7479",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-5",
+      "sha256": "14487886dfa4137dcebb924901ead48b1531021b9d77cbac84c1df36fcfcd2b2",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-5",
+      "sha256": "3b805e8fdfb4a1ed448693e0e91d97700f99888a521bb282cc058015aff4dd8c",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-6",
+      "sha256": "5a64a84235f22d9c9697f8a5bbbdeb2bb2c4fb97e8b887b597d1b78216868b04",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-6",
+      "sha256": "9cdcaf7dbb1138b05e4e5589ecfd773f514005027c9bec938a10476ccf0c0c43",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-5",
+      "sha256": "63ca0342491f62755db348c536c0377c37a01457b3c50f95a3210f87a191870f",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-7",
+      "sha256": "d7c12763a692b7e3993cd7015d71e02cef3f4a849dce5446fc22da8881a03d68",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-6",
+      "sha256": "f5cf756ff219d766cc6f6848864b531db92bb884ecb8844d6d7c1eacef428edc",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-consistency-1-7",
+      "sha256": "0859841d4e847b113c5d4de2915fe04cf230fe00a5bb8bfd3a79cee691615cd5",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-sample-review-1-7",
+      "sha256": "186a57c2a3889ac44344a4c7d31087229b3755cdc8b190713deb02dd91c2d4a6",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-check-inventory-1-8",
+      "sha256": "98a5b76ca9b2e40ee5a44c67cde289e272b168024b684475cd1f027de8bd4d40",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-1",
+      "sha256": "19052acffff655eb356ed48b9af3c6dd9d05ff877b9136da85753757b624602a",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-2",
+      "sha256": "34639364f8a8976d72b6969ab6cbd0ededc7b837f1c10eec7c20a1f472d03b85",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-3",
+      "sha256": "781ed484c3ff08fca24947684bccd0f552edc09deb2956c7225f8fb82a3eb5dc",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-4",
+      "sha256": "1405b2a09641dc39f1406dfa579075a07aa0c8ad50362e42c6695dcae760ed49",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-5",
+      "sha256": "108bb8b381753016f406ac33d928868cb1259c21f9ae6cd550c648fa2b18fa09",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-6",
+      "sha256": "32fafb54bf0609e25e172348bf953e77cbde3f373ed2843f7e5ef2160e491f4e",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-7",
+      "sha256": "c76fad19d5a95c507a7e99ce65757c6b224f8eac35db17d951e0dda0f6a4c2b9",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-8",
+      "sha256": "c6b0c75242427caf39f88a28ee9e18e9d0a281c63bbf6a65e31a20df41c215f4",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-9",
+      "sha256": "f54009575ed9797c4dd44ab6d42b28e1c4a893b8f1cbae8e433c416724f0d6be",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-10",
+      "sha256": "1e53cdd53067cb56a82ef1959aed32e58fe6b191323990faabcf5cdce85bc3af",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-11",
+      "sha256": "45742361d0ea3667f89bbd01317dd83119b100bab7fe33fe64003527d0c9caa9",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-12",
+      "sha256": "31654603f40e0799791cdd81424126ea8d5420f79242e66cb45a0c94fc807a4e",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-13",
+      "sha256": "4ae90b1474f82b9408c12c82395e7d0b46dfad4a91e2b1c1092fe9fc1b0b9a71",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-14",
+      "sha256": "7508caf0570b2657bcd2d68724115c83f3e9fc96b668ef31121f928cb5e6925a",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-15",
+      "sha256": "a3aeb25ccc227048457945ad973578b5e658c053c012fcf61801ae2504b4045d",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-graph-write-report-1-16",
+      "sha256": "6c84b7063bdd5a17b6915645f17023204520e5f870dc12d59d934c381748b145",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-captain-3-1",
+      "sha256": "2774241822bffbc072dafe5f09ccb465c16a3f25694841616394d16ccb1c8ec8",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-3-2",
+      "sha256": "cf55962f1f3924e3f20baeeec33728b9b65aa32372982fad791c62c5258f48bc",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-3-3",
+      "sha256": "a7497b56f84e53bc86121b336ed8d5891c7079c02723c42ca5f45ca5c14b6857",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-3-4",
+      "sha256": "f6473b6990b2418982752d314990cd2430b343dcff8693d3431cef89a3dafce0",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    }
+  ]
+}

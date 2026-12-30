@@ -1,6 +1,8 @@
-import { copyFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveNimblingsHome } from "../../../../../config";
+import { copyFileSync, existsSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
 	ARTIFACT_CONTENT_RANGE_MAX_BYTES,
@@ -23,6 +25,26 @@ import {
 import { openTempSessionDb } from "../../../../support/storage/tempSessionDbHooks";
 
 describe("bounded public Artifact content", () => {
+	it("rejects an unregistered file coordinate without registering the workspace", async () => {
+		const db = await openTempSessionDb();
+		const file = publishTestArtifact(db, {
+			artifact_kind: "test.lookup",
+			mime: "text/plain",
+			text: "file content",
+			storage_preference: "file",
+		});
+		const emptyHome = join(resolveNimblingsHome(), "unregistered-home");
+		vi.stubEnv("NIMBLINGS_HOME", emptyHome);
+		try {
+			expect(() => readPublishedArtifactTextSync(db, file.artifact_id)).toThrow(
+				expect.objectContaining({ code: "artifact_content_invalid" }),
+			);
+			expect(existsSync(emptyHome)).toBe(false);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("reads the whole text and the digest of a published Artifact through the checked path", async () => {
 		const db = await openTempSessionDb();
 		const beforePublication = latestEventSeq(db);

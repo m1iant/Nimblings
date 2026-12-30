@@ -112,6 +112,8 @@ export type AINodeTurnContext = {
 	readResultHandoffs?: () => ReadonlyArray<{ id: string; tokens: number }>;
 	/** Set on this Conversation's first node Turn in a Run that continues an earlier Run. */
 	continuedFrom?: { flowRunId: string; graphNodeId: string; attempt: number };
+	/** Dynamic call-path / visit boundary for an AINode expanded from a GraphCall subgraph. */
+	subgraphVisit?: import("../modelContext").AINodeVisitSnapshot["subgraphVisit"];
 	/** Per-Turn same-provider model-id selection captured by the host. */
 	model?: ModelProviderRef;
 	/** Current Teammate reasoning selection for this live Turn. */

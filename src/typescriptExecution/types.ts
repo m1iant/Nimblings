@@ -1,6 +1,6 @@
 import type { GuardCheckResult, JsonObject, JsonValue } from '../core'
 
-export type TypeScriptExecutionKind = 'node' | 'decision' | 'guard'
+export type TypeScriptExecutionKind = 'node' | 'decision' | 'guard' | 'subgraph_prepare' | 'subgraph_receive'
 
 export type TypeScriptCompileVariable = {
   name: string
@@ -11,6 +11,8 @@ export type TypeScriptCompileBindings = {
   variables: readonly TypeScriptCompileVariable[]
   readableVariables?: readonly string[]
   writableVariables?: readonly string[]
+  /** For `subgraph_prepare`: declared variables of the target subgraph (checked as the return object shape). */
+  targetVariables?: readonly TypeScriptCompileVariable[]
 }
 
 export type TypeScriptOperationRef = {
@@ -141,6 +143,27 @@ export type TypeScriptGuardExecutionOutcome =
     }
   | TypeScriptFailedOutcome
 
+export type TypeScriptSubgraphPrepareOutcome =
+  | {
+      kind: 'succeeded'
+      operationRef: TypeScriptOperationRef
+      initialVariables: JsonObject
+      diagnostics: TypeScriptDiagnostic[]
+      logs: TypeScriptRunnerLog[]
+    }
+  | TypeScriptFailedOutcome
+
+export type TypeScriptSubgraphReceiveOutcome =
+  | {
+      kind: 'succeeded'
+      operationRef: TypeScriptOperationRef
+      resultValue: JsonValue
+      requestedVariableWrites: GraphVariableWriteRequest[]
+      diagnostics: TypeScriptDiagnostic[]
+      logs: TypeScriptRunnerLog[]
+    }
+  | TypeScriptFailedOutcome
+
 export type TypeScriptRunner = {
   execute(
     request: TypeScriptExecutionRequest,
@@ -152,4 +175,6 @@ export type TypeScriptExecutionService = {
   runTypeScriptNode(input: RunTypeScriptInput): Promise<TypeScriptNodeExecutionOutcome>
   runTypeScriptDecision(input: RunTypeScriptInput): Promise<TypeScriptDecisionExecutionOutcome>
   runTypeScriptGuard(input: RunTypeScriptInput): Promise<TypeScriptGuardExecutionOutcome>
+  runSubgraphPrepare?(input: RunTypeScriptInput): Promise<TypeScriptSubgraphPrepareOutcome>
+  runSubgraphReceive?(input: RunTypeScriptInput): Promise<TypeScriptSubgraphReceiveOutcome>
 }

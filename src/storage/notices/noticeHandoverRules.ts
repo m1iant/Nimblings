@@ -1,4 +1,4 @@
-import { conversationReopenPendingSql, isConversationReopenNoticePendingSync } from "../conversations/conversationReopenPolicy";
+import { conversationReopenSourceHeldSql, readFlowRunNoticeReopenBlockSync } from "../conversations/conversationReopenPolicy";
 import { agentNoticeReportedSql } from "../agents/agentSpawnNoticeRule";
 import { readCaptainFlowRunWatchSync } from "../flowRuns/flowAttentionFactOwner";
 import { conversationDeferredSql, isFlowRunTerminalDeferredSync, KILL_IN_PROGRESS_SQL } from "../sessions/sessionStopDeferral";
@@ -46,7 +46,10 @@ export function shellQueueEligibleSql(callerTurn: string, process: string, proce
 
 /** SQL: a Stop or Kill holds the command's notice back (the caller's Conversation waits for its next real input). */
 export function shellHeldSql(callerTurn: string, processOperation: string): string {
-	return `(${shellStopHeldSql(callerTurn, processOperation)} OR ${conversationReopenPendingSql(`${callerTurn}.conversation_id`)})`;
+	return `(${shellStopHeldSql(callerTurn, processOperation)} OR ${conversationReopenSourceHeldSql(
+		`${callerTurn}.conversation_id`,
+		`SELECT MIN(shell_start.event_seq) FROM events shell_start WHERE shell_start.operation_id=${processOperation}.operation_id AND shell_start.event_type='operation.starting'`,
+	)})`;
 }
 
 /** The Stop/Kill reason alone, for inventory that lists independent blockers. */
@@ -69,7 +72,10 @@ export function reminderQueueEligibleSql(callerTurn: string, reminder: string): 
 
 /** SQL: only a reminder established before the Stop or Kill (or by a Turn it ended) is held back. */
 export function reminderHeldSql(callerTurn: string, reminder: string): string {
-	return `(${conversationReopenPendingSql(`${callerTurn}.conversation_id`)} OR ${reminderStopHeldSql(callerTurn, reminder)})`;
+	return `(${conversationReopenSourceHeldSql(
+		`${callerTurn}.conversation_id`,
+		`SELECT MIN(reminder_start.event_seq) FROM events reminder_start WHERE reminder_start.operation_id=${reminder}.reminder_id AND reminder_start.event_type='operation.starting'`,
+	)} OR ${reminderStopHeldSql(callerTurn, reminder)})`;
 }
 
 export function reminderStopHeldSql(callerTurn: string, reminder: string): string {
@@ -91,7 +97,10 @@ export function spawnReportedSql(callerTurn: string, child: string): string {
 
 /** A round's result is held back when the round began before the Stop or Kill, or in a Turn it ended. */
 export function spawnHeldSql(callerTurn: string, child: string): string {
-	return `(${conversationReopenPendingSql(`${callerTurn}.conversation_id`)} OR ${spawnStopHeldSql(callerTurn, child)})`;
+	return `(${conversationReopenSourceHeldSql(
+		`${callerTurn}.conversation_id`,
+		`SELECT MIN(spawn_start.event_seq) FROM agent_spawns reopen_spawn JOIN events spawn_start ON spawn_start.operation_id=reopen_spawn.agent_spawn_id AND spawn_start.event_type='operation.starting' WHERE reopen_spawn.child_turn_id=${child}.turn_id`,
+	)} OR ${spawnStopHeldSql(callerTurn, child)})`;
 }
 
 export function spawnStopHeldSql(callerTurn: string, child: string): string {
@@ -113,12 +122,13 @@ type Source = { sqlite: SessionDbHandle["sqlite"] };
  * Read in that order; with no Captain Conversation there is nothing to hold it back.
  */
 export function flowRunEndInTurnEligibleSync(source: Source, captainConversationId: string | undefined, flowRunId: string): boolean {
-	if (captainConversationId && isConversationReopenNoticePendingSync(source, captainConversationId)) return false;
+	if (captainConversationId && readFlowRunNoticeReopenBlockSync(source, flowRunId, captainConversationId)) return false;
 	if (readCaptainFlowRunWatchSync(source, flowRunId).live) return false;
 	return !(captainConversationId && isFlowRunTerminalDeferredSync(source, captainConversationId, flowRunId));
 }
 
 /** An owed Flow end a Session-wide Stop or Kill holds back from Captain until its next real input (and no graph.run waits on it). */
 export function flowRunEndHeldSync(source: Source, captainConversationId: string, flowRunId: string): boolean {
-	return !readCaptainFlowRunWatchSync(source, flowRunId).live && (isConversationReopenNoticePendingSync(source, captainConversationId) || isFlowRunTerminalDeferredSync(source, captainConversationId, flowRunId));
+	const reopenBlocked = Boolean(readFlowRunNoticeReopenBlockSync(source, flowRunId, captainConversationId));
+	return !readCaptainFlowRunWatchSync(source, flowRunId).live && (reopenBlocked || isFlowRunTerminalDeferredSync(source, captainConversationId, flowRunId));
 }

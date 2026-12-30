@@ -4,7 +4,9 @@ import { DetailSection } from "./operationDetailParts";
 import { DetailLimitNote } from "./operationDetailParts";
 // biome-ignore-all lint/suspicious/noArrayIndexKey: parsed diff rows are immutable and may contain duplicate content.
 
+import { Plug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { parseMcpToolId } from "./operationLabels";
 import type {
 	IntrospectionToolDetailView,
 	OperationDetailDTO,
@@ -398,7 +400,13 @@ function TypeScriptDetail(props: {
 					/>
 				) : null}
 				{view.source_preview ? (
-					<SourceCodeViewer code={view.source_preview} language="typescript" />
+					<SourceCodeViewer
+						code={view.source_preview}
+						language="typescript"
+						formatKind="typescript-body"
+						defaultView="formatted"
+						sourceTruncated={view.source_truncated}
+					/>
 				) : null}
 				{view.source_truncated ? (
 					<p className="muted">Source preview truncated by detail policy.</p>
@@ -705,8 +713,18 @@ function GenericToolDetail(props: {
 		view.tool_id,
 		structuredValue,
 	);
+	const parsedMcp = parseMcpToolId(view.tool_id);
+	const mcpServer = view.mcp?.server_id ?? parsedMcp?.server;
+	const mcpTool = view.mcp?.tool_name ?? parsedMcp?.tool;
 	return (
 		<div className={view.skill ? "tool-detail-stack skill-detail" : "operation-detail-sections"}>
+			{mcpServer || mcpTool ? (
+				<div className="mcp-identity-strip">
+					<span className="mcp-identity-badge"><Plug size={12} aria-hidden="true" /> MCP</span>
+					{mcpServer ? <span className="mcp-identity-field">Server <code>{mcpServer}</code></span> : null}
+					{mcpTool ? <span className="mcp-identity-field">Tool <code>{mcpTool}</code></span> : null}
+				</div>
+			) : null}
 			{error ? (
 				<DetailSection title="Diagnostics" tone="danger" flat={Boolean(view.skill)}>
 					<p className="structured-scalar">{error}</p>

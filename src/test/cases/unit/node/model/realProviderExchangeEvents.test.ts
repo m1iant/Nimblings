@@ -110,7 +110,7 @@ for (const provider of ["openai", "anthropic"] as const) describe(`${names[provi
 		} };
 		const streamed: ModelStreamEvent[] = [headersReceived, acknowledged,
 			{ kind: "text_delta", text, ...(provider === "openai" ? { message_id: "message_exchange" } : {}) },
-			...(provider === "openai" ? [{ kind: "message_completed" as const, message_id: "message_exchange", text }] : []),
+			...(provider === "openai" ? [{ kind: "message_completed" as const, message_id: "message_exchange", output_index: 0, text }] : []),
 		];
 		expect(trace.events).toEqual([authenticating, requesting, ...streamed, completed]);
 		expect(trace.log).toEqual([...fetchLog(provider), ...responseDiagnostics(provider), ...streamed, completed, "debug.response"]);

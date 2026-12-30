@@ -1,6 +1,7 @@
 import { refusalList } from "../../../core";
 import type { JsonValue } from "../../../core";
 import { checkVariableAccessAllowed } from "../../../abilityPolicy";
+import { visibleVariablesForNode, type ScopedVariableDecl } from "../../../graph";
 import { parseGraphSnapshot, type SessionDbHandle, type StorageReader } from "../../../storage";
 import { runJsonQuerySync } from "../../../typescriptExecution";
 import {
@@ -31,12 +32,12 @@ export function createFlowRunVariableToolHandlers(db: StorageReader): AnyToolHan
 				const scope = resolveFlowRunVariableScope(db, context);
 				if (!scope.ok) return scope.failure;
 				const values = readFlowRunVariableRows(db, scope.flowRunId);
-				const variables = scope.graph.contract.variables
-					.filter((variable) => scope.canRead(variable.name))
+				const variables = scope.visibleVariables
+					.filter((variable) => scope.canRead(variable.localName))
 					.map((variable) => ({
-						name: variable.name,
+						name: variable.localName,
 						type: variable.type,
-						is_set: values.get(variable.name)?.is_set === 1,
+						is_set: values.get(variable.storageName)?.is_set === 1,
 					}));
 				return {
 					ok: true,
@@ -62,8 +63,8 @@ export function createFlowRunVariableToolHandlers(db: StorageReader): AnyToolHan
 			execute(input: { name: string; query?: string }, context: ToolExecutionContext): ToolResult {
 				const scope = resolveFlowRunVariableScope(db, context);
 				if (!scope.ok) return scope.failure;
-				const declaration = scope.graph.contract.variables.find(
-					(variable) => variable.name === input.name,
+				const declaration = scope.visibleVariables.find(
+					(variable) => variable.localName === input.name,
 				);
 				if (!declaration) {
 					return failure(
@@ -71,18 +72,18 @@ export function createFlowRunVariableToolHandlers(db: StorageReader): AnyToolHan
 						`Graph Variable ${input.name} is not declared in this Flow's Graph. Use tool:flow.variables.list to see the declared names.`,
 					);
 				}
-				if (!scope.canRead(declaration.name)) {
-					return failure("variable_access_denied", `Not run: this node may not read variable ${declaration.name}. Readable here: ${refusalList(scope.graph.contract.variables.filter(variable => scope.canRead(variable.name)).map(variable => variable.name))}.`);
+				if (!scope.canRead(declaration.localName)) {
+					return failure("variable_access_denied", `Not run: this node may not read variable ${declaration.localName}. Readable here: ${refusalList(scope.visibleVariables.filter(variable => scope.canRead(variable.localName)).map(variable => variable.localName))}.`);
 				}
-				const row = readFlowRunVariableRows(db, scope.flowRunId).get(declaration.name);
+				const row = readFlowRunVariableRows(db, scope.flowRunId).get(declaration.storageName);
 				const isSet = row?.is_set === 1 && row.value_json !== null;
 				let value = isSet ? JSON.parse(row.value_json as string) as JsonValue : undefined;
 				if (input.query !== undefined && value !== undefined) {
 					const evaluated = runJsonQuerySync(input.query, value);
-					if (!evaluated.ok) return failure("flow_variable_query_failed", `query failed on ${declaration.name}: ${evaluated.message}`);
+					if (!evaluated.ok) return failure("flow_variable_query_failed", `query failed on ${declaration.localName}: ${evaluated.message}`);
 					value = evaluated.value;
 				}
-				const heading = `Graph Variable ${declaration.name} (${declaration.type})`;
+				const heading = `Graph Variable ${declaration.localName} (${declaration.type})`;
 				return {
 					ok: true,
 					summary: isSet ? `${heading}.` : `${heading} is not set.`,
@@ -94,7 +95,7 @@ export function createFlowRunVariableToolHandlers(db: StorageReader): AnyToolHan
 					structured: {
 						kind: "flow.variables.get",
 						flow_run_id: scope.flowRunId,
-						name: declaration.name,
+						name: declaration.localName,
 						type: declaration.type,
 						is_set: isSet,
 						...(input.query !== undefined && isSet ? { query: input.query } : {}),
@@ -114,6 +115,7 @@ type FlowVariableScope =
 			flowRunId: string;
 			graphNodeId: string;
 			graph: ReturnType<typeof parseGraphSnapshot>["graph"];
+			visibleVariables: ScopedVariableDecl[];
 			canRead: (name: string) => boolean;
 	  }
 	| { ok: false; failure: ToolResult };
@@ -172,6 +174,7 @@ function resolveFlowRunVariableScope(db: StorageReader, context: ToolExecutionCo
 		flowRunId: flowRunId,
 		graphNodeId: owner.graph_node_id,
 		graph,
+		visibleVariables: visibleVariablesForNode(node, graph.contract.variables),
 		canRead: (name) =>
 			context.effectivePolicy === undefined ||
 			checkVariableAccessAllowed(

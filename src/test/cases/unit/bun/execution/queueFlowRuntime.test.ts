@@ -1,4 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { assertStableRunOutput } from "../../../../../execution/flowRuns/nodes/nodeArtifactView";
+import * as storage from "../../../../../storage";
+import { terminalizeTurnInTx } from "../../../../../storage/conversations/turnWriter";
+import {
+	createScratchDirectoryManager,
+	createForegroundRealShellToolHandlers,
+	nodeRunScratchScopeKey,
+} from "../../../../../tools";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAINodeExecutionServices } from "../../../../../execution";
 import { ensureCaptainSessionFacts, type AppServerContext } from "../../../../../server";
 import { wakeSessionQueueRuntime } from "../../../../../server/conversations/queueRuntimeWake";
@@ -153,4 +163,170 @@ describe("Queue management in the normalized Flow runtime", () => {
 		await wakeSessionQueueRuntime(ctx, "session:flow");
 		expect(db.sqlite.prepare("SELECT COUNT(*) AS total FROM flow_runs").get()).toEqual({ total: 1 });
 	});
+});
+
+it("seals deferred AINode output and restores predecessor files when the completed queue is reconciled", async () => {
+	const db = await openTempSessionDb("queue-artifact");
+	await ensureCaptainSessionFacts(db, undefined, undefined);
+	const scratchManager = createScratchDirectoryManager();
+	const draft = createGraphFixtureBuilder()
+		.start("start")
+		.shellNode("source", {
+			command: 'printf upstream > "$NIMBLINGS_RUN_DIR/out/source.txt"',
+		})
+		.aiNode("ai", {
+			context_mode: "fresh",
+			initial_prompt: "Complete the task.",
+		})
+		.end("end")
+		.edge("first", "start", "source")
+		.typeScriptNode("text", { code: 'return "ready";' })
+		.edge("second", "source", "text")
+		.edge("third", "text", "ai")
+		.edge("last", "ai", "end")
+		.build();
+	createGraphWithSnapshot(db, {
+		graph_id: "graph_queue",
+		graph_snapshot_id: "snapshot_queue",
+		graph_json: graphSnapshotDocument(draft),
+	});
+	const adapter = new CompletionAdapter(false);
+	const runtime = createAINodeExecutionServices({
+		db,
+		scratchManager,
+		ids: createDeterministicIdSource("queue-artifact"),
+		model: { provider_id: "fake", model_id: "deterministic" },
+		adapter,
+		extraHandlers: createForegroundRealShellToolHandlers({ scratchManager }),
+	});
+	let root = "";
+	// Leave exactly the durable Turn facts that the queue recovery path consumes.
+	const complete = vi
+		.spyOn(storage, "completeAINodeTurn")
+		.mockImplementationOnce((handle, input) => {
+			const scope = scratchManager.lookupScope(
+				nodeRunScratchScopeKey(input.node_run_id),
+			);
+			if (!scope?.runDir) throw new Error("missing run view");
+			root = scope.rootDir;
+			expect(readFileSync(join(scope.runDir, "in/source.txt"), "utf8")).toBe(
+				"upstream",
+			);
+			writeFileSync(join(scope.runDir, "out/answer.txt"), "answer");
+			handle.transaction((tx) =>
+				terminalizeTurnInTx(tx, {
+					turn_id: input.turn_id,
+					status: "completed",
+					terminal_at: input.terminal_at,
+				}),
+			);
+			return {};
+		});
+	try {
+		const started = await runtime.flowRunService.startGraphVersionRun({
+			graphId: "graph_queue",
+			graphVersionId: "snapshot_queue",
+			clientCommandId: "queue_files",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		const drained = await runtime.drainSchedulerUntilIdle({
+			flowRunId: started.flowRunId,
+		});
+		expect(complete).toHaveBeenCalledOnce();
+		expect(drained.terminalStatus).toBe("succeeded");
+		expect(
+			db.sqlite
+				.prepare(
+					"SELECT a.artifact_kind FROM node_runs n JOIN node_results r USING(node_run_id) JOIN artifact_links l USING(node_result_id) JOIN artifacts a USING(artifact_id) WHERE n.graph_node_id='ai' ORDER BY a.artifact_kind",
+				)
+				.all(),
+		).toEqual([
+			{ artifact_kind: "run.output/answer.txt" },
+			{ artifact_kind: "run.output/source.txt" },
+		]);
+		expect(root).not.toBe("");
+		expect(existsSync(root)).toBe(false);
+	} finally {
+		complete.mockRestore();
+		scratchManager.disposeAll();
+		await runtime.agentRuntime.stop();
+	}
+});
+
+it("rematerializes an InputNode's unchanged inbox and seals its pending outputs on answer", async () => {
+	const db = await openTempSessionDb("input-artifact");
+	await ensureCaptainSessionFacts(db, undefined, undefined);
+	const scratchManager = createScratchDirectoryManager();
+	const draft = createGraphFixtureBuilder()
+		.start("start")
+		.shellNode("source", {
+			command:
+				'mkdir "$NIMBLINGS_RUN_DIR/out/sub" && printf upstream > "$NIMBLINGS_RUN_DIR/out/sub/source.txt"',
+		})
+		.inputNode("ask", { prompt: "Confirm" })
+		.shellNode("check", {
+			command:
+				'cd "$NIMBLINGS_RUN_DIR/in" && test "$(cat sub/source.txt)" = upstream && test "$(cat answer.txt)" = answer',
+		})
+		.end("end")
+		.edge("first", "start", "source")
+		.edge("second", "source", "ask")
+		.edge("third", "ask", "check")
+		.edge("last", "check", "end")
+		.build();
+	createGraphWithSnapshot(db, {
+		graph_id: "graph_queue",
+		graph_snapshot_id: "snapshot_queue",
+		graph_json: graphSnapshotDocument(draft),
+	});
+	const runtime = createAINodeExecutionServices({
+		db,
+		scratchManager,
+		ids: createDeterministicIdSource("input-artifact"),
+		model: { provider_id: "fake", model_id: "deterministic" },
+		adapter: new CompletionAdapter(false),
+		extraHandlers: createForegroundRealShellToolHandlers({ scratchManager }),
+	});
+	try {
+		const { flowRunId } = await runtime.flowRunService.startGraphVersionRun({
+			graphId: "graph_queue",
+			graphVersionId: "snapshot_queue",
+			clientCommandId: "input_files",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await runtime.flowRuntimeService.kick({ flowRunId })).result,
+		).toMatchObject({ kind: "blocked", reason: "waiting_input" });
+		const row = db.sqlite
+			.prepare(
+				"SELECT input_request_id,direct_node_run_id FROM input_requests JOIN tool_invocations ON input_request_id=tool_invocation_id",
+			)
+			.get() as { input_request_id: string; direct_node_run_id: string };
+		const scope = scratchManager.lookupScope(
+			nodeRunScratchScopeKey(row.direct_node_run_id),
+		);
+		if (!scope?.runDir) throw new Error("missing run view");
+		expect(readFileSync(join(scope.runDir, "in/sub/source.txt"), "utf8")).toBe(
+			"upstream",
+		);
+		writeFileSync(join(scope.runDir, "out/answer.txt"), "answer");
+		await runtime.executionControlService.answerInputRequest({
+			inputRequestId: row.input_request_id,
+			answer: "yes",
+			clientCommandId: "answer_files",
+			requestedBy: { actorId: "actor_captain" },
+		});
+		expect(
+			(await runtime.flowRuntimeService.kick({ flowRunId })).result,
+		).toMatchObject({ kind: "terminal", status: "succeeded" });
+		expect(existsSync(scope.rootDir)).toBe(false);
+	} finally {
+		scratchManager.disposeAll();
+		await runtime.agentRuntime.stop();
+	}
+});
+
+it.each(["size", "mtimeMs", "ctimeMs"] as const)("refuses a changed run output %s even when the other fields match", (field) => {
+	const before = { size: 10, mtimeMs: 20, ctimeMs: 30 };
+	expect(() => assertStableRunOutput(before, { ...before, [field]: before[field] + 1 })).toThrow("Run output changed");
 });

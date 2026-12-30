@@ -242,7 +242,7 @@ test("the playback node caption sits in its own line above the canvas and never 
 			if (await next.isDisabled()) break;
 			await next.click();
 		}
-		// Short, long Chinese and very long captions came by; the buttons did not move.
+		// Short, multilingual and very long captions came by; the buttons did not move.
 		expect(captions.some(text => text.includes(names[2]!.slice(0, 20)))).toBe(true);
 		expect(positions.size).toBe(2);
 		// The finder moved below the caption line, nothing scrolls sideways.

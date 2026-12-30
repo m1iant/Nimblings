@@ -6,7 +6,7 @@ import {
 	createSessionDbHandle,
 	DURABLE_SESSION_ID_PATTERN,
 	openSessionDbSync,
-	resolveSessionDbRef,
+	lookupSessionDbRef,
 } from "./sessionDb";
 import { openReadonlySqliteDatabase } from "../sqlite/connection";
 import { SessionSchemaRejectedError, validateSchema } from "../sqlite/schema/schemaInstaller";
@@ -41,17 +41,14 @@ export type WorkspaceSessionSummary = {
 export function createWorkspaceSessionCatalog(
 	options: WorkspaceSessionStorageOptions,
 ) {
-	const directory = dirname(
-		resolveSessionDbRef({ ...options, session_id: "catalog" }).db_path,
-	);
 	function read<T>(
 		sessionId: string,
 		reader: (tx: StorageTransaction, alreadyLoaded: boolean) => T,
 	): T | undefined {
-		const session = resolveSessionDbRef({ ...options, session_id: sessionId });
+		const session = lookupSessionDbRef({ ...options, session_id: sessionId });
 		const opened = options.getOpenDb?.(sessionId);
 		if (opened) return opened.transaction(tx => reader(tx, true));
-		if (!existsSync(session.db_path)) return undefined;
+		if (!session || !existsSync(session.db_path)) return undefined;
 		const stat = lstatSync(session.db_path);
 		if (!stat.isFile() || stat.isSymbolicLink())
 			throw new Error("Session catalog requires a normalized regular file.");
@@ -69,6 +66,9 @@ export function createWorkspaceSessionCatalog(
 	return {
 		read,
 		list(): WorkspaceSessionSummary[] {
+			const ref = lookupSessionDbRef({ ...options, session_id: "catalog" });
+			if (!ref) return [];
+			const directory = dirname(ref.db_path);
 			if (!existsSync(directory)) return [];
 			return readdirSync(directory)
 				.filter(
@@ -102,12 +102,9 @@ export function createWorkspaceSessionCatalog(
 			const name = title.trim();
 			if (!name || name.length > 200)
 				throw new Error("Session name must contain 1–200 characters.");
-			const session = resolveSessionDbRef({
-				...options,
-				session_id: sessionId,
-			});
+			const session = lookupSessionDbRef({ ...options, session_id: sessionId });
 			const current = options.getOpenDb?.(sessionId);
-			if (!current && !existsSync(session.db_path)) return undefined;
+			if (!current && (!session || !existsSync(session.db_path))) return undefined;
 			const db =
 				current ??
 				openSessionDbSync({

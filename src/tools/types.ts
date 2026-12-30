@@ -103,6 +103,7 @@ export type ToolCancellationToken = {
 };
 
 export type ToolExecutionContext = {
+	scratchManager?: import("./scratch/scratchDirectoryManager").ScratchDirectoryManager;
 	tool_invocation_id: string;
 	operation_id: string;
 	surface: ToolInvocationSurface;
@@ -354,6 +355,7 @@ export type AtomicModelToolCallBatchExecutor = (
 ) => Promise<readonly ToolInvocationExecution[]>;
 
 export type ToolInvocationService = {
+	readonly scratchManager?: ToolExecutionContext["scratchManager"];
 	listSpecs(): readonly ToolSpec[];
 	getSpec(toolId: string): ToolSpec | undefined;
 	replaceHandlersBySource(

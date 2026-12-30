@@ -1,5 +1,8 @@
+import { createScratchDirectoryManager } from "../../../../../tools";
+import { resolveNodeAbilityPolicy } from "../../../../../abilityPolicy";
+import { statSync } from "node:fs";
 import {
-	mkdtempSync,
+ readFileSync, symlinkSync, mkdtempSync,
 	mkdirSync,
 	rmSync,
 	writeFileSync,
@@ -452,3 +455,107 @@ function tempRoot(): string {
 function removeTempRoot(root: string): void {
 	rmSync(root, { recursive: true, force: true });
 }
+
+it("exports a copy after preserving the image artifact and rejects unsafe destinations", async () => {
+	const workspaceRoot = tempWorkspace();
+	const handler = createImageGenerationToolHandler({
+		workspaceRoot,
+		backend: { render: async () => ({ mime: "image/png", bytes: PNG_BYTES }) },
+	});
+	const writeArtifact = vi.fn(async () => "artifact_image");
+	const ctx: ToolExecutionContext = {
+		tool_invocation_id: "img",
+		operation_id: "img",
+		surface: "test",
+		provenance: {},
+		writeArtifact,
+	};
+	const run = async (output_path: string) =>
+		handler.execute(
+			await handler.validate!({ prompt: "test", output_path }, ctx),
+			ctx,
+		);
+	symlinkSync(tempWorkspace(), join(workspaceRoot, "link"));
+	for (const path of [
+		"link/escaped.png",
+		"../outside.png",
+		".nimblings/file.png",
+		"@run/in/blocked.png",
+	])
+		expect((await run(path)).ok).toBe(false);
+	expect(await run("images/new.png")).toMatchObject({
+		ok: true,
+		structured: {
+			artifact_id: "artifact_image",
+			output_path: "images/new.png",
+		},
+	});
+	expect(writeArtifact).toHaveBeenCalledTimes(1);
+	expect([...readFileSync(join(workspaceRoot, "images/new.png"))]).toEqual([
+		...PNG_BYTES,
+	]);
+});
+
+it("limits private export modes to managed files and normalizes virtual image errors", async () => {
+	const workspaceRoot = tempWorkspace();
+	const scratchManager = createScratchDirectoryManager({
+		baseDir: tempWorkspace(),
+	});
+	const ctx: ToolExecutionContext = {
+		tool_invocation_id: "img",
+		operation_id: "img",
+		surface: "test",
+		provenance: { node_run_id: "img" },
+		scratchManager,
+		writeArtifact: async () => "artifact_image",
+	};
+	const handler = createImageGenerationToolHandler({
+		workspaceRoot,
+		backend: { render: async () => ({ mime: "image/png", bytes: PNG_BYTES }) },
+	});
+	const run = (outputPath?: string, referencedImagePaths: string[] = []) =>
+		handler.execute(
+			{
+				prompt: "test",
+				outputPath,
+				referencedImagePaths,
+				referencedArtifactIds: [],
+			},
+			ctx,
+		);
+	try {
+		expect(await run("../outside.png")).toMatchObject({
+			error: { code: "image_export_path_invalid" },
+		});
+		expect(await run(undefined, ["@scratch/missing/a.png"])).toMatchObject({
+			error: { code: "image_reference_unavailable" },
+		});
+		expect(await run(undefined, ["@run/out/../a.png"])).toMatchObject({
+			error: { code: "image_reference_unavailable" },
+		});
+		expect(await run("public/image.png")).toMatchObject({ ok: true });
+		if (process.platform !== "win32") {
+			expect(statSync(join(workspaceRoot, "public")).mode & 0o777).toBe(
+				0o777 & ~process.umask(),
+			);
+			expect(
+				statSync(join(workspaceRoot, "public/image.png")).mode & 0o777,
+			).toBe(0o666 & ~process.umask());
+		}
+		ctx.effectivePolicy = resolveNodeAbilityPolicy({
+			nodeGuardPolicy: {
+				id: "limited",
+				profile: "custom",
+				files: { write: { allow: [] } },
+			},
+			nodeKind: "AINode",
+			graphNodeId: "img",
+			now: () => new Date().toISOString(),
+		}).effectivePolicy;
+		for (const path of ["@scratch/a.png", "@run/out/a.png"])
+			expect(await run(path)).toMatchObject({ ok: true });
+		expect(await run("denied.png")).toMatchObject({ ok: false });
+	} finally {
+		scratchManager.disposeAll();
+	}
+});

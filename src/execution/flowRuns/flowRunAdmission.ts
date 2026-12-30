@@ -156,8 +156,8 @@ export function createFlowRunAdmission(
 				"captain_turn_stopped", "The owning Captain Turn stopped before FlowRun admission.");
 			if (selectedGraphIsUnconfirmed(deps.db, input.graphId)) return rejectedStart(input.clientCommandId, "",
 				"graph_stale", "This Graph has no confirmed selection. Run its exact current draft or an explicit saved revision.");
+			const selected = readSelectedSnapshot(deps.db, input.graphId);
 			if (input.continueFromNodeRunId !== undefined) {
-				const selected = readSelectedSnapshot(deps.db, input.graphId);
 				if (!selected) return rejectedStart(input.clientCommandId, "", "graph_stale", "Graph no longer exists.");
 				const continuation = await checkContinuation(deps, input, selected);
 				input.beforeAdmission?.();
@@ -165,6 +165,12 @@ export function createFlowRunAdmission(
 				if (captainRunAdmissionStopped(deps, input)) return rejectedStart(input.clientCommandId, "",
 					"captain_turn_stopped", "The owning Captain Turn stopped before FlowRun admission.");
 			}
+			const teammateAdmission = selected
+				? await validateTeammateAdmission(deps, selected)
+				: undefined;
+			input.beforeAdmission?.();
+			if (captainRunAdmissionStopped(deps, input)) return rejectedStart(input.clientCommandId, selected?.graph_snapshot_id ?? "",
+				"captain_turn_stopped", "The owning Captain Turn stopped before FlowRun admission.");
 			return admitAndApply(
 				service,
 				deps,
@@ -175,7 +181,7 @@ export function createFlowRunAdmission(
 					continueFromNodeRunId: input.continueFromNodeRunId,
 					requestedBy: input.requestedBy,
 				},
-				undefined,
+				teammateAdmission,
 				now,
 			);
 		},
@@ -378,8 +384,14 @@ function flowRunPreflight(
 			return { ok: false, code: "flow_continuation_invalid", message: `Node ${point.point.graph_node_id} is not in the chosen Graph revision.` };
 		}
 	}
-	const forkCaptainOriginMissing = graph.nodes.some(node => node.kind === "AINode" && node.config.context_mode === "fork_captain") &&
-		!forkCaptainCoordinateForGraphSnapshot(tx, snapshot.graph_snapshot_id);
+	const forkCaptainOriginSnapshotIds = new Set(
+		graph.nodes
+			.filter((node): node is Extract<typeof node, { kind: "AINode" }> => node.kind === "AINode" && node.config.context_mode === "fork_captain")
+			.map((node) => node.subgraph_origin?.source_snapshot_id ?? snapshot.graph_snapshot_id),
+	);
+	const forkCaptainOriginMissing = [...forkCaptainOriginSnapshotIds].some(
+		(originSnapshotId) => !forkCaptainCoordinateForGraphSnapshot(tx, originSnapshotId),
+	);
 	return forkCaptainOriginMissing
 		? {
 				ok: false,
@@ -444,7 +456,10 @@ function rejectedAppliedFlowRun(
 				ok: false,
 				code: "teammate_refs_missing",
 				message,
-				issues: teammateAdmission?.issues ?? [],
+				issues:
+					teammateAdmission?.code === "teammate_refs_missing"
+						? teammateAdmission.issues
+						: [],
 			},
 		};
 	}

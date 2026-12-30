@@ -1,3 +1,4 @@
+import { resolveSessionDbRef } from "../../../../../storage";
 import { handleAppServerHttpMutationRequest } from "../../../../../server/http/mutationRouter";
 import { describe, expect, it } from "vitest";
 import { type AppServerContext } from "../../../../../server";
@@ -347,7 +348,7 @@ function createContext(): AppServerContext {
 			session: {
 				session_id: "session_app_server",
 				project_root: "/tmp/nimblings-project",
-				db_path: "/tmp/nimblings-project/.nimblings/sessions/session.sqlite",
+				db_path: resolveSessionDbRef({ project_root: "/tmp/nimblings-project", session_id: "session_app_server" }).db_path,
 			},
 		},
 	} as AppServerContext;

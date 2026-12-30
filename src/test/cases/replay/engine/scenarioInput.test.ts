@@ -1414,7 +1414,7 @@ describe("REPLAY-002 two-file Scenario input", () => {
 			file: "metadata.json",
 		});
 
-		[join(directory, "metadata.json"), join(directory, "conversation.jsonl")].forEach(path => rmSync(path, { recursive: true, force: true }));
+		[join(directory, "metadata.json"), join(directory, "conversation.jsonl")].forEach(path => { rmSync(path, { recursive: true, force: true }); });
 		expectDiagnostic(() => loadScenarioInput(directory), "DIRECTORY_FILE_SET", {
 			file: "conversation.jsonl",
 		});
@@ -2096,6 +2096,8 @@ describe("REPLAY-002 two-file Scenario input", () => {
 	it("rejects config, credential, expected-runtime, and normalized-file seed paths", () => {
 		for (const relativePath of [
 			".nimblings/config.json",
+			".nimblings/project.json",
+			".nimblings/project.local.json",
 			".env",
 			"config/.env.local",
 			"provider-config.json",

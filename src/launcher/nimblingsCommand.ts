@@ -1,7 +1,9 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { ensureWorkspaceStoragePaths } from "../config";
 import { createServer, type AddressInfo } from "node:net";
-import { dirname, join, resolve } from "node:path";
-import { type StartedNimblingsProduct } from "./app";
+import { dirname, resolve } from "node:path";
+import type { StartedNimblingsProduct } from "./app";
 import { chromium } from "@playwright/test";
 
 
@@ -45,7 +47,7 @@ export type NimblingsCommandOptions = {
 
 type BrowserState = {
 	version: 1;
-	status: "ready" | "disabled" | "closed";
+	status: "ready" | "disabled";
 	workspace: string;
 	session_id?: string;
 	web_url: string;
@@ -137,14 +139,15 @@ export async function runNimblingsCommand(
 		appPort: 0,
 		webPort: 0,
 	});
-	const statePath = join(options.workspaceRoot, ".nimblings", "playwright.json");
 	let sharedBrowser: SharedBrowser | undefined;
+	let statePath: string;
 
 	try {
+		statePath = ensureWorkspaceStoragePaths(product.appServer.workspaceRoot).playwrightFile;
 		sharedBrowser = options.playwright
 			? await launchSharedBrowser(product.webUrl, options.noProxy)
 			: undefined;
-		await writeBrowserState(statePath, {
+		writeBrowserState(statePath, {
 			...browserState(product, options.playwright ? "ready" : "disabled"),
 			playwright_cdp_endpoint: sharedBrowser?.endpoint,
 		});
@@ -175,10 +178,10 @@ export async function runNimblingsCommand(
 		if (shuttingDown) return;
 		shuttingDown = true;
 		console.log(`Stopping Nimblings (${reason}).`);
-		await writeBrowserState(statePath, browserState(product, "closed"));
 		const results = await Promise.allSettled([
 			sharedBrowser?.context.close(),
 			product.close(),
+			removeBrowserState(statePath, product.webUrl),
 		]);
 		const failures = results.flatMap((result) =>
 			result.status === "rejected" ? [result.reason] : [],
@@ -252,14 +255,40 @@ function browserState(
 	};
 }
 
-async function writeBrowserState(
-	path: string,
-	state: BrowserState,
-): Promise<void> {
-	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, `${JSON.stringify(state, null, 2)}\n`, {
-		encoding: "utf8",
-		mode: 0o600,
-	});
-	await chmod(path, 0o600);
+function writeBrowserState(path: string, state: BrowserState): void {
+	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+	if (!lstatSync(dirname(path)).isDirectory()) throw new Error("Unsafe workspace state directory.");
+	chmodSync(dirname(path), 0o700);
+	const temporary = `${path}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, {
+			flag: "wx",
+			mode: 0o600,
+		});
+		chmodSync(temporary, 0o600);
+		renameSync(temporary, path);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
+async function removeBrowserState(path: string, webUrl: string): Promise<void> {
+	try {
+		const stat = lstatSync(path);
+		if (stat.isSymbolicLink() || !stat.isFile()) return;
+		const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		try {
+			const opened = fstatSync(fd);
+			if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) return;
+			const state = JSON.parse(readFileSync(fd, "utf8")) as BrowserState | null;
+			if (state?.launcher_pid !== process.pid || state.web_url !== webUrl) return;
+			const current = lstatSync(path);
+			if (current.dev === opened.dev && current.ino === opened.ino) rmSync(path, { force: true });
+		} finally {
+			closeSync(fd);
+		}
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (!(error instanceof SyntaxError) && code !== "ENOENT" && code !== "ELOOP") throw error;
+	}
 }

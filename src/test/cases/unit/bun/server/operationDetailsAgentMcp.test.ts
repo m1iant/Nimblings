@@ -108,6 +108,9 @@ describe("server command boundary: Operation detail Agent and MCP DTOs", () => {
 				child_actor_kind: "nimbling",
 				child_conversation_id: "conversation_app_agent_child",
 				child_turn_id: "turn_app_agent_child",
+				child_model_selection: expect.objectContaining({
+					scope: "nimbling",
+				}),
 				child_turn_status: "queued",
 			},
 			related_refs: expect.arrayContaining([

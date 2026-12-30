@@ -1,5 +1,9 @@
 import { assertCaptainReportBoundarySync } from "../notices/captainReportPending";
-import { isConversationReopenNoticePendingSync } from "../conversations/conversationReopenPolicy";
+import {
+	readAgentSpawnNoticeReopenBlockSync,
+	readNoticeCommandReopenBlockSync,
+	readRuntimeNoticeReopenBlockSync,
+} from "../conversations/conversationReopenPolicy";
 import { readConversationRoomSync } from "../conversations/conversationRoom";
 import { readSnapshotFlowRunAdmissionBlock, FLOW_TEAMMATES_BUSY_CODE, type FlowRunAdmissionBlock } from "../agents/teammateRunAdmission";
 import type { TeammateBusyKind, TeammateBusyReason, TeammateIdleRuntime } from "../agents/teammateIdleFactReader";
@@ -244,7 +248,12 @@ export function readQueuedApplicationBlock(
 		// counts as delivered, so the notices it carries that are still owed would never be sent again; a failed one does not, and
 		// the next scan queues only those.
 		const runtimeNotice = isRuntimeNoticeCommand(tx, command);
-		if (runtimeNotice && command.target_conversation_id && isConversationReopenNoticePendingSync(tx, command.target_conversation_id)) return { kind: "wait" };
+		if (
+			runtimeNotice &&
+			command.target_conversation_id &&
+			readNoticeCommandReopenBlockSync(tx, command)
+		)
+			return { kind: "wait" };
 		if (runtimeNotice && noticeDeliveredElsewhereInTx(tx, command.input_item_id)) {
 			return {
 				kind: "stale",
@@ -372,12 +381,20 @@ const CLEAR_BY: Record<TeammateBusyKind, string> = {
 /** A queued notice still waits for user input after reopening; an assignment cannot open its delivery gate. */
 function teammateBusyClearBy(source: RuntimeFactSource, reason: TeammateBusyReason): string {
 	let notice = reason.kind === "notice_owed";
+	let reopenBlocked = false;
 	if (reason.kind === "queued_command") {
 		const command = source.sqlite.prepare("SELECT input_item_id FROM commands WHERE command_id=?")
 			.get(reason.object_id) as { input_item_id: string | null } | undefined;
 		notice = Boolean(command && isRuntimeNoticeCommand(source, command));
+		reopenBlocked = Boolean(notice && command && readNoticeCommandReopenBlockSync(source, command));
+	} else if (reason.kind === "notice_owed") {
+		reopenBlocked = Boolean(
+			reason.state === "agent_spawn"
+				? readAgentSpawnNoticeReopenBlockSync(source, reason.object_id)
+				: readRuntimeNoticeReopenBlockSync(source, reason.object_id),
+		);
 	}
-	if (notice && reason.conversation_id && isConversationReopenNoticePendingSync(source, reason.conversation_id))
+	if (reopenBlocked)
 		return "its results are delivered when the user messages this Teammate; a task from you does not deliver them. Ask the user, or use another Teammate";
 	return notice ? CLEAR_BY.notice_owed : CLEAR_BY[reason.kind];
 }

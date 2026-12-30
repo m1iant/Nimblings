@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AppServerContext } from "../../../../../server/bootstrap/contextTypes";
 import { handleAppServerHttpReadRequest } from "../../../../../server/http/readRouter";
 import { handleAppServerHttpMutationRequest } from "../../../../../server/http/mutationRouter";
-import { applyQueuedCommand, ensureCaptainActorConversation, submitCommand, submitConversationInputCommand } from "../../../../../storage";
+import { applyQueuedCommand, createActorConversation, ensureCaptainActorConversation, submitCommand, submitConversationInputCommand } from "../../../../../storage";
 import { cancelInputDelivery, readInputDeliverySync } from "../../../../../storage/commands/inputDelivery";
 import { openTempSessionDb, reopenTempSessionDb } from "../../../../support/storage/tempSessionDbHooks";
 
@@ -76,5 +76,32 @@ describe("Unconfirmed conversation input delivery", () => {
 		const response = await handleAppServerHttpMutationRequest(context,{method:"POST",path:"/sessions/delivery/commands/by-client/id/cancel",body:JSON.stringify({conversation_id:conversationId,extra:true})});
 		expect(response.statusCode).toBe(400);
 		expect(rows(context,"commands")).toBe(0);
+	});
+	it("fences delayed POST /agent-messages (command_result: true) after cancel-before-arrival", async () => {
+		const context = await fixture();
+		context.agentRuntime = { drainReadyTurns: async () => undefined } as unknown as AppServerContext["agentRuntime"];
+		const nimbling = createActorConversation(context.db, { actor_kind: "nimbling", parent_actor_id: "actor_captain" });
+		const cancel = await handleAppServerHttpMutationRequest(context, {
+			method: "POST",
+			path: "/sessions/delivery/commands/by-client/delayed-agent/cancel",
+			body: JSON.stringify({ conversation_id: nimbling.conversation_id }),
+		});
+		expect(cancel.statusCode).toBe(200);
+		expect(JSON.parse(cancel.body)).toMatchObject({ status: "cancelled", client_command_id: "delayed-agent" });
+		const delayed = await handleAppServerHttpMutationRequest(context, {
+			method: "POST",
+			path: `/sessions/delivery/conversations/${nimbling.conversation_id}/agent-messages`,
+			body: JSON.stringify({
+				client_command_id: "delayed-agent",
+				payload: {
+					input_content: { parts: [{ type: "text", text: "Late agent message" }] },
+					command_result: true,
+				},
+			}),
+		});
+		expect(delayed.statusCode).toBe(409);
+		expect(JSON.parse(delayed.body)).toMatchObject({ status: "failed", error: { code: "input_delivery_cancelled" } });
+		expect(rows(context, "commands")).toBe(0);
+		expect(rows(context, "conversation_items")).toBe(0);
 	});
 });

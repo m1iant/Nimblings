@@ -16,7 +16,7 @@ describe("Notebook tool names", () => {
 		["tool:skill.resource.future_action", "Skill Resource Future Action", { family: "Skill", verb: "Future action" }],
 		["tool:skill.load", "Skill Load", { family: "Skill", verb: "Load" }],
 		["tool:ai_node.fail", "AINode fail", { family: "AINode", verb: "Fail" }],
-		["mcp:server.echo", "Server Echo", { family: "Fallback" }],
+		["mcp:server.echo", "MCP · server / echo", { family: "MCP", verb: "echo", mcpServer: "server", mcpTool: "echo" }],
 		[undefined, "Fallback", { family: "Fallback" }],
 	] as const)("preserves separate Classic and Notebook naming for %s", (toolId, classic, notebook) => {
 		const operation: OperationDTO = { view_boundary: { kind: "current_latest" }, operation_id: "op", operation_kind: "tool", operation_status: "finished", tool_id: toolId, title: "Fallback", summary: "Saved summary", target_ref: { kind: "operation", session_id: "session", operation_id: "op" }, provenance_refs: [], created_at: "2026-11-13", updated_at: "2026-11-13" };
@@ -38,7 +38,8 @@ describe("Notebook tool names", () => {
 		expect(notebookToolLabel("tool:flow.variables.get", "Flow Variables Get")).toEqual({ family: "Variables", verb: "Get" });
 		expect(notebookToolLabel("tool:skill.resource.read", "Skill Resource Read")).toEqual({ family: "Skill", verb: "Read" });
 		expect(notebookToolLabel("tool:user.input_request", "Ask")).toEqual({ family: "Ask" });
-		expect(notebookToolLabel("mcp:server.tool", "Server Tool")).toEqual({ family: "Server Tool" });
+		expect(notebookToolLabel("mcp:server.tool", "Server Tool")).toEqual({ family: "MCP", verb: "tool", mcpServer: "server", mcpTool: "tool" });
+		expect(notebookToolLabel("mcp:sample.search_docs", "Sample Search Docs")).toEqual({ family: "MCP", verb: "search_docs", mcpServer: "sample", mcpTool: "search_docs" });
 		expect(notebookToolLabel(undefined, "Node run")).toEqual({ family: "Node run" });
 	});
 });

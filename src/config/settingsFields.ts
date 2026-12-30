@@ -20,15 +20,13 @@ export type SettingsFieldDefinition = {
 	label: string;
 	description: string;
 	section: "models" | "images" | "skills" | "runtime" | "mcp";
-	type: "secret" | "string" | "number" | "boolean" | "string_list" | "select" | "mcp_servers";
+	type: "secret" | "string" | "number" | "boolean" | "string_list" | "select" | "mcp_servers" | "custom_providers" | "model_aliases";
 	options?: { value: string; label: string }[];
 	default_value?: SettingsValue;
 	min?: number;
 	max?: number;
 	allow_unlimited?: boolean;
 };
-const options = (...values: string[]) =>
-	values.map((value) => ({ value, label: value }));
 const models = (
 	key: string,
 	label: string,
@@ -43,15 +41,33 @@ const models = (
 	...extra,
 });
 
+const PROVIDER_OPTIONS = [
+	{ value: "openai", label: "OpenAI" },
+	{ value: "anthropic", label: "Anthropic" },
+	{ value: "gateway", label: "Custom Gateway (OpenAI-Compatible)" },
+];
+
 export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 	{key: "mcp.servers", label: "MCP servers", description: "Shared workspace connections. Project inherits the Global server list unless overridden. Credentials are never returned.", section: "mcp", type: "mcp_servers", default_value: "[]"},
+	models(
+		"custom_providers",
+		"Custom URL providers",
+		"OpenAI-Compatible or Anthropic-Compatible gateways with their own Base URL and credentials.",
+		{ type: "custom_providers", default_value: "[]" },
+	),
+	models(
+		"aliases",
+		"Model aliases",
+		"Short names mapped to a Provider + Model (+ optional Effort) for quick selection.",
+		{ type: "model_aliases", default_value: "[]" },
+	),
 	models(
 		"default_provider_id",
 		"Default provider",
 		"Provider used when a runtime does not override it.",
 		{
 			type: "select",
-			options: options("openai", "anthropic"),
+			options: PROVIDER_OPTIONS,
 			default_value: "openai",
 		},
 	),
@@ -70,11 +86,11 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 	models(
 		"providers.openai.auth_source",
 		"OpenAI access",
-		"Use your Codex login, or enter an API Key below.",
+		"Use local Codex OAuth login, or an OpenAI API Key.",
 		{
 			type: "select",
 			options: [
-				{ value: "codex_chatgpt", label: "Codex login" },
+				{ value: "codex_chatgpt", label: "Local OAuth (Codex)" },
 				{ value: "api_key", label: "API Key" },
 				{ value: "api_key_env", label: "API Key (environment)" },
 			],
@@ -85,6 +101,11 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		"OpenAI key environment variable",
 		"Environment variable name only. API key values are never stored here.",
 		{ default_value: "OPENAI_API_KEY" },
+	),
+	models(
+		"providers.openai.base_url",
+		"OpenAI base URL",
+		"Optional OpenAI Responses API base URL. Leave empty to use OPENAI_BASE_URL or https://api.openai.com/v1.",
 	),
 	models(
 		"providers.openai.reasoning_effort",
@@ -105,14 +126,74 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		{ options: ANTHROPIC_MODEL_PRESETS },
 	),
 	models(
+		"providers.anthropic.auth_source",
+		"Anthropic access",
+		"Use local Claude Code OAuth login, or an Anthropic API Key.",
+		{
+			type: "select",
+			options: [
+				{ value: "claude_oauth", label: "Local OAuth (Claude Code)" },
+				{ value: "api_key", label: "API Key" },
+				{ value: "api_key_env", label: "API Key (environment)" },
+			],
+		},
+	),
+	models(
 		"providers.anthropic.api_key_env",
 		"Anthropic key environment variable",
 		"Existing environment variable name containing an Anthropic API key.",
 		{ default_value: "ANTHROPIC_API_KEY" },
 	),
+	models(
+		"providers.anthropic.base_url",
+		"Anthropic base URL",
+		"Optional Anthropic-compatible Messages API base URL. Leave empty to use ANTHROPIC_BASE_URL or https://api.anthropic.com/v1.",
+	),
+	models(
+		"providers.gateway.model_id",
+		"Custom Gateway model",
+		"Model ID served by your OpenAI-Compatible gateway (e.g. GPT, Gemini, DeepSeek, Qwen from /v1/models).",
+		{ options: MODEL_PRESETS },
+	),
+	models(
+		"providers.gateway.auth_source",
+		"Custom Gateway access",
+		"Authenticate with an API Key or environment variable for your OpenAI-Compatible gateway.",
+		{
+			type: "select",
+			options: [
+				{ value: "api_key", label: "API Key" },
+				{ value: "api_key_env", label: "API Key (environment)" },
+			],
+		},
+	),
+	models(
+		"providers.gateway.base_url",
+		"Custom Gateway base URL",
+		"OpenAI-Compatible Responses API base URL (for example https://gateway.example.com/v1 or https://openrouter.ai/api/v1).",
+	),
+	models(
+		"providers.gateway.api_key_env",
+		"Custom Gateway key environment variable",
+		"Environment variable name containing your gateway API key (for example GATEWAY_API_KEY).",
+		{ default_value: "OPENAI_API_KEY" },
+	),
+	models(
+		"providers.gateway.reasoning_effort",
+		"Custom Gateway reasoning effort",
+		"Reasoning effort requested from models on the Custom Gateway.",
+		{
+			type: "select",
+			options: MODEL_REASONING_EFFORTS.map((value) => ({
+				value,
+				label: effortDisplayName(value),
+			})),
+		},
+	),
 	...(
 		[
-			["captain_graph_generator", "Default agent"],
+			["captain_graph_generator", "Captain"],
+			["teammate_default", "Teammate default"],
 			["flow_runtime", "Default AINode"],
 			["nimbling_agent", "Nimbling agent"],
 		] as const
@@ -121,16 +202,18 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 			`${slot}.provider_id`,
 			`${label} provider`,
 			"Choose the provider for this role.",
-			{ type: "select", options: options("openai", "anthropic") },
+			{ type: "select", options: PROVIDER_OPTIONS },
 		),
 		models(
 			`${slot}.model_id`,
 			`${label} model`,
 			slot === "captain_graph_generator"
-				? "Used by Captain and by every Teammate, in its own chat and in Graph nodes, unless the Teammate sets its own model."
-				: slot === "flow_runtime"
-					? "Used by AINodes without a Teammate. An assigned Teammate uses its own settings."
-					: "Used by temporary Nimbling Agents spawned during execution.",
+				? "Used by Captain."
+				: slot === "teammate_default"
+					? "Default model used by Teammates unless a Teammate sets its own model."
+					: slot === "flow_runtime"
+						? "Used by AINodes without a Teammate. An assigned Teammate uses its own settings."
+						: "Used by temporary Nimbling Agents spawned during execution.",
 			{ options: MODEL_PRESETS },
 		),
 		models(
@@ -146,11 +229,11 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 			},
 		),
 	]),
-	...(["openai", "anthropic"] as const).map((provider) =>
+	...(["openai", "anthropic", "gateway"] as const).map((provider) =>
 		models(
 			`providers.${provider}.api_key`,
-			`${provider === "openai" ? "OpenAI" : "Anthropic"} API Key`,
-			"Enter a key to save it in this scope's configuration file. Saved keys are never returned to the browser.",
+			`${provider === "openai" ? "OpenAI" : provider === "anthropic" ? "Anthropic" : "Custom Gateway"} API Key`,
+			"Enter a key to save it in your private credentials store (~/.nimblings/credentials.json). Saved keys are never written to project files or returned to the browser.",
 			{ type: "secret" },
 		),
 	),
@@ -193,7 +276,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 	{
 		key: "skills.project_skills_enabled",
 		label: "Project skills",
-		description: "Include this project's .nimblings/skills. Enabled by default.",
+		description: "Include .nimblings/skills.local and .nimblings/skills, in that order. Enabled by default.",
 		section: "skills",
 		type: "boolean",
 		default_value: true,

@@ -97,6 +97,22 @@
 	overflow: visible;
 }
 
+:root[data-theme="notebook"] .message-list .transcript-tool-row[data-tool-source="mcp"] .tool-kind {
+	color: #4338ca;
+	font-weight: 600;
+}
+
+:root[data-theme="notebook"] .message-list .transcript-tool-row[data-tool-source="skill"] .tool-kind {
+	color: #0f766e;
+	font-weight: 600;
+}
+
+:root[data-theme="notebook"] .mcp-identity-strip {
+	border-color: var(--nb-rule);
+	border-radius: 0;
+	background: #f8f9fc;
+}
+
 /* A family's action, then what it acted on: the Teammate with its portrait, or the Graph
    and its version. */
 :root[data-theme="notebook"] .message-list .transcript-tool-row .notebook-family-target {

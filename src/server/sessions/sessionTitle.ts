@@ -5,7 +5,7 @@ import { SESSION_TITLE_PROMPT } from "../../prompts";
 /** Longest first input the title request reads; the opening says what the conversation is about. */
 const TITLE_INPUT_CODE_POINTS = 2_000;
 const TITLE_MAX_CODE_POINTS = 60;
-const TITLE_TIMEOUT_MS = 30_000;
+const TITLE_TIMEOUT_MS = 120_000;
 
 /**
  * One request, outside every Conversation: the first input and the naming instruction, no tools, no history.
@@ -35,9 +35,9 @@ export function cleanSessionTitle(text: string | undefined): string | undefined 
 	const line = text?.split(/\r?\n/u).map((part) => part.trim()).find(Boolean);
 	if (!line) return undefined;
 	const title = line
-		.replace(/^(?:title|\u6807\u9898)\s*[:：]\s*/iu, "")
-		.replace(/^["'“”‘’「」『』《》*`]+/u, "")
-		.replace(/["'“”‘’「」『』《》*`.。!！?？,，;；:：]+$/u, "")
+		.replace(/^title\s*:\s*/iu, "")
+		.replace(/^["'“”‘’*`]+/u, "")
+		.replace(/["'“”‘’*`.!?,;:]+$/u, "")
 		.replace(/\s+/gu, " ")
 		.trim();
 	if (!title) return undefined;

@@ -19,6 +19,7 @@ import {
 	insertDraftImages,
 	moveDraftImage,
 	removeDraftImage,
+	removeDraftImageWithCursor,
 	settleDraftImageUpload,
 	updateDraftText,
 	type InputDraft,
@@ -26,7 +27,11 @@ import {
 } from "../../../../../webUI/conversations/input/orderedInputDraft";
 import {
 	clipboardImages,
+	droppedFiles,
+	hasDraggedFiles,
+	normalizeDroppedImageFiles,
 	OrderedInputEditor,
+	pageImageDropController,
 } from "../../../../../webUI/conversations/input/orderedInputEditor";
 import { OrderedInputContent } from "../../../../../webUI/conversations/input/orderedInputContent";
 import { createOptimisticConversationInput, optimisticConversationInputAcknowledged } from "../../../../../webUI/conversations/pageConversationTranscript";
@@ -133,6 +138,97 @@ describe("ordered input draft", () => {
 				files: [file("note.txt", "text/plain")],
 			} as unknown as DataTransfer),
 		).toEqual([]);
+	});
+	it("extracts dragged files from both files and items and normalizes dropped images", () => {
+		const png = file("shot.png", "image/png");
+		const noMimeJpg = file("photo.JPG", "");
+		const pdf = file("spec.pdf", "application/pdf");
+		expect(
+			hasDraggedFiles({ types: ["Files"], items: [] } as unknown as DataTransfer),
+		).toBe(true);
+		expect(
+			hasDraggedFiles({
+				types: [],
+				items: [{ kind: "file", type: "image/png", getAsFile: () => png }],
+			} as unknown as DataTransfer),
+		).toBe(true);
+		expect(
+			hasDraggedFiles({ types: ["text/plain"], items: [] } as unknown as DataTransfer),
+		).toBe(false);
+		expect(
+			droppedFiles({
+				files: [],
+				items: [{ kind: "file", type: "image/png", getAsFile: () => png }],
+			} as unknown as DataTransfer),
+		).toEqual([png]);
+		const normalized = normalizeDroppedImageFiles([png, noMimeJpg, pdf]);
+		expect(normalized.rejectedCount).toBe(1);
+		expect(normalized.images).toHaveLength(2);
+		expect(normalized.images[0]).toBe(png);
+		expect(normalized.images[1]!.name).toBe("photo.JPG");
+		expect(normalized.images[1]!.type).toBe("image/jpeg");
+	});
+	it("routes whole-page window file drops to the active composer and resets drag state cleanly", () => {
+		const listeners = new Map<string, Set<(event: unknown) => void>>();
+		vi.stubGlobal("window", {
+			addEventListener(type: string, fn: (event: unknown) => void) {
+				let set = listeners.get(type);
+				if (!set) {
+					set = new Set();
+					listeners.set(type, set);
+				}
+				set.add(fn);
+			},
+			removeEventListener(type: string, fn: (event: unknown) => void) {
+				listeners.get(type)?.delete(fn);
+			},
+		});
+		const received: File[][] = [];
+		const unregister = pageImageDropController.register((files) =>
+			received.push(files),
+		);
+		try {
+			const png = file("page-drop.png", "image/png");
+			let prevented = false;
+			const dataTransfer = {
+				types: ["Files"],
+				files: [png],
+				items: [],
+				dropEffect: "",
+			};
+			for (const fn of listeners.get("dragenter") ?? []) {
+				fn({ dataTransfer, preventDefault: () => { prevented = true; } });
+			}
+			expect(prevented).toBe(true);
+			expect(pageImageDropController.snapshot().dragging).toBe(true);
+
+			for (const fn of listeners.get("dragover") ?? []) {
+				fn({ dataTransfer, preventDefault: () => undefined });
+			}
+			expect(dataTransfer.dropEffect).toBe("copy");
+
+			// Leaving the browser window clears the overlay state.
+			for (const fn of listeners.get("dragleave") ?? []) {
+				fn({ relatedTarget: null });
+			}
+			expect(pageImageDropController.snapshot().dragging).toBe(false);
+
+			// Dropping anywhere on the window delivers the image to the active composer.
+			for (const fn of listeners.get("dragenter") ?? []) {
+				fn({ dataTransfer, preventDefault: () => undefined });
+			}
+			let dropPrevented = false;
+			for (const fn of listeners.get("drop") ?? []) {
+				fn({ dataTransfer, preventDefault: () => { dropPrevented = true; } });
+			}
+			expect(dropPrevented).toBe(true);
+			expect(pageImageDropController.snapshot().dragging).toBe(false);
+			expect(received).toEqual([[png]]);
+		} finally {
+			unregister();
+			vi.unstubAllGlobals();
+		}
+		expect(listeners.get("drop")?.size ?? 0).toBe(0);
 	});
 	it("splits active text selection and preserves T-I-T-I despite upload completion order", async () => {
 		let draft = createInputDraft("A replace B");
@@ -459,8 +555,31 @@ describe("ordered input presentation and precise read acknowledgment", () => {
 		expect(html).not.toContain('type="submit"');
 		expect(html).toContain("before\n");
 		expect(html).toContain("Queued image");
-		expect(html).toContain("Move image earlier");
+		expect(html).toContain("Remove image");
+		expect(html).not.toContain("Move image earlier");
+		expect(html).not.toContain("Move image later");
 		expect(html).not.toContain("source_item_id");
+	});
+	it("merges surrounding text slots and places the cursor at the join when removing an image", async () => {
+		let draft = createInputDraft("See the button");
+		const img = pending("one");
+		draft = insertDraftImages(draft, [img], {
+			partId: draft.parts[0]!.id,
+			start: 4,
+			end: 4,
+		});
+		expect(draft.parts.map((p) => p.type)).toEqual(["text", "image", "text"]);
+		const removed = removeDraftImageWithCursor(draft, img.id);
+		expect(removed.draft.parts).toHaveLength(1);
+		expect(removed.draft.parts[0]).toMatchObject({
+			type: "text",
+			text: "See the button",
+		});
+		expect(removed.focus).toEqual({
+			partId: removed.draft.parts[0]!.id,
+			offset: 4,
+		});
+		await settle(draft, img);
 	});
 	it("shows upload progress and useful failure without exposing credentials", async () => {
 		const part = pending();

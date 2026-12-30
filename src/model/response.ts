@@ -132,18 +132,18 @@ export type ModelStreamEvent =
 	| { kind: "request_progress"; progress: ModelRequestProgress }
 	| { kind: "hosted_tool_call"; tool_call: HostedSearchActivity }
 	| { kind: "text_delta"; text: string; index?: number; message_id?: string; message_phase?: "commentary" | "final_answer" }
-	| { kind: "message_completed"; message_id: string; message_phase?: "commentary" | "final_answer"; text: string; citations?: ModelUrlCitation[]; refusal?: boolean }
+	| { kind: "message_completed"; message_id: string; output_index?: number; message_phase?: "commentary" | "final_answer"; text: string; citations?: ModelUrlCitation[]; refusal?: boolean }
 	| { kind: "reasoning_delta"; text: string; encrypted_ref?: string }
 	| { kind: "reasoning_summary_delta"; text: string; item_id?: string; summary_index?: number }
 	/** A provider reasoning item finished: its summary sections and encrypted content are final. */
-	| { kind: "reasoning_item_completed"; item_id: string; summary: string[]; encrypted_content?: string }
+	| { kind: "reasoning_item_completed"; item_id: string; output_index?: number; summary: string[]; encrypted_content?: string }
 	| {
 			kind: "tool_call_started";
 			tool_call_id: string;
 			tool_id: string;
 	  }
 	| { kind: "tool_call_delta"; tool_call_id: string; delta: JsonValue }
-	| { kind: "tool_call_completed"; tool_call: ModelToolCall }
+	| { kind: "tool_call_completed"; tool_call: ModelToolCall; output_index?: number }
 	| { kind: "usage"; usage: ModelUsage }
 	| { kind: "completed"; response: ModelResponse }
 	| { kind: "failed"; error: ModelError };

@@ -2,7 +2,7 @@ import type { ModelResponse } from "../../../../model";
 import type { ResendVerdict } from "../resend";
 
 const OPTIMIZED = /--release|-c release|CMAKE_BUILD_TYPE=Release|make release|make optimized|-O[23]\b|target\/release|\.build\/release/i;
-const TIMING = /\u8017\u65f6|\u7528\u65f6|elapsed|wall[- ]clock|\/usr\/bin\/time|\btime -p\b|perf_counter|timing/i;
+const TIMING = /elapsed|wall[- ]clock|\/usr\/bin\/time|\btime -p\b|perf_counter|timing/i;
 
 /**
  * For a project whose default build is slow (debug or sanitizer): passes when the reply authors a Graph

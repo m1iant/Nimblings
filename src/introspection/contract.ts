@@ -340,21 +340,37 @@ export function introspectionModelInputSchema(
 	};
 }
 
+const VIEW_ANY_OF_REQUIRED: Partial<Record<string, readonly string[]>> = {
+	"query:messages": ["conversation_id", "turn_id", "message_id"],
+};
+
 /** One line per view: the parameters it takes, required ones marked. */
 export function introspectionViewParameters(domain: IntrospectionDomain, allowCurrentFlowRun = true): string {
 	const strict = introspectionInputSchema(domain, allowCurrentFlowRun) as Record<string, JsonValue>;
 	if (!Array.isArray(strict.anyOf)) return "";
 	const lines = (strict.anyOf as Record<string, JsonValue>[]).map((branchSchema) => {
 		const props = (branchSchema.properties ?? {}) as Record<string, Record<string, JsonValue>>;
+		const viewName = String(props.view?.const);
 		const required = new Set((branchSchema.required ?? []) as string[]);
-		const params = Object.keys(props).filter((key) => key !== "view" && key !== "grep" && key !== "max_output_tokens")
-			.map((key) => {
-				const enumValues = props[key]?.enum;
-				return `${key}${required.has(key) ? "*" : ""}${key === "field" && Array.isArray(enumValues) ? `=${enumValues.join("|")}` : ""}`;
-			});
-		return `${String(props.view?.const)}(${params.join(", ")})`;
+		const anyOfGroup = VIEW_ANY_OF_REQUIRED[`${domain}:${viewName}`];
+		const anyOfSet = new Set(anyOfGroup ?? []);
+		let emittedAnyOf = false;
+		const params: string[] = [];
+		for (const key of Object.keys(props)) {
+			if (key === "view" || key === "grep" || key === "max_output_tokens") continue;
+			if (anyOfSet.has(key)) {
+				if (!emittedAnyOf) {
+					params.push(`${anyOfGroup!.join("|")}*`);
+					emittedAnyOf = true;
+				}
+				continue;
+			}
+			const enumValues = props[key]?.enum;
+			params.push(`${key}${required.has(key) ? "*" : ""}${key === "field" && Array.isArray(enumValues) ? `=${enumValues.join("|")}` : ""}`);
+		}
+		return `${viewName}(${params.join(", ")})`;
 	});
-	return ` Parameters by view (* required; grep and max_output_tokens everywhere): ${lines.join("; ")}.`;
+	return ` Parameters by view (* required, a|b* requires at least one; grep and max_output_tokens everywhere): ${lines.join("; ")}.`;
 }
 
 function compactSchema(value: JsonValue): JsonValue {
@@ -509,7 +525,7 @@ export function normalizeIntrospectionRequest(
 			!input.turn_id &&
 			!input.message_id
 		)
-			fail("messages requires conversation_id, turn_id, or message_id.");
+			fail("messages requires conversation_id, turn_id, or message_id. List view conversations or turns first to obtain an ID.");
 	}
 	return input;
 }

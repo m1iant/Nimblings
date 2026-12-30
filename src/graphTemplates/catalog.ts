@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile, access } from "node:fs/promises";
+import { ensureNimblingsGitignore, resolveProjectControlPaths } from "../config";
+import { lstat, mkdir, readFile, readdir, writeFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Document, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar, stringify, visit } from "yaml";
@@ -19,7 +20,7 @@ const TemplateSchema = z.object({
 	origin: z.object({ graph_preview_id: z.string().min(1), node_ids: z.array(z.string().min(1)).min(1) }).strict().optional(),
 }).strict();
 export type GraphTemplate = z.infer<typeof TemplateSchema>;
-export type CatalogTemplate = { template: GraphTemplate; snapshot: GraphTemplateSnapshot; source: "builtin" | "project" | "snapshot" };
+export type CatalogTemplate = { template: GraphTemplate; snapshot: GraphTemplateSnapshot; source: "builtin" | "project" | "local" | "snapshot" };
 export class GraphTemplateError extends Error {
 	constructor(message: string, readonly diagnostics?: GraphSourceDiagnostic[]) { super(message); this.name = "GraphTemplateError"; }
 }
@@ -28,8 +29,9 @@ export const graphTemplateHash = (source: string) => createHash("sha256").update
 
 /** Project templates override bundled templates. Exact-version requests may still select the bundled version. */
 export function createGraphTemplateCatalog(workspace: string, builtinRoot = BUILTIN_GRAPH_TEMPLATE_ROOT) {
-	const projectRoot = join(workspace, ".nimblings", "graphTemplates");
-	async function load(root: string, id: string, source: "builtin" | "project"): Promise<CatalogTemplate | undefined> {
+	const { controlDir, graphTemplatesDir: projectRoot, graphTemplatesLocalDir: localRoot } = resolveProjectControlPaths(workspace);
+	const layers = [[localRoot, "local"], [projectRoot, "project"], [builtinRoot, "builtin"]] as const;
+	async function load(root: string, id: string, source: "builtin" | "project" | "local"): Promise<CatalogTemplate | undefined> {
 		try { return readTemplate(await readFile(join(root, `${id}.yaml`), "utf8"), source, id); }
 		catch (error) { if (isMissing(error)) return undefined; throw error; }
 	}
@@ -41,7 +43,7 @@ export function createGraphTemplateCatalog(workspace: string, builtinRoot = BUIL
 		if (frozen) {
 			return readFrozenTemplate(reference, id, version, frozen);
 		}
-		for (const [root, source] of [[projectRoot, "project"], [builtinRoot, "builtin"]] as const) {
+		for (const [root, source] of layers) {
 			const found = await load(root, id, source);
 			if (found && (!version || version === found.snapshot.version)) return found;
 		}
@@ -52,7 +54,7 @@ export function createGraphTemplateCatalog(workspace: string, builtinRoot = BUIL
 		async list(query = "", limit?: number) {
 			if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) throw new GraphTemplateError("limit must be an integer from 1 to 100.");
 			const ids = new Set<string>();
-			for (const root of [builtinRoot, projectRoot]) {
+			for (const root of [builtinRoot, projectRoot, localRoot]) {
 				let names: string[];
 				try { names = await readdir(root); } catch (error) { if (isMissing(error)) continue; throw error; }
 				for (const name of names) if (name.endsWith(".yaml") && ID.test(name.slice(0, -5))) ids.add(name.slice(0, -5));
@@ -81,12 +83,14 @@ export function createGraphTemplateCatalog(workspace: string, builtinRoot = BUIL
 			const text = templateYaml(parsed.data);
 			const entry = readTemplate(text, "project", parsed.data.id);
 			// Never replace an existing file, including a bundled id. The exclusive write also closes the save/save race.
-			for (const root of [builtinRoot, projectRoot]) {
+			for (const root of [builtinRoot, projectRoot, localRoot]) {
 				try { await access(join(root, `${entry.template.id}.yaml`)); }
 				catch (error) { if (isMissing(error)) continue; throw error; }
 				throw new GraphTemplateError(`Template ${entry.template.id} already exists; choose a new id.`);
 			}
+			ensureNimblingsGitignore(controlDir);
 			await mkdir(projectRoot, { recursive: true });
+			if (!(await lstat(projectRoot)).isDirectory()) throw new GraphTemplateError("Unsafe graphTemplates directory.");
 			try { await writeFile(join(projectRoot, `${entry.template.id}.yaml`), text, { flag: "wx" }); }
 			catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new GraphTemplateError(`Template ${entry.template.id} already exists; choose a new id.`); throw error; }
 			return { id: entry.template.id, version: entry.snapshot.version, source: "project" as const };

@@ -2,6 +2,7 @@ import type { JsonValue } from "../core";
 import { nearestHint } from "../core";
 import {
 	fieldValue,
+	isScopedSubgraphStorageVariable,
 	nodeSummary,
 	type graphReadFields,
 } from "../graph";
@@ -26,11 +27,17 @@ export function introspectionGraphView(
 		node_count: nodes.length,
 		edge_count: edges.length,
 	};
-	if (request.view === "summary") return {...base,
-		variable_count: Array.isArray(asObject(program.contract).variables) ? (asObject(program.contract).variables as JsonValue[]).length : 0,
-		entry_nodes:nodes.filter((node)=>node.kind === "StartNode").map((node)=>({id:node.graph_node_id!,name:node.label ?? node.graph_node_id!})),
-		output_nodes:nodes.filter((node)=>node.kind === "OutputNode").map((node)=>({id:node.graph_node_id!,name:node.label ?? node.graph_node_id!})),
-	};
+	if (request.view === "summary") {
+		const rawVars = Array.isArray(asObject(program.contract).variables)
+			? (asObject(program.contract).variables as JsonValue[]).map(asObject)
+			: [];
+		const visibleVarCount = rawVars.filter((v) => !isScopedSubgraphStorageVariable(String(v.name ?? v.variable_name ?? ""))).length;
+		return {...base,
+			variable_count: visibleVarCount,
+			entry_nodes:nodes.filter((node)=>node.kind === "StartNode").map((node)=>({id:node.graph_node_id!,name:node.label ?? node.graph_node_id!})),
+			output_nodes:nodes.filter((node)=>node.kind === "OutputNode" && asObject(node.config).subgraph_return !== true).map((node)=>({id:node.graph_node_id!,name:node.label ?? node.graph_node_id!})),
+		};
+	}
 	if (request.view === "program")
 		return { ...base, program: readContent(programValue, request.read) };
 	if (request.view === "variables") {
@@ -38,7 +45,8 @@ export function introspectionGraphView(
 			? (asObject(program.contract).variables as JsonValue[]).map(asObject)
 			: [];
 		const names = request.names as string[] | undefined;
-		const chosen = vars.filter(
+		const visibleVars = names ? vars : vars.filter((v) => !isScopedSubgraphStorageVariable(String(v.name ?? v.variable_name ?? "")));
+		const chosen = visibleVars.filter(
 			(v) => !names || names.includes(String(v.name ?? v.variable_name)),
 		);
 		if (names && chosen.length !== names.length) {

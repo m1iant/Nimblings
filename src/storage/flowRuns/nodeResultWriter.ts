@@ -1,3 +1,4 @@
+import { nodeArtifactIdsInTx, prepareNodeOutputFiles } from "./nodeArtifacts";
 import {
 	createGuardRechecksForPublishedResultInTx,
 } from "./guardRepairWriter";
@@ -73,6 +74,7 @@ export function publishNodeResult(
 	db: SessionDbHandle,
 	input: PublishNodeResultInput,
 ): { node_result_id: string } {
+	prepareNodeOutputFiles(db, input.node_run_id);
 	return graphFlowFactImmediate(db, (tx) => publishNodeResultInTx(tx, input));
 }
 
@@ -105,6 +107,15 @@ export function publishNodeResultInTx(
 			: []),
 		...(input.artifact_links ?? []),
 	];
+	const ids = nodeArtifactIdsInTx(tx, input.node_run_id, createdAt);
+	let ordinal = 0;
+	for (const link of artifactLinks) {
+		ids.delete(link.artifact_id);
+		if (link.role === "attachment")
+			ordinal = Math.max(ordinal, link.ordinal + 1);
+	}
+	for (const artifact_id of ids)
+		artifactLinks.push({ artifact_id, role: "attachment", ordinal: ordinal++ });
 	const artifactSlots = new Set<string>();
 	for (const link of artifactLinks) {
 		const slot = `${link.role}:${link.ordinal}`;
@@ -228,9 +239,11 @@ export function completeTypeScriptNode(
 		flow_run_id: string;
 		node_run_id: string;
 		result_text: string;
-		/** Stores the result as this JSON value (a fork's shares by branch) instead of as text. */
+		/** Stores the result as this JSON value (a fork's shares by branch or lossless subgraph return) instead of as text. */
 		result_value?: JsonValue;
 		variable_writes: readonly { name: string; value: JsonValue }[];
+		/** Scoped subgraph variables explicitly cleared on visit entry (`variable_scope: "visit"`). */
+		variable_unsets?: readonly string[];
 		diagnostics?: JsonValue;
 		node_result_id?: string;
 		terminal_at?: string;
@@ -240,15 +253,19 @@ export function completeTypeScriptNode(
 	return graphExecutionImmediate(db, (tx) => {
 		const at = input.terminal_at ?? nowIso();
 		input.record_guard_facts?.(tx, at);
+		const recordedWrites: Array<{ name: string; value: JsonValue } | { name: string; unset: true }> = [
+			...(input.variable_unsets ?? []).map((name) => ({ name, unset: true as const })),
+			...input.variable_writes,
+		];
 		completeTypeScriptExecutionInTx(tx, {
 			typescript_execution_id: input.typescript_execution_id,
 			outcome: "success",
 			result: input.result_text,
 			diagnostics: input.diagnostics,
-			variable_writes: input.variable_writes,
+			variable_writes: recordedWrites,
 			terminal_at: at,
 		});
-		for (const write of input.variable_writes) {
+		const assertOwner = (variableName: string) => {
 			const owner = tx.sqlite
 				.prepare(`
 					SELECT 1 FROM node_runs node JOIN flow_runs flow
@@ -257,7 +274,27 @@ export function completeTypeScriptNode(
 					  AND node.status='running' AND flow.status='running'
 				`)
 				.get(input.node_run_id, input.flow_run_id);
-			if (!owner) throw new Error(`flow_variable_fenced: ${write.name}`);
+			if (!owner) throw new Error(`flow_variable_fenced: ${variableName}`);
+		};
+		for (const unsetName of input.variable_unsets ?? []) {
+			assertOwner(unsetName);
+			assertBoundFlowRunVariableWriteInTx(tx, {
+				flow_run_id: input.flow_run_id,
+				variable_name: unsetName,
+				is_set: false,
+			});
+			tx.sqlite
+				.prepare(`
+					INSERT INTO flow_variables (
+					  flow_run_id, variable_name, is_set, value_json
+					) VALUES (?, ?, 0, NULL)
+					ON CONFLICT (flow_run_id, variable_name) DO UPDATE SET
+					  is_set=0, value_json=NULL
+				`)
+				.run(input.flow_run_id, unsetName);
+		}
+		for (const write of input.variable_writes) {
+			assertOwner(write.name);
 			assertBoundFlowRunVariableWriteInTx(tx, {
 				flow_run_id: input.flow_run_id,
 				variable_name: write.name,

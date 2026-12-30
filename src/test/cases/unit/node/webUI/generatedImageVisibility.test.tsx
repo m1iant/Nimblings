@@ -99,6 +99,7 @@ describe("Generated images stay in conversation content", () => {
 			);
 			expect(html.match(/<img /g)).toHaveLength(1);
 			expect(html).not.toContain(".nimblings/artifacts");
+			expect(html).not.toContain(".nimblings/workspaces/");
 		},
 	);
 

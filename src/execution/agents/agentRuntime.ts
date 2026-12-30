@@ -33,6 +33,7 @@ import { buildConversationTurnRequest } from "./teammateConversationRequest";
 import { baselineContextVersions, rebaseTurnContext, settleTurnContext } from "../context/conversationContext";
 import { readConversationResultHandoffs } from "../flowRuns/nodes/aiNodeModelHistory";
 import type { ContextVersions } from "../../storage";
+import { turnScratchScopeKey, type ScratchDirectoryManager } from "../../tools";
 import { appendRuntimeNoticeEndCorrectionsForTurn, attachStopSummaryForTurn, notifySessionExecutionChanged, waitForSessionExecution, sessionExecutionTargetStoppedSync, materializeQueuedAgentDirectMessages,
 	applyIdleConversationQueuedSends,
 } from "../../storage";
@@ -231,6 +232,7 @@ export function createAgentRuntime(input: {
 	teammateLane: TeammateTurnLane;
 	admissionRegistry?: AgentAdmissionRegistry;
 	recoverAdmission?: AgentAdmissionRecovery;
+	scratchManager?: ScratchDirectoryManager;
 	now?: () => string;
 	baseInstructions?: string;
 	sessionProjectContext?: string;
@@ -581,6 +583,7 @@ function drainAgentTurn(
 		teammateLane: TeammateTurnLane;
 		admissionRegistry?: AgentAdmissionRegistry;
 		recoverAdmission?: AgentAdmissionRecovery;
+		scratchManager?: ScratchDirectoryManager;
 		baseInstructions?: string;
 		sessionProjectContext?: string;
 		sessionProjectContextProvider?: (
@@ -1065,8 +1068,27 @@ function drainAgentTurn(
 			}
 		}
 	}
-	return runModelTurn(new AgentTurnOwner());
+	return runModelTurn(new AgentTurnOwner()).finally(() => {
+		if (!input.scratchManager) return;
+		try {
+			const row = input.db.sqlite
+				.prepare("SELECT status FROM turns WHERE turn_id=?")
+				.get(turnId) as { status: string } | undefined;
+			if (row && TERMINAL_AGENT_TURN_STATUSES.has(row.status)) {
+				input.scratchManager.endScope(turnScratchScopeKey(turnId));
+			}
+		} catch {
+			// Best effort: DB may be closing; Session close runs disposeAll().
+		}
+	});
 }
+
+const TERMINAL_AGENT_TURN_STATUSES: ReadonlySet<string> = new Set([
+	"completed",
+	"failed",
+	"cancelled",
+	"interrupted",
+]);
 
 // Preserve the Agent owner's original generate -> response collector -> event
 // collector promise layers; their adoption order also schedules spawned work.

@@ -71,6 +71,27 @@ describe("Tool row skeleton shared by Classic and Notebook", () => {
 		expect(html).toContain('class="text-button tool-open-detail"');
 	});
 
+	it("marks MCP and Skill tool rows with distinct source badges and separates MCP server and tool names", () => {
+		const mcpHtml = render("op_mcp", "mcp:sample.search_docs");
+		expect(mcpHtml).toContain('data-tool-source="mcp"');
+		expect(mcpHtml).toContain("MCP</span>");
+		expect(mcpHtml).toContain('<span class="tool-mcp-server">sample</span>');
+		expect(mcpHtml).toContain('<span class="tool-primary tool-mcp-name">search_docs</span>');
+		expect(mcpHtml).not.toContain("Sample Search Docs");
+
+		const nbMcpHtml = renderToStaticMarkup(createElement(NotebookFamilyTarget, {
+			label: { family: "MCP", verb: "search_docs", mcpServer: "sample", mcpTool: "search_docs" },
+			toolId: "mcp:sample.search_docs",
+		}));
+		expect(nbMcpHtml).toContain('<span class="tool-mcp-server">sample</span>');
+		expect(nbMcpHtml).toContain('<span class="tool-object-name tool-mcp-name">search_docs</span>');
+
+		const skillHtml = render("op_skill", "tool:skill.load", { compact_target: "docs-mcp" });
+		expect(skillHtml).toContain('data-tool-source="skill"');
+		expect(skillHtml).toContain("Skill Load</span>");
+		expect(skillHtml).toContain('<span class="tool-primary">docs-mcp</span>');
+	});
+
 	it("scopes every Notebook tool rule to the Notebook theme", () => {
 		const css = readFileSync(new URL("../../../../../webUI/conversations/theme-notebook-tools.css", import.meta.url), "utf8")
 			.replace(/\/\*[\s\S]*?\*\//g, "");

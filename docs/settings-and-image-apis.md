@@ -24,19 +24,22 @@ Secrets show presence/status only. Teammate creation generates its stable ID,
 enforces a unique Name within the Workspace registry, and labels role instructions
 **Prompt**. Description explains the role and may also help the AI discover it.
 
-- Global: `~/.nimblings/config.json`.
-- Project: `<workspace>/.nimblings/config.json`, or the launcher's explicit config path.
-- `NIMBLINGS_GLOBAL_CONFIG_PATH` is an optional embedding/test override, reflected
-  in the displayed file path. It does not change the project path.
-- Global authored values are merged with Project values; objects merge recursively,
+- Global: `~/.nimblings/config.json` (or `$NIMBLINGS_HOME/config.json`), non-secret defaults.
+- Project shared: `<workspace>/.nimblings/project.json` (team-shareable, non-secret overrides; or the launcher's explicit config path).
+- Project local: `<workspace>/.nimblings/project.local.json` (gitignored personal overrides, non-secret).
+- Credentials: `~/.nimblings/credentials.json` (or `$NIMBLINGS_HOME/credentials.json`, mode `0600`), storing all global and per-project API keys/secrets; plaintext secrets are rejected in config files.
+- `NIMBLINGS_HOME` redirects the entire user-level Nimblings home directory
+  (config, credentials, global skills, and workspace storage), reflected in the
+  displayed file path. It does not change the project path.
+- Authored values merge in order Global → Project shared → Project local; objects merge recursively,
   lists replace. Existing runtime default/validation rules then resolve the result.
 - Model defaults are resolved at read/runtime boundaries. Saving one Project
   model field writes only that override, leaving provider/model/effort siblings
   free to inherit later Global changes. Explicit legacy provider configurations
   retain their existing authentication behavior.
 - The UI exposes supported fields; other existing file content is preserved.
-  API Keys can be entered directly and are saved in the chosen configuration file
-  with owner-only permissions. Reads return presence/status, never the saved value.
+  API Keys can be entered directly and are saved in `$NIMBLINGS_HOME/credentials.json`
+  with owner-only permissions (`0600`), never inside `<workspace>/.nimblings/`. Reads return presence/status, never the saved value.
   Codex login remains available; old environment-variable references still work.
   Optional provider fallback/environment fields are under collapsed Provider defaults.
 - Saves validate the result, detect stale file revisions, and atomically replace
@@ -78,11 +81,11 @@ and unavailable Teammate definitions are kept distinct.
 
 ### Default skill folders
 
-Global `~/.nimblings/skills` and Project `<workspace>/.nimblings/skills` are enabled
+Global `~/.nimblings/skills`, Project `<workspace>/.nimblings/skills`, and gitignored personal Project-local `<workspace>/.nimblings/skills.local` are enabled
 by default. Settings displays their resolved absolute paths.
-Each auto-discovered folder has its own toggle; absent default folders are quiet.
+Each auto-discovered folder has its own toggle (`project_skills` covers both `.nimblings/skills.local` and `.nimblings/skills`); absent default folders are quiet.
 Additional project-relative folders are optional, with explicit roots first,
-Project defaults before Global defaults, and duplicate paths removed.
+Project-local `.nimblings/skills.local` before Project `.nimblings/skills`, then optional `.agents/skills`, then Global `~/.nimblings/skills`, and duplicate paths removed.
 Legacy `.agents/skills` remains an optional compatibility root, disabled by default.
 Global config-file overrides do not relocate skills; embedding/tests may inject
 `skillUserHome` independently so fixtures never discover the user's real skills.
@@ -163,9 +166,11 @@ base URL. Model availability still depends on the selected endpoint/account.
 
 API-key mode sends Bearer authentication, JSON generation requests, and multipart
 edits (`image[]`). The tool requests `background`, `quality` and `size` as `auto`,
-accepts up to five explicit Workspace/Session Artifact references, and requires
+accepts up to five explicit Workspace, managed-path (`@scratch/`, `@run/in/`, `@run/out/`), or Session Artifact references, and requires
 the first `data[].b64_json` result to contain PNG bytes. An endpoint returning only
-a URL, JPEG, a content-part response or a polling job is not compatible.
+a URL, JPEG, a content-part response or a polling job is not compatible. Every
+generated image is stored as an immutable Session Artifact; optional `output_path`
+also writes a copy of the PNG to a new Workspace path outside `.nimblings/`, or under `@scratch/` or `@run/out/`.
 
 Codex login uses its separate existing backend and JSON edit contract. Custom
 image base URLs require API-key mode; Codex credentials are never routed to them.

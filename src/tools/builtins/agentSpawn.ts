@@ -34,6 +34,7 @@ type AgentSpawnTarget =
  */
 export type AgentSpawnToolInput = {
 	prompt: string;
+	title?: string;
 	target?: AgentSpawnTarget;
 	requested_ability_policy?: RequestedAbilityPolicy;
 	/**
@@ -46,6 +47,11 @@ export type AgentSpawnToolInput = {
 };
 
 export type AgentSpawnMode = "foreground" | "background";
+
+export const AGENT_SPAWN_TITLE_MAX_LENGTH = 60;
+
+export const AGENT_SPAWN_TITLE_DESCRIPTION =
+	'Optional short single-line label for a newly spawned Nimbling (2-6 words, max 60 chars, e.g. "Review test results" or "Review documentation"). Shown in the sidebar while it works; ignored when targeting a Teammate or an existing Agent.';
 
 /** What the model reads about mode in the agent.spawn schema. */
 export const AGENT_SPAWN_MODE_DESCRIPTION =
@@ -164,13 +170,15 @@ export function validateAgentSpawnToolInput(
 	const record = objectArg(value, AGENT_SPAWN_TOOL_ID);
 	assertOnlyKeys(
 		record,
-		["prompt", "target", "requested_ability_policy", "mode"],
+		["prompt", "title", "target", "requested_ability_policy", "mode"],
 		"input",
 	);
+	const title = optionalTitle(record);
 	const target = optionalTarget(record);
 	const mode = optionalMode(record);
 	return {
 		prompt: requiredString(record, "prompt"),
+		...(title ? { title } : {}),
 		target,
 		requested_ability_policy: optionalRequestedAbilityPolicy(record),
 		...(mode ? { mode } : {}),
@@ -221,6 +229,12 @@ function agentSpawnInputSchema(): JsonValue {
 		required: ["prompt"],
 		properties: {
 			prompt: { type: "string" },
+			title: {
+				type: "string",
+				minLength: 1,
+				maxLength: AGENT_SPAWN_TITLE_MAX_LENGTH,
+				description: AGENT_SPAWN_TITLE_DESCRIPTION,
+			},
 			target: {
 				anyOf: [
 					{
@@ -556,6 +570,27 @@ function agentSpawnPolicyIssuePath(
 			typeof part === "number" ? `${path}[${part}]` : `${path}.${String(part)}`,
 		"$.requested_ability_policy",
 	);
+}
+
+function optionalTitle(record: Record<string, JsonValue>): string | undefined {
+	const value = record.title;
+	if (value === undefined) return undefined;
+	if (typeof value !== "string") {
+		throw toolInputError(
+			`${AGENT_SPAWN_TOOL_ID} title must be a non-empty string up to ${AGENT_SPAWN_TITLE_MAX_LENGTH} characters.`,
+		);
+	}
+	const normalized = value.replace(/\s+/gu, " ").trim();
+	if (
+		normalized.length === 0 ||
+		value.length > AGENT_SPAWN_TITLE_MAX_LENGTH ||
+		normalized.length > AGENT_SPAWN_TITLE_MAX_LENGTH
+	) {
+		throw toolInputError(
+			`${AGENT_SPAWN_TOOL_ID} title must be a non-empty string up to ${AGENT_SPAWN_TITLE_MAX_LENGTH} characters.`,
+		);
+	}
+	return normalized;
 }
 
 /** `mode` is foreground or background, as the model wrote it (undefined when the mode is left out). */

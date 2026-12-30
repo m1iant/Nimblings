@@ -33,7 +33,7 @@ describe("OpenAI completed-only message phase", () => {
 	it("inherits commentary from output_item.added when completed omits phase", async () => {
 		const events = await completedMessageEvents();
 		expect(events.filter(event => event.kind === "message_completed")).toEqual([
-			{ kind: "message_completed", message_id: "message_phase", message_phase: "commentary", text: "Streamed answer." },
+			{ kind: "message_completed", message_id: "message_phase", output_index: 0, message_phase: "commentary", text: "Streamed answer." },
 		]);
 	});
 
@@ -41,7 +41,7 @@ describe("OpenAI completed-only message phase", () => {
 	it("prefers an explicit final_answer from completed over the earlier commentary", async () => {
 		const events = await completedMessageEvents("final_answer");
 		expect(events.filter(event => event.kind === "message_completed")).toEqual([
-			{ kind: "message_completed", message_id: "message_phase", message_phase: "final_answer", text: "Streamed answer." },
+			{ kind: "message_completed", message_id: "message_phase", output_index: 0, message_phase: "final_answer", text: "Streamed answer." },
 		]);
 	});
 });

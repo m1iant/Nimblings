@@ -1,13 +1,20 @@
 import { formatDuration } from "../components/timeFormat";
 import { formatRelativeTime } from "../components/relativeTime";
+import { parseMcpToolId } from "./operationLabels";
 
 /**
- * Notebook writes only a tool's kind in its narrow margin ("File", "Graph"); the action
+ * Notebook writes only a tool's kind in its narrow margin ("File", "Graph", "MCP"); the action
  * ("Read", "Update") opens the row, before what it acted on. `plainTarget` rows keep their
  * own target and result summary after the action (a path and its `L1-40`, a query and its
  * matches). Classic keeps its own titles.
  */
-export type NotebookToolName = { family: string; verb?: string; plainTarget?: boolean };
+export type NotebookToolName = {
+	family: string;
+	verb?: string;
+	mcpServer?: string;
+	mcpTool?: string;
+	plainTarget?: boolean;
+};
 
 const SINGLE_TOOLS: Record<string, NotebookToolName> = {
 	"tool:shell.stop": { family: "Shell", verb: "Stop", plainTarget: true },
@@ -37,6 +44,8 @@ const FAMILIES: Array<[prefix: string, family: string]> = [
 
 export function notebookToolLabel(toolId: string | undefined, fallback: string): NotebookToolName {
 	if (!toolId) return { family: fallback };
+	const mcp = parseMcpToolId(toolId);
+	if (mcp) return { family: "MCP", verb: mcp.tool, mcpServer: mcp.server, mcpTool: mcp.tool };
 	const single = SINGLE_TOOLS[toolId];
 	if (single) return single;
 	// introspection.graph reads one Graph, as graph.inspect does.

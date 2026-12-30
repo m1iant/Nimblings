@@ -361,7 +361,7 @@ describe("FlowRun presentation uses server visit and Snapshot authority", () => 
 			/>,
 		);
 		expect(html).toContain("Initial task");
-		expect(html).toContain("Read full task");
+		expect(html).toContain("Loading Initial task");
 		expect(html).not.toContain("HISTORICAL_TASK_END");
 	});
 	it("offers manual prompt editing only with the exact authored task and an editable base", () => {
@@ -387,8 +387,47 @@ describe("FlowRun presentation uses server visit and Snapshot authority", () => 
 				onClose={noop}
 			/>
 		);
-		expect(render(inspector("snapshot_current"), client)).toContain("Edit task or Teammate");
-		expect(render(inspector())).not.toContain("Edit task or Teammate");
+		expect(render(inspector("snapshot_current"), client)).toContain(">Edit task<");
+		expect(render(inspector())).not.toContain(">Edit task<");
+	});
+	it("defaults unrun nodes to their flat Definition/Task tab inside the scrollable Inspector body and hides Locate when expanded", () => {
+		const tsNode: GraphVisualNodeDTO = {
+			...node(),
+			graph_node_id: "step_ts",
+			label: "Transform",
+			node_kind: "TypeScriptNode",
+			runtime: { status: "ready", execution_state: "not_run" },
+			config_preview: { label: "TypeScript", language: "typescript", text: "return ctx.input;", truncated: false },
+		};
+		const splitHtml = render(
+			<GraphInspector
+				selection={{ kind: "node", id: "step_ts" }}
+				node={tsNode}
+				nodes={[tsNode]}
+				edges={[]}
+				onLocateNode={noop}
+				onClose={noop}
+			/>,
+		);
+		expect(splitHtml).toContain('class="graph-inspector-fixed"');
+		expect(splitHtml).toContain('data-inspector-scroll="true"');
+		expect(splitHtml).toContain('aria-selected="true" tabindex="0" class="active">TypeScript<');
+		expect(splitHtml).toContain("return ctx.input;");
+		expect(splitHtml).not.toContain("<details");
+		expect(splitHtml).toContain('aria-label="Locate node"');
+
+		const expandedHtml = render(
+			<GraphInspector
+				selection={{ kind: "node", id: "step_ts" }}
+				node={tsNode}
+				nodes={[tsNode]}
+				edges={[]}
+				inspectorExpanded
+				onLocateNode={noop}
+				onClose={noop}
+			/>,
+		);
+		expect(expandedHtml).not.toContain('aria-label="Locate node"');
 	});
 	it("keeps clicked input and output Guard histories separate", () => {
 		const flowRun = fixture();

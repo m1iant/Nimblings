@@ -82,7 +82,7 @@ async function setup(program: CaptainProgram, skills = false, reopened?: Session
   let contextFactory: Awaited<ReturnType<typeof createConfiguredSkillContextFactory>> | undefined;
   if (skills) {
     mkdirSync(join(db.session.project_root, ".nimblings"), { recursive: true });
-    writeFileSync(join(db.session.project_root, ".nimblings", "config.json"), JSON.stringify({ skills: {
+    writeFileSync(join(db.session.project_root, ".nimblings", "project.json"), JSON.stringify({ skills: {
       roots: [".nimblings/skills"],
     } }));
     writeSkillFile(db.session.project_root, "artifact-auditor", { description: "Review generated artifacts for required contents.",

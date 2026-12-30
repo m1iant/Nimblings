@@ -38,11 +38,15 @@ export function SettingsField(props: {
 		? scope === "global"
 			? "Global"
 			: "Project"
-		: scope === "project" && hasGlobal
-			? "Global"
-			: "Default";
+		: scope === "project" && field.project_local_override
+			? "Local"
+			: scope === "project" && hasGlobal
+				? "Global"
+				: "Default";
 	const effective = field.effective_value;
-	const shadowed = scope === "global" && hasProject;
+	const shadowed =
+		(scope === "global" && (hasProject || field.project_local_override === true)) ||
+		(scope === "project" && field.project_local_override === true);
 	const credential = draft
 		? undefined
 		: scope === "global"
@@ -79,8 +83,10 @@ export function SettingsField(props: {
 						{credential === "configured"
 							? "API Key is configured"
 							: credential === "codex_login"
-								? "Uses local Codex login"
-								: "No API Key configured"}
+								? "Uses local Codex OAuth"
+								: credential === "claude_oauth"
+									? "Uses local Claude Code OAuth"
+									: "No API Key configured"}
 					</span>
 				) : null}
 			</div>

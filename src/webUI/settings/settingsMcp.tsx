@@ -32,8 +32,15 @@ export function McpSettingsField(props: {
 		scope === "global"
 			? field.global_inherited_value
 			: field.project_inherited_value;
+	const teamSeed = parseMcpEditorValue(
+		scope === "project" ? field.global_effective_value : field.global_inherited_value,
+	);
 	const effective =
-		scope === "global" ? field.global_effective_value : field.effective_value;
+		scope === "global"
+			? field.global_effective_value
+			: field.project_local_override
+				? field.global_effective_value
+				: field.effective_value;
 	const overridden = draft ? "input" in draft : scoped !== undefined;
 	const inheriting = scope === "project" && !overridden;
 	const servers = parseMcpEditorValue(
@@ -89,7 +96,9 @@ export function McpSettingsField(props: {
 							{draft
 								? "Unsaved"
 								: inheriting
-									? "Inherit"
+									? field.project_local_override
+										? "Local"
+										: "Inherit"
 									: scope === "global"
 										? "Global"
 										: "Project"}
@@ -98,6 +107,9 @@ export function McpSettingsField(props: {
 					<p>
 						Connect tools your agents can use. Save your changes, then Apply to
 						connect.
+						{scope === "project" && field.project_local_override
+							? " Effective servers are currently overridden by .nimblings/project.local.json."
+							: ""}
 					</p>
 				</div>
 				{scope === "project" ? (
@@ -110,9 +122,10 @@ export function McpSettingsField(props: {
 								props.onChange({ reset: true });
 							else
 								update(
-									servers.map((server) => {
+									teamSeed.map((server) => {
 										// Credentials belong to their saved scope. A new override needs
-										// replacement values instead of a marker for another scope.
+										// replacement values instead of a marker for another scope, and
+										// must never copy personal servers from project.local.json.
 										const transport = server.transport;
 										const clean = (
 											values: Record<string, string> | undefined,
@@ -142,7 +155,9 @@ export function McpSettingsField(props: {
 			</header>
 			{inheriting ? (
 				<p className="settings-inherited-value">
-					Inherited from Global:{" "}
+					{field.project_local_override && draft && !("input" in draft)
+						? "Effective from project.local.json: "
+						: "Inherited from Global: "}
 					{servers.length
 						? servers
 								.map((server) => server.display_name || server.server_id)

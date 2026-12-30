@@ -3,6 +3,7 @@ import { safeStringPrefix } from "../../core";
 import { FLOW_ATTENTION_EVENT_TEXT } from "../../prompts";
 import { captainGraphInputFailure } from "./captainGraphReads";
 import {
+	findEnclosingSubgraphEnterNodeRun,
 	type FlowRunAttentionFact, type SessionDbHandle,
 	flowRunEndInTurnEligibleSync, isRuntimeNoticeCommand, listOwedFlowRunTerminalNotices,
 	materializeToolResult, parseGraphSnapshot, readNormalizedToolResultItemSync,
@@ -229,16 +230,46 @@ function reachedEnd(context: AppServerContext, flowRunId: string, graphSnapshotI
 
 function failedNode(context: AppServerContext, flowRunId: string) {
 	const row = context.db.sqlite.prepare(`
-		SELECT node.node_run_id, node.graph_node_id, node.error_json FROM events terminal
+		SELECT node.node_run_id, node.graph_node_id, node.ready_event_seq, node.error_json, snapshot.graph_json
+		FROM events terminal
 		JOIN events cause ON cause.event_seq=terminal.caused_by_event_seq
 		JOIN node_runs node ON node.node_run_id=cause.subject_id AND node.flow_run_id=terminal.subject_id
+		JOIN flow_runs flow ON flow.flow_run_id=node.flow_run_id
+		JOIN graph_snapshots snapshot ON snapshot.graph_snapshot_id=flow.graph_snapshot_id
 		WHERE terminal.subject_kind='flow_run' AND terminal.subject_id=? AND terminal.event_type='flow_run.terminal'
 		  AND json_extract(terminal.payload_json, '$.status')='failed'
 		ORDER BY terminal.event_seq LIMIT 1
-	`).get(flowRunId) as { node_run_id: string; graph_node_id: string; error_json: string | null } | undefined;
+	`).get(flowRunId) as { node_run_id: string; graph_node_id: string; ready_event_seq: number | null; error_json: string | null; graph_json: string } | undefined;
 	if (!row) return undefined;
 	const failure = row.error_json ? normalizeNodeFailure(JSON.parse(row.error_json) as JsonValue) : undefined;
-	return { node_run_id: row.node_run_id, graph_node_id: row.graph_node_id, reason: failure?.message ?? "The node failed without a recorded exception message." };
+	let origin: ReturnType<typeof parseGraphSnapshot>["graph"]["nodes"][number]["subgraph_origin"];
+	let recommendedSubgraphEnterNodeRunId: string | undefined;
+	try {
+		const graph = parseGraphSnapshot(JSON.parse(row.graph_json)).graph;
+		origin = graph.nodes.find((candidate) => candidate.graph_node_id === row.graph_node_id)?.subgraph_origin;
+		if (origin) {
+			recommendedSubgraphEnterNodeRunId = findEnclosingSubgraphEnterNodeRun(
+				context.db,
+				flowRunId,
+				graph,
+				row.graph_node_id,
+				row.ready_event_seq ?? undefined,
+			)?.node_run_id;
+		}
+	} catch {
+		// Fall back to base diagnostic if snapshot JSON cannot be parsed.
+	}
+	const baseReason = failure?.message ?? "The node failed without a recorded exception message.";
+	const reason = origin
+		? `${baseReason} [subgraph ${origin.source_graph_name} (${origin.source_graph_id}) node ${origin.source_node_id} via ${origin.call_path.join(" > ")}]`
+		: baseReason;
+	return {
+		node_run_id: row.node_run_id,
+		graph_node_id: row.graph_node_id,
+		reason,
+		...(origin ? { subgraph_origin: origin } : {}),
+		...(recommendedSubgraphEnterNodeRunId ? { recommended_subgraph_enter_node_run_id: recommendedSubgraphEnterNodeRunId } : {}),
+	};
 }
 
 /**

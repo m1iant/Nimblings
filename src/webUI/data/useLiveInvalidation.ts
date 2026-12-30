@@ -9,6 +9,45 @@ import type { ConversationPageRouteReadDTO, ElementPageRouteReadDTO, OperationDe
 import { disposeReadInvalidations, invalidateReadQueries } from "./readInvalidation";
 import { qk } from "./queryKeys";
 
+const MAX_RETAINED_LIVE_SESSIONS = 4;
+const sessionLiveCursors = new Map<string, string>();
+
+function clearSessionLiveStores(sessionId: string): void {
+	liveModelTextStore.clearSession(sessionId);
+	liveModelActivityStore.clearSession(sessionId);
+	shellConsoleStore.clearSession(sessionId);
+}
+
+export function rememberSessionLiveCursor(sessionId: string, cursor: string | undefined): void {
+	if (!cursor) {
+		sessionLiveCursors.delete(sessionId);
+		return;
+	}
+	// Refresh LRU position
+	sessionLiveCursors.delete(sessionId);
+	sessionLiveCursors.set(sessionId, cursor);
+	while (sessionLiveCursors.size > MAX_RETAINED_LIVE_SESSIONS) {
+		const oldest = sessionLiveCursors.keys().next().value;
+		if (!oldest) break;
+		sessionLiveCursors.delete(oldest);
+		clearSessionLiveStores(oldest);
+	}
+}
+
+export function getSessionLiveCursor(sessionId: string): string | undefined {
+	return sessionLiveCursors.get(sessionId);
+}
+
+export function clearSessionLiveCursor(sessionId?: string): void {
+	if (sessionId) {
+		sessionLiveCursors.delete(sessionId);
+		clearSessionLiveStores(sessionId);
+	} else {
+		for (const id of [...sessionLiveCursors.keys()]) clearSessionLiveStores(id);
+		sessionLiveCursors.clear();
+	}
+}
+
 export function useLiveInvalidation(sessionId: string | null) {
 	const queryClient = useQueryClient();
 	const [status, setStatus] = useState<LiveStatus>("Offline");
@@ -19,8 +58,18 @@ export function useLiveInvalidation(sessionId: string | null) {
 			return;
 		}
 
+		const clearStreams = () => clearSessionLiveStores(sessionId);
+		const initialCursor = sessionLiveCursors.get(sessionId);
+		if (initialCursor) {
+			rememberSessionLiveCursor(sessionId, initialCursor);
+		} else {
+			clearStreams();
+		}
+
 		const connection = createLiveConnection({
 			sessionId,
+			...(initialCursor ? { initialCursor } : {}),
+			onCursorChange: (next) => rememberSessionLiveCursor(sessionId, next),
 			connect: (url) => new EventSource(url),
 			status: setStatus,
 			// The Session list too: a title generated while no page of this Session was open reached no one.
@@ -28,11 +77,7 @@ export function useLiveInvalidation(sessionId: string | null) {
 				invalidateReadQueries(queryClient, { queryKey: ["read", sessionId] }, { throwOnError: true }),
 				invalidateReadQueries(queryClient, { queryKey: qk.sessions }),
 			]),
-			clear: () => {
-				liveModelTextStore.clearSession(sessionId);
-				liveModelActivityStore.clearSession(sessionId);
-				shellConsoleStore.clearSession(sessionId);
-			},
+			clear: clearStreams,
 			push: (push) => {
 				if (push.kind === "target_updated") {
 					const operationReads = queryClient.getQueriesData<OperationDetailReadDTO>({ queryKey: ["read", sessionId, "operation"] });

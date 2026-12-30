@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentMessageComposer, AgentMessageDraftContext } from "../../../../webUI/conversations/input/agentMessageComposer";
+import { createInputDraft } from "../../../../webUI/conversations/input/orderedInputDraft";
 import { commandClient } from "../../../../webUI/data/commandClient";
 import { flowRunRequestedBy } from "../../../../webUI/graphs/graphRevisionCard";
 import { prepareOrderedSend } from "../../../../webUI/conversations/input/conversationMessageCommand";
@@ -61,31 +62,19 @@ describe("batch one requests match the real page clients", () => {
 		expect(() => assertReplayPageActionRequest(actual, wrongOwner)).toThrow(/requested_by/);
 	});
 
-	it("existing Teammate text invokes the actual composer's submit handler", async () => {
+	it("existing Teammate text uses the unified ConversationInputComposer client request", async () => {
 		const teammateConversation = "conversation:writer";
 		const owner = { actor_id: "actor_writer", conversation_id: teammateConversation };
-		let submit: ((event: { preventDefault(): void }) => void) | undefined;
-		let routed!: () => void;
-		const finished = new Promise<void>(resolve => { routed = resolve; });
-		function CaptureComposer() {
-			// Run the component's real hooks under React, then retain its actual form handler.
-			const form = AgentMessageComposer({ sessionId, conversationId: teammateConversation,
-				placeholder: "Message", onAccepted: () => { throw new Error("capture must not accept"); }, onRouted: routed });
-			submit = form.props.onSubmit;
-			return form;
-		}
-		renderToStaticMarkup(createElement(AgentMessageDraftContext.Provider, {
-			value: { message: text, onChange: () => undefined, pending: false, onPendingChange: () => undefined },
-		}, createElement(CaptureComposer)));
-		vi.stubGlobal("document", { activeElement: null });
-		const actual = await captureClient(async () => {
-			expect(submit).toBeDefined();
-			submit!({ preventDefault() {} });
-			await finished;
-		});
+		const actual = await captureClient(() => submitPreparedConversationCommand(prepareOrderedSend({
+			sessionId, clientCommandId: "page_teammate", requestedBy: owner,
+		}, { target: { kind: "agent", conversationId: teammateConversation }, inputContent: { parts: [{ type: "text", text }] } })));
 		expect(wire(buildTeammateQueueRequest({ ...state, conversation_id: teammateConversation,
 			requested_by: owner, text }))).toEqual(actual);
-		expect(actual.body.payload).toEqual({ message: text });
+		expect(actual.body.payload).toEqual({
+			input_content: { parts: [{ type: "text", text }] },
+			command_result: true,
+			requested_by: owner,
+		});
 	});
 
 	it.each([

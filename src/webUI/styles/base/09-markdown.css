@@ -173,6 +173,53 @@
 	opacity: 0.55;
 }
 
+.message-content .code-format-status {
+	font-size: 11px;
+	color: #57606a;
+	padding-inline: 4px;
+}
+
+.message-content .code-format-toggle {
+	display: inline-flex;
+	align-items: center;
+	height: 24px;
+	border: 1px solid #d0d7de;
+	border-radius: 5px;
+	background: #fff;
+	overflow: hidden;
+}
+
+.message-content .code-format-option {
+	height: 100%;
+	border: 0;
+	background: transparent;
+	padding: 0 7px;
+	color: #57606a;
+	font-size: 11px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.message-content .code-format-option + .code-format-option {
+	border-left: 1px solid #d0d7de;
+}
+
+.message-content .code-format-option.active {
+	background: #eaeef2;
+	color: #24292f;
+}
+
+@container (max-width: 319px) {
+	.message-content [data-streamdown="code-block-actions"] {
+		position: static;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		padding: 4px 7px;
+		background: #f6f8fa;
+		border-bottom: 1px solid #d8dee4;
+	}
+}
+
 .message-content [data-streamdown="code-block-body"] {
 	min-width: 0;
 	overflow: auto;
@@ -193,6 +240,13 @@
 /* Streamdown's highlighted lines rely on Tailwind's `block` utility. */
 .message-content [data-streamdown="code-block-body"] pre code > span {
 	display: block;
+}
+
+.message-content [data-streamdown="code-block-body"] pre code > span[data-highlighted="true"] {
+	margin: 0 -14px;
+	padding: 0 14px 0 11px;
+	border-left: 3px solid var(--accent);
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .message-content

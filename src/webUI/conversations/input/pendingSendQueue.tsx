@@ -9,11 +9,47 @@ import { uploadConversationImage } from "./conversationInputImageClient";
 import { MessageContent } from "../../components/messageMarkdown";
 import { OrderedInputEditor } from "./orderedInputEditor";
 import {
+	beginDraftImageUpload,
+	createInputDraftFromParts,
 	inputDraftSummary,
 	type InputDraft,
+	type InputDraftPart,
 	type DraftImagePart,
 } from "./orderedInputDraft";
+import type { InputImageUploadDTO } from "./conversationInputImageClient";
 import type { PendingSend, PendingSendController } from "./pendingSendController";
+
+export function prepareEditablePendingDraft(
+	job: Pick<PendingSend, "draft" | "attemptCount" | "unknown" | "alreadyDelivered"> & { replacement?: InputDraft },
+	upload: (file: File) => Promise<InputImageUploadDTO>,
+): InputDraft {
+	const sourceDraft = job.replacement ?? job.draft;
+	const tokenMayBeConsumed = Boolean(job.unknown || job.alreadyDelivered || job.attemptCount > 0);
+	if (!tokenMayBeConsumed) return sourceDraft;
+	let changed = false;
+	const parts: InputDraftPart[] = sourceDraft.parts.map((part) => {
+		if (part.type !== "image") return part;
+		if (part.source === "upload" && part.status === "ready") {
+			changed = true;
+			const restaged = beginDraftImageUpload(part.file, upload);
+			return { ...restaged, detail: part.detail };
+		}
+		if (part.source === "staged") {
+			changed = true;
+			return {
+				type: "image",
+				id: part.id,
+				source: "upload",
+				file: new File([], part.filename, { type: part.uploaded.mime }),
+				detail: part.detail,
+				status: "error",
+				error: "Re-select this image before sending the edited message.",
+			};
+		}
+		return part;
+	});
+	return changed ? { ...createInputDraftFromParts(parts), captainPendingTurn: sourceDraft.captainPendingTurn } : sourceDraft;
+}
 
 type Editor = { id: string; draft: InputDraft };
 export function PendingSendQueue(props: {
@@ -62,7 +98,9 @@ export function PendingSendQueue(props: {
 								onClick={() =>
 									editor.set({
 										id: job.id,
-										draft: job.replacement ?? job.draft,
+										draft: prepareEditablePendingDraft(job, (image) =>
+											uploadConversationImage({ sessionId: props.sessionId, image }),
+										),
 									})
 								}
 							>
@@ -173,6 +211,10 @@ function DraftImagePreview({ part }: { part: DraftImagePart }) {
 	useEffect(() => {
 		if (part.source === "retained") {
 			setUrl(part.image.content_url);
+			return;
+		}
+		if (part.source === "staged") {
+			setUrl(part.thumbnailUrl);
 			return;
 		}
 		const value = URL.createObjectURL(part.file);

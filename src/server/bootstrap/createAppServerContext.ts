@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { defaultRestartResolveCapability } from "../sessions/restartResolveCapabilities";
 import { supportsGuide } from "../captain/turnDriver";
 import { teammateIdleRuntimeOf } from "../settings/teammateIdle";
 import { deliverAgentSpawnNoticesAndKick, deliverTeammateRuntimeNoticesAndKick, deliverCaptainRuntimeNoticesAndKick } from "../captain/captainRuntimeNotices";
-import { type ShellHandbackCapability, ShellProcessSupervisor } from "../../tools";
+import { createScratchDirectoryManager, type ShellHandbackCapability, ShellProcessSupervisor } from "../../tools";
 import { publishShellProcessUpdated } from "../operations/operationShell";
 import { shellBackgroundDenial } from "../operations/shellNotifyCaller";
 import {
@@ -15,7 +16,12 @@ import {
 } from "../../storage";
 import { createInterruptExecutionService } from "../conversations/interruptExecution";
 import { createSessionKillCleanupService } from "../sessions/sessionKillCleanup";
-import { captureRuntimeModelSelection } from "../settings/modelSelection";
+import {
+	captureRuntimeModelSelection,
+	currentModelSelection,
+	validateModelAndReasoningEffort,
+	validateTeammateModelSelection,
+} from "../settings/modelSelection";
 import { type TeammateRegistry, type ResolvedModelRuntimeConfig } from "../../config";
 import { type EffectiveAbilityPolicy, type ModelLimitsOverrides, resolveModelLimits } from "../../core";
 import {
@@ -61,6 +67,7 @@ import {
 	type ModelProviderAdapter,
 	type ModelProviderEnvReader,
 	type ModelProviderRef,
+	createRoutingModelProviderAdapter,
 	createRuntimeModelProviderAdapters,
 	resolveRuntimeModelInference,
 	resolveRuntimeModelRefs,
@@ -103,6 +110,7 @@ export type CreateAppServerContextWithoutCaptainInput = Omit<
 	projectRoot?: string;
 	shellRuntime?: "managed_async" | "disabled";
 	shellSupervisor?: ShellProcessSupervisor;
+	scratchBaseDir?: string;
 	shellProcessSnapshotSource?: AppServerContext["shellProcessSnapshotSource"];
 	shellProcessNaturalExitSource?: AppServerContext["shellProcessNaturalExitSource"];
 	shellConsoleSource?: AppServerContext["shellConsoleSource"];
@@ -140,6 +148,12 @@ export function createAppServerContextWithoutCaptain(
 				}))
 			: undefined;
 	if (defaultShellSupervisor) saveShellConsoleOutputsTo(defaultShellSupervisor, input.db);
+	const scratchManager =
+		input.scratchManager ??
+		createScratchDirectoryManager({
+			...(input.scratchBaseDir ? { baseDir: input.scratchBaseDir } : {}),
+			namespace: `session-${input.sessionId}-${randomBytes(4).toString("hex")}`,
+		});
 	const defaultShellCwd = input.projectRoot ?? input.db.session.project_root;
 	const defaultShellProcessController = defaultShellSupervisor
 		? shellProcessController(defaultShellSupervisor)
@@ -220,11 +234,12 @@ export function createAppServerContextWithoutCaptain(
 			baseDecorator: input.modelCallPersistenceDecorator,
 		}),
 		shellProcessController: runtimeShellProcessController,
+		scratchManager,
 		// Flow admission reads the processes this host still holds each time it checks a Teammate.
 		teammateIdleRuntime: () => teammateIdleRuntimeOf(runtimeShellProcessController),
 		teammateGraphRefValidator:
 			input.teammateGraphRefValidator ??
-			createTeammateGraphRefValidator(input),
+			createTeammateGraphRefValidator(input, () => context),
 		extraCapabilities: [
 			...(defaultShellSupervisor
 				? [
@@ -233,6 +248,7 @@ export function createAppServerContextWithoutCaptain(
 							defaultShellCwd,
 							(toolContext, what) => shellBackgroundDenial(input.db, toolContext, what),
 							createShellHandbackCapability({ db: () => input.db, now: () => context.now?.() ?? new Date().toISOString(), ...(input.shellHandbackSchedule ? { schedule: input.shellHandbackSchedule } : {}) }),
+							scratchManager,
 						),
 					]
 				: []),
@@ -248,6 +264,7 @@ export function createAppServerContextWithoutCaptain(
 						configuredTeammateCapability({
 							...input,
 							teammateRegistry: input.teammateRegistry,
+							modelSelections: () => context,
 						}),
 					]
 				: []),
@@ -296,6 +313,7 @@ export function createAppServerContextWithoutCaptain(
 		shellConsoleSource: input.shellConsoleSource ?? defaultShellSupervisor,
 		shellForegroundSource: input.shellForegroundSource ?? defaultShellSupervisor,
 		projectRoot: input.projectRoot,
+		scratchManager,
 		teammateRegistry: input.teammateRegistry,
 		graphPreviewStore,
 		captainInteractionService: input.captainInteractionService,
@@ -323,37 +341,77 @@ const noticeSubscriptions = new WeakMap<object, () => void>();
 
 function createTeammateGraphRefValidator(
 	input: CreateAppServerContextWithoutCaptainInput,
-): TeammateGraphRefValidator | undefined {
-	if (!input.teammateRegistry) return undefined;
+	getContext: () => Pick<AppServerContext, "runtimeModelSelections">,
+): TeammateGraphRefValidator {
 	const projectRoot = input.projectRoot ?? input.db.session.project_root;
 	return async ({ graphVersionId, graph }) => {
+		const selections = getContext();
 		const refs = graph.contract.teammate_refs;
-		if (refs.length === 0) return { ok: true };
-		const resolved = await input.teammateRegistry?.resolveRefs({
-			projectRoot,
-			refs: refs.map((ref) => ({ teammateId: ref.teammateId })),
-		});
-		if (!resolved?.ok) {
-			const diagnosticTeammateIds = new Set(
-				resolved?.ok
-					? []
-					: (resolved?.diagnostics.flatMap((diagnostic) =>
-							diagnostic.teammate_id ? [diagnostic.teammate_id] : [],
-						) ?? []),
-			);
-			const missing =
-				diagnosticTeammateIds.size > 0
-					? refs.filter((ref) => diagnosticTeammateIds.has(ref.teammateId))
-					: refs;
-			return {
-				ok: false,
-				code: "teammate_refs_missing",
-				message: `GraphVersion ${graphVersionId} references missing Teammate definitions.`,
-				issues: missing.map((ref) => ({
-					teammateId: ref.teammateId,
-					status: "missing" as const,
-				})),
-			};
+		if (refs.length > 0 && input.teammateRegistry) {
+			const resolved = await input.teammateRegistry.resolveRefs({
+				projectRoot,
+				refs: refs.map((ref) => ({ teammateId: ref.teammateId })),
+			});
+			if (!resolved.ok) {
+				const diagnosticTeammateIds = new Set(
+					resolved.diagnostics.flatMap((diagnostic) =>
+						diagnostic.teammate_id ? [diagnostic.teammate_id] : [],
+					),
+				);
+				const missing =
+					diagnosticTeammateIds.size > 0
+						? refs.filter((ref) => diagnosticTeammateIds.has(ref.teammateId))
+						: refs;
+				return {
+					ok: false,
+					code: "teammate_refs_missing",
+					message: `GraphVersion ${graphVersionId} references missing Teammate definitions.`,
+					issues: missing.map((ref) => ({
+						teammateId: ref.teammateId,
+						status: "missing" as const,
+					})),
+				};
+			}
+			for (const ref of resolved.refs) {
+				const definition = await input.teammateRegistry.get(
+					projectRoot,
+					ref.teammateId,
+				);
+				if (!definition) continue;
+				const validation = validateTeammateModelSelection(selections, {
+					model: definition.model,
+					reasoningEffort: definition.reasoningEffort,
+					validateExisting: true,
+				});
+				if (!validation.ok) {
+					return {
+						ok: false,
+						code: "graph_capability_unsupported",
+						message: `Teammate "${definition.id}" cannot run in GraphVersion ${graphVersionId}: ${validation.message}`,
+					};
+				}
+			}
+		}
+		const hasUnboundAiNode = graph.nodes.some(
+			(node) => node.kind === "AINode" && !node.teammate_ref,
+		);
+		if (hasUnboundAiNode) {
+			const flowSelection = currentModelSelection(selections, "flow");
+			if (flowSelection.status === "available" && flowSelection.provider_id) {
+				const validation = validateModelAndReasoningEffort({
+					providerId: flowSelection.provider_id,
+					modelId: flowSelection.model_id,
+					explicitModelId: flowSelection.model_id,
+					explicitReasoningEffort: flowSelection.reasoning_effort,
+				});
+				if (!validation.ok) {
+					return {
+						ok: false,
+						code: "graph_capability_unsupported",
+						message: `Default flow model cannot run GraphVersion ${graphVersionId}: ${validation.message}`,
+					};
+				}
+			}
 		}
 		return { ok: true };
 	};
@@ -432,6 +490,9 @@ export function createProviderBackedCaptainGraphGeneratorAppServerContext(
 	}
 	const selectedNimblingAdapter = selectModelProviderAdapter(runtimeAdapters, modelRefs.nimblingModel);
 	if (!selectedNimblingAdapter.ok) throw new Error(captainGraphGeneratorAdapterError(selectedNimblingAdapter.error));
+	const captainAdapter = createRoutingModelProviderAdapter(runtimeAdapters, selectedCaptainAdapter.adapter);
+	const flowRunAdapter = createRoutingModelProviderAdapter(runtimeAdapters, selectedFlowRunAdapter.adapter);
+	const nimblingAdapter = createRoutingModelProviderAdapter(runtimeAdapters, selectedNimblingAdapter.adapter);
 	const agentInference = resolveRuntimeModelInference({ slot: "captain_graph_generator", model: modelRefs.captainGraphGeneratorModel, runtimeConfig: modelRuntimeConfig });
 	const flowRunInference = resolveRuntimeModelInference({ slot: "flow_runtime", model: modelRefs.flowRuntimeModel, runtimeConfig: modelRuntimeConfig });
 	const nimblingInference = resolveRuntimeModelInference({ slot: "nimbling_agent", model: modelRefs.nimblingModel, runtimeConfig: modelRuntimeConfig });
@@ -439,7 +500,7 @@ export function createProviderBackedCaptainGraphGeneratorAppServerContext(
 		model: modelRefs.captainGraphGeneratorModel,
 		limits: resolveModelLimits(modelRefs.captainGraphGeneratorModel, modelLimitsOverrides),
 		inference: agentInference,
-		adapter: selectedCaptainAdapter.adapter,
+		adapter: captainAdapter,
 		persistence: decorateCaptainModelCallPersistence(contextInput),
 		imageResolver: createSessionImageResolver(contextInput.db),
 		persistProviderDebugPayloads:
@@ -463,14 +524,17 @@ export function createProviderBackedCaptainGraphGeneratorAppServerContext(
 		enableCaptainGraphTools: true,
 		model: modelRefs.flowRuntimeModel,
 		inference: flowRunInference,
-		agent: { model: modelRefs.captainGraphGeneratorModel, adapter: selectedCaptainAdapter.adapter, inference: agentInference },
-		nimbling: { model: modelRefs.nimblingModel, adapter: selectedNimblingAdapter.adapter, inference: nimblingInference },
-		adapter: selectedFlowRunAdapter.adapter,
+		agent: { model: modelRefs.captainGraphGeneratorModel, adapter: captainAdapter, inference: agentInference },
+		nimbling: { model: modelRefs.nimblingModel, adapter: nimblingAdapter, inference: nimblingInference },
+		adapter: flowRunAdapter,
 		modelRetry: modelRuntimeConfig?.retry,
 		persistProviderDebugPayloads:
 			modelRuntimeConfig?.debug.persistRawModelPayloads,
 	});
 	const customAdapters = [...(adapter ? [adapter] : []), ...(modelAdapters ?? [])];
+	context.availableModelProviderIds = Object.freeze(
+		Array.from(new Set(runtimeAdapters.map((entry) => entry.id))),
+	);
 	context.runtimeModelSelections = Object.freeze({
 		agent: captureRuntimeModelSelection({ scope: "agent", model: modelRefs.captainGraphGeneratorModel, runtimeConfig: modelRuntimeConfig, customAdapters }),
 		nimbling: captureRuntimeModelSelection({ scope: "nimbling", model: modelRefs.nimblingModel, runtimeConfig: modelRuntimeConfig, customAdapters }),

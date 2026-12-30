@@ -8,6 +8,7 @@ import {
 import { resolve } from "node:path";
 
 export type ReplayWatchTeammateFiles = readonly Readonly<{
+	local?: boolean;
 	fileName: string;
 	bytes: Buffer;
 }>[];
@@ -16,7 +17,11 @@ export type ReplayWatchTeammateFiles = readonly Readonly<{
 export function captureReplayWatchTeammates(
 	workspace: string,
 ): ReplayWatchTeammateFiles {
-	const teammateRoot = resolve(workspace, ".nimblings", "teammates");
+	return [...captureLayer(workspace, false), ...captureLayer(workspace, true)];
+}
+
+function captureLayer(workspace: string, local: boolean): ReplayWatchTeammateFiles {
+	const teammateRoot = resolve(workspace, ".nimblings", local ? "teammates.local" : "teammates");
 	let entries: Dirent[];
 	try {
 		entries = readdirSync(teammateRoot, { withFileTypes: true });
@@ -30,6 +35,7 @@ export function captureReplayWatchTeammates(
 		.filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
 		.sort((left, right) => left.name.localeCompare(right.name))
 		.map((entry) => ({
+			...(local ? { local } : {}),
 			fileName: entry.name,
 			bytes: readFileSync(resolve(teammateRoot, entry.name)),
 		}));
@@ -41,9 +47,9 @@ export function restoreReplayWatchTeammates(
 	files: ReplayWatchTeammateFiles,
 ): void {
 	if (files.length === 0) return;
-	const teammateRoot = resolve(workspace, ".nimblings", "teammates");
-	mkdirSync(teammateRoot, { recursive: true });
 	for (const file of files) {
+		const teammateRoot = resolve(workspace, ".nimblings", file.local ? "teammates.local" : "teammates");
+		mkdirSync(teammateRoot, { recursive: true });
 		writeFileSync(resolve(teammateRoot, file.fileName), file.bytes);
 	}
 }

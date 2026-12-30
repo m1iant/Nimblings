@@ -132,7 +132,6 @@ export function OperationPanel(props: {
 				now={now}
 				live={props.snapshotEventSeq === undefined}
 				agentStillWorking={agentStillWorking}
-				omitLauncher={view.kind === "agent" && props.snapshotEventSeq === undefined && view.spawn_state === "created" && Boolean(view.child_conversation_id && view.child_turn_id)}
 				taskNote={taskLifecycleNote(data, flowRun)}
 				openTab={props.openTab}
 			/>
@@ -147,7 +146,7 @@ export function OperationPanel(props: {
 			data-detail-reachable-from="flowrun-or-conversation"
 			data-raw-payloads-in-flowrun="false"
 		>
-			{view.kind === "agent" ? <AgentOperationDetail sessionId={props.sessionId} view={view} live={props.snapshotEventSeq === undefined} openTab={props.openTab} renderHeader={renderHeader} beforeBody={beforeBody}>{body}</AgentOperationDetail> : <>{renderHeader()}{beforeBody}{body}</>}
+			{view.kind === "agent" ? <AgentOperationDetail sessionId={props.sessionId} detail={data} view={view} live={props.snapshotEventSeq === undefined} openTab={props.openTab} renderHeader={renderHeader} beforeBody={beforeBody}>{body}</AgentOperationDetail> : <>{renderHeader()}{beforeBody}{body}</>}
 			{parameters?.length ? <OperationParameters sessionId={props.sessionId} parameters={parameters} openTab={props.openTab} /> : null}
 		</div>
 	);

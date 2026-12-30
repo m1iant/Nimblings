@@ -28,7 +28,10 @@ export function readInputDeliverySync(tx: StorageReader, conversationId: string,
 			inputRequestConversation(tx, command.target_input_request_id) === conversationId)
 			return {status:"found", command};
 		if (command.target_conversation_id !== conversationId ||
-			(command.command_type !== "captain.send_message" && command.command_type !== "ainode.send_message"))
+			(command.command_type !== "captain.send_message" &&
+				command.command_type !== "ainode.send_message" &&
+				command.command_type !== "turn.steer" &&
+				command.command_type !== "turn.interrupt_and_run"))
 			return {status:"conflict"};
 		return {status:"found", command};
 	}
@@ -54,7 +57,7 @@ export function cancelInputDelivery(db: SessionDbHandle, conversationId: string,
 		const state = readInputDeliverySync(tx, conversationId, clientCommandId);
 		if (state.status === "found") {
 			const command = state.command;
-			if (command.status === "queued") cancelQueuedCommandInTx(tx, command.command_id);
+			if (command.status === "queued" && command.command_type !== "turn.interrupt_and_run") cancelQueuedCommandInTx(tx, command.command_id);
 			else if (command.status !== "cancelled") return state;
 			return {status:"cancelled", command_id:command.command_id, snapshot_event_seq:snapshot(tx)};
 		}

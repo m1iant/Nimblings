@@ -576,11 +576,11 @@ export class ScenarioBrowserChecks {
       const finder = graph.getByRole("textbox", { name: "Find a node", exact: true });
       await finder.fill(inventory!.label);
       await graph.getByRole("button", { name: `Locate ${inventory!.label} at readable zoom`, exact: true }).click();
-      const avatar = graph.locator('.react-flow__node[data-id="inventory_1"] img.graph-identity-avatar');
+      const avatar = graph.locator('.react-flow__node[data-id="inventory_1"] .graph-identity-avatar');
       await expect(avatar).toHaveAttribute("title", /stockkeeper/i);
       await expect(avatar).toBeInViewport({ ratio: 1 });
       await expect.poll(async () => (await avatar.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(18);
-      await expect.poll(() => avatar.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      await expect.poll(() => avatar.evaluate(el => ((el.tagName === "IMG" ? el : el.querySelector("img")) as HTMLImageElement | null)?.naturalWidth ?? 0)).toBeGreaterThan(0);
       await this.capture(page, "inventory-teammate");
     }
   }

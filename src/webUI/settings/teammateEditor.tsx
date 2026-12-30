@@ -17,6 +17,7 @@ import { ReadOnlyFallback } from "../data/pageReadState";
 import { useReadQuery } from "../data/readQuery";
 import { qk } from "../data/queryKeys";
 import { TeammateEditorForm } from "./teammateEditorForm";
+import { useProviderCatalogModels } from "./useProviderCatalog";
 import { type TeammateEditorDraft, teammateToDraft, normalizeTeammateDraft } from "./teammateDraft";
 import { setUnsavedTeammateDraft, unsavedTeammateDrafts } from "./unsavedTeammateDraftsStore";
 
@@ -26,6 +27,7 @@ export function TeammateCreateEditor(props: {
 	onCreated: (teammateId: string) => void;
 }) {
 	const createTeammate = useCreateTeammateDefinition(props.sessionId);
+	const providerModels = useProviderCatalogModels(props.defaultModelSelection?.provider_id);
 	const [draft, setDraft] = useState<TeammateEditorDraft>(() => teammateToDraft(null));
 	const [error, setError] = useState<string | null>(null);
 	const prepared = useRef<TeammateCreateDefinitionInput | null>(null);
@@ -71,6 +73,7 @@ export function TeammateCreateEditor(props: {
 		<TeammateEditorForm
 			title="New Teammate"
 			defaultModelSelection={props.defaultModelSelection}
+			providerModels={providerModels}
 			draft={draft}
 			setDraft={setDraft}
 			error={error}
@@ -118,6 +121,9 @@ function LoadedTeammateDetailEditor(props: {
 	const updateTeammate = useUpdateTeammateDefinition(props.sessionId);
 	const deleteTeammate = useDeleteTeammateDefinition(props.sessionId);
 	const teammate = props.teammate;
+	const providerModels = useProviderCatalogModels(
+		props.defaultModelSelection?.provider_id ?? teammate.model_selection?.provider_id,
+	);
 	// Unsaved edits outlive this editor: switching to another Teammate and back keeps them (B7).
 	const draftKey = `${props.sessionId ?? "workspace"}:${teammate.teammate_id}`;
 	const [draft, setDraft] = useState<TeammateEditorDraft>(() =>
@@ -172,6 +178,7 @@ function LoadedTeammateDetailEditor(props: {
 			<TeammateEditorForm
 				title={teammate.name}
 				defaultModelSelection={props.defaultModelSelection}
+				providerModels={providerModels}
 				modelSelection={teammate.model_selection}
 				modelFocusRequest={props.modelFocusRequest}
 				draft={draft}
@@ -181,6 +188,7 @@ function LoadedTeammateDetailEditor(props: {
 				submitting={updateTeammate.isPending}
 				onSubmit={save}
 				extraActions={<>
+					<code>{teammate.project_relative_path}</code>
 					{dirty ? <button type="button" className="text-button" onClick={() => { setUnsavedTeammateDraft(draftKey, undefined); setDraft(teammateToDraft(teammate)); }}>Discard changes</button> : null}
 					<button
 						type="button"

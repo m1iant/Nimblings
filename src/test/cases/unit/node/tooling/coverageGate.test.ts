@@ -493,6 +493,20 @@ describe("Nimblings coverage gate", () => {
 		}
 	});
 
+	it("scans loose tests beside independent reference checkouts", () => {
+		const fixture = createCoverageGateFixture();
+		try {
+			writeFixture(fixture.rootDir, ".tmp/ref-sources/reference/.git/HEAD", "ref: refs/heads/main\n");
+			writeFixture(fixture.rootDir, ".tmp/ref-sources/reference/external.test.ts", "export {};");
+			expect(evaluateTestLayout({ root_dir: fixture.rootDir }).ok).toBe(true);
+			const file = ".tmp/ref-sources/loose/misplaced.test.ts";
+			writeFixture(fixture.rootDir, file, "export {};");
+			expect(evaluateTestLayout({ root_dir: fixture.rootDir }).violations).toContainEqual(expect.objectContaining({ file }));
+		} finally {
+			fixture.cleanup();
+		}
+	});
+
 	it("rejects regular and dangling symbolic links in the active layout", () => {
 		const fixture = createCoverageGateFixture();
 		try {
@@ -662,6 +676,7 @@ describe("Nimblings coverage gate", () => {
 			"src/test/cases/e2e/webUI/sessionBackground.e2e.ts",
 			"src/test/cases/e2e/webUI/sessionStopControls.e2e.ts",
 			"src/test/cases/e2e/webUI/shellConsoleOutput.e2e.ts",
+			"src/test/cases/e2e/webUI/subgraphCanvas.e2e.ts",
 			"src/test/cases/e2e/webUI/toolCallMoveToBackground.e2e.ts",
 			"src/test/cases/e2e/webUI/uiAcceptanceTail.e2e.ts",
 			"src/test/cases/e2e/webUI/uiControlsTabsSearch.e2e.ts",

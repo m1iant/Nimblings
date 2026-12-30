@@ -784,9 +784,9 @@
     },
     {
       "entry_id": "response-graph-http-analyze-selected-feature-2-6",
-      "sha256": "9fc2fa089b4f991572a271fc96fd11958e2b17931c3fd7fcd16a291588170cb5",
+      "sha256": "cf679249e466254aaf931ba200a638dfbcd3877cbec577493e2b949ac2d897ad",
       "classification": "modified",
-      "reason": "Analysis read metadata/coordinates come from actual exported request; replace verification assertions that depended on the old cross-call background server.",
+      "reason": "Analysis read metadata/coordinates come from actual exported request; replace verification assertions that depended on the old cross-call background server. Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "32118544ae56ea20d0bebf3a5f5185c072620dd0",
         "conversation_path": "src/test/data/scenarios/example-2-http-server/conversation.jsonl",
@@ -832,9 +832,9 @@
     },
     {
       "entry_id": "response-graph-http-implement-selected-feature-2-4",
-      "sha256": "46f655b96345ee947aeda1af82a37f3000191c5f0a7d037f3a145a505ebd0d38",
+      "sha256": "a077e13acfcc87732ae5f8a2f74f088ca036a244ab329626e89f08a55aff22e2",
       "classification": "modified",
-      "reason": "Original body retained; explicit format/Captain trigger-coordinate migration only; term rename applied uniformly to prompts, tools and recordings",
+      "reason": "Original body retained; explicit format/Captain trigger-coordinate migration only; term rename applied uniformly to prompts, tools and recordings Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "32118544ae56ea20d0bebf3a5f5185c072620dd0",
         "conversation_path": "src/test/data/scenarios/example-2-http-server/conversation.jsonl",
@@ -1234,9 +1234,9 @@
     },
     {
       "entry_id": "response-graph-http-implement-selected-feature-3-5",
-      "sha256": "cf088fde5616e0502599bb872454836ae558c9b946ca181a4d091f46a4d6e8c6",
+      "sha256": "d0fa7abbe7f1a5a550a71e84b15e8adbcdefb81cf89414c4439ce1774053fac0",
       "classification": "modified",
-      "reason": "Original body retained; explicit format/Captain trigger-coordinate migration only; term rename applied uniformly to prompts, tools and recordings",
+      "reason": "Original body retained; explicit format/Captain trigger-coordinate migration only; term rename applied uniformly to prompts, tools and recordings Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "32118544ae56ea20d0bebf3a5f5185c072620dd0",
         "conversation_path": "src/test/data/scenarios/example-2-http-server/conversation.jsonl",
@@ -1630,9 +1630,9 @@
     },
     {
       "entry_id": "response-graph-http-verify-managed-server-4-2",
-      "sha256": "6c3664cc19a8ce695c9d6c933bcfb82a43bd58a0bc94828c4ca10c1da4e8aa7a",
+      "sha256": "5b2ce0b2c7df46436c022b5a132025329b51cfa94eb2de2a09e322cc7d156217",
       "classification": "modified",
-      "reason": "Restored Run: bounded foreground verification and actual dependent hashes/metadata/evidence; prior backlog evidence preserved.",
+      "reason": "Restored Run: bounded foreground verification and actual dependent hashes/metadata/evidence; prior backlog evidence preserved. Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "32118544ae56ea20d0bebf3a5f5185c072620dd0",
         "conversation_path": "src/test/data/scenarios/example-2-http-server/conversation.jsonl",
@@ -1978,9 +1978,9 @@
     },
     {
       "entry_id": "response-graph-http-verify-managed-server-5-2",
-      "sha256": "c79b532c609f0dcac0aea752362860563eb0d5e56a74ec178d260fd79fb705d0",
+      "sha256": "d2823c8ef1c8d2224ff4adb909795a59f09884de9749f4023ba92a5d7c9b3353",
       "classification": "modified",
-      "reason": "Restored Run: bounded foreground verification and actual dependent hashes/metadata/evidence; prior backlog evidence preserved.",
+      "reason": "Restored Run: bounded foreground verification and actual dependent hashes/metadata/evidence; prior backlog evidence preserved. Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "32118544ae56ea20d0bebf3a5f5185c072620dd0",
         "conversation_path": "src/test/data/scenarios/example-2-http-server/conversation.jsonl",

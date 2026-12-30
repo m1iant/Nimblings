@@ -26,7 +26,7 @@ import {
 	readFileSync,
 	statSync,
 	writeFileSync, rmSync, renameSync } from "node:fs";
-import { connect } from "node:net";
+import { request as httpRequest } from "node:http";
 import { dirname, join, relative } from "node:path";
 import { clearAuthoringModelRequest, writeAuthoringModelRequest } from "./authoringModelRequest";
 
@@ -1318,6 +1318,7 @@ export async function executeReplayAttempt(
 			// The existing Replay-only injection is read once for each Session the host constructs.
 			// A getter keeps that Session's ownership separate without changing normal product startup.
 			get shellSupervisor() { const supervisor = input.binding.create_session_shell_supervisor(); if (checkpoint) checkpointSupervisors.push(supervisor); return supervisor; },
+			scratchBaseDir: join(input.binding.owned_paths.tmpdir, "nimblings-scratch"),
 			replayMutationBoundary: input.binding.file_mutation_boundary,
 			replayWaitForQuiescence: checkpoint?.kind !== "save",
 			replayCancellationSignal: input.binding.cancellation_signal,
@@ -1701,7 +1702,7 @@ export async function executeReplayAttempt(
 		}
 
 		const productDbRelativePath = relative(
-			input.binding.owned_paths.workspace,
+			input.binding.owned_paths.session,
 			activeDb.session.db_path,
 		);
 		report = validateReplayCausality({
@@ -1726,16 +1727,14 @@ export async function executeReplayAttempt(
 				{
 					kind: "owned_workspace",
 					path: input.binding.owned_paths.workspace,
+				},
+				{
+					kind: "runtime_artifacts",
+					path: input.binding.owned_paths.session,
 					content_scanned_files: [
 						productDbRelativePath,
 						`${productDbRelativePath}-shm`,
 						`${productDbRelativePath}-wal`,
-					],
-					trusted_internal_directory_symlinks: [
-						{
-							relative_path: ".nimblings",
-							target_path: input.binding.owned_paths.session,
-						},
 					],
 				},
 				{
@@ -1818,6 +1817,7 @@ export function exportProductDbSnapshot(
 	input: Readonly<{
 		source_path: string;
 		destination_path: string;
+		session_artifacts_dir?: string;
 	}>,
 ): void {
 	const source = new Database(input.source_path, {
@@ -1874,7 +1874,7 @@ export function exportProductDbSnapshot(
 	}
 	if (failure) throw failure;
 
-	const blobRoot = join(dirname(input.destination_path), "artifacts");
+	const blobRoot = input.session_artifacts_dir ?? join(dirname(input.destination_path), "artifacts");
 	const copiedBlobs: Array<Readonly<{ content_id: string; path: string }>> = [];
 	let snapshot: Database | undefined;
 	try {
@@ -2228,140 +2228,66 @@ async function requestProduct(
 		body: string;
 	}>((resolve, reject) => {
 		const url = new URL(request.path, server.url);
-		const chunks: Buffer[] = [];
 		let settled = false;
-		const socket = connect({
-			host: url.hostname,
-			port: Number(url.port),
-		});
+		const req = httpRequest(
+			{
+				hostname: url.hostname,
+				port: Number(url.port),
+				path: `${url.pathname}${url.search}`,
+				method: request.method,
+				agent: false,
+				headers: {
+					Accept: "application/json",
+					Connection: "close",
+					...(requestBody === undefined
+						? {}
+						: {
+								"Content-Type": "application/json",
+								"Content-Length": String(Buffer.byteLength(requestBody)),
+							}),
+				},
+			},
+			(res) => {
+				const chunks: Buffer[] = [];
+				res.on("data", (chunk: Buffer | string) => {
+					chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+				});
+				res.on("end", () => {
+					if (settled) return;
+					settled = true;
+					request.signal?.removeEventListener("abort", abort);
+					resolve({
+						status: res.statusCode ?? 0,
+						body: Buffer.concat(chunks).toString("utf8"),
+					});
+				});
+				res.on("error", (error) => fail(error));
+			},
+		);
 		const fail = (error: Error) => {
 			if (settled) return;
 			settled = true;
 			request.signal?.removeEventListener("abort", abort);
-			socket.destroy();
+			req.destroy();
 			reject(error);
 		};
-		const finishResponse = (socketEnded: boolean) => {
-			if (settled) return;
-			const raw = Buffer.concat(chunks);
-			const headerEnd = raw.indexOf("\r\n\r\n");
-			if (headerEnd < 0) {
-				if (socketEnded) {
-					fail(
-						new Error("Normalized AppServer returned an invalid HTTP response."),
-					);
-				}
-				return;
-			}
-			const head = raw.subarray(0, headerEnd).toString("utf8");
-			const [statusLine, ...headerLines] = head.split("\r\n");
-			const statusMatch =
-				/^HTTP\/1\.[01] ([1-5]\d{2})(?: [\t\x20-\x7e]*)?$/u.exec(
-					statusLine ?? "",
-				);
-			if (!statusMatch) {
-				fail(new Error("Normalized AppServer returned an invalid HTTP status."));
-				return;
-			}
-			const status = Number(statusMatch[1]);
-			const bodyStart = headerEnd + 4;
-			const contentLengthLines = headerLines.filter((line) =>
-				/^content-length\b/iu.test(line),
-			);
-			if (contentLengthLines.length > 1) {
-				fail(
-					new Error(
-						"Normalized AppServer returned ambiguous HTTP content length.",
-					),
-				);
-				return;
-			}
-			let bodyLength: number | undefined;
-			if (contentLengthLines.length === 1) {
-				const bodyLengthMatch = /^content-length:\s*(\d+)\s*$/iu.exec(
-					contentLengthLines[0]!,
-				);
-				if (!bodyLengthMatch) {
-					fail(
-						new Error(
-							"Normalized AppServer returned an invalid HTTP content length.",
-						),
-					);
-					return;
-				}
-				bodyLength = Number(bodyLengthMatch[1]);
-			}
-			if (
-				bodyLength !== undefined &&
-				(!Number.isSafeInteger(bodyLength) || bodyLength < 0)
-			) {
-				fail(
-					new Error(
-						"Normalized AppServer returned an invalid HTTP content length.",
-					),
-				);
-				return;
-			}
-			if (bodyLength !== undefined && raw.byteLength - bodyStart < bodyLength) {
-				if (socketEnded) {
-					fail(
-						new Error(
-							"Normalized AppServer returned a truncated HTTP response.",
-						),
-					);
-				}
-				return;
-			}
-			if (bodyLength === undefined && !socketEnded) return;
-			settled = true;
-			request.signal?.removeEventListener("abort", abort);
-			socket.destroy();
-			resolve({
-				status,
-				body: raw
-					.subarray(
-						bodyStart,
-						bodyLength === undefined ? undefined : bodyStart + bodyLength,
-					)
-					.toString("utf8"),
-			});
-		};
 		const abort = () => {
-			socket.destroy(
+			fail(
 				request.signal?.reason instanceof Error
 					? request.signal.reason
 					: new Error("Normalized AppServer request aborted."),
 			);
 		};
 		request.signal?.addEventListener("abort", abort, { once: true });
-		socket.on("connect", () => {
-			const headers = [
-				`${request.method} ${url.pathname}${url.search} HTTP/1.1`,
-				`Host: ${url.host}`,
-				"Accept: application/json",
-				"Connection: close",
-				...(requestBody === undefined
-					? []
-					: [
-							"Content-Type: application/json",
-							`Content-Length: ${Buffer.byteLength(requestBody)}`,
-						]),
-				"",
-				requestBody ?? "",
-			];
-			socket.write(headers.join("\r\n"));
-		});
-		socket.on("data", (chunk: Buffer) => {
-			chunks.push(chunk);
-			finishResponse(false);
-		});
-		socket.on("end", () => {
-			finishResponse(true);
-		});
-		socket.on("error", (error) => {
-			fail(error);
-		});
-		if (request.signal?.aborted) abort();
+		req.on("error", (error) => fail(error));
+		if (request.signal?.aborted) {
+			abort();
+			return;
+		}
+		if (requestBody !== undefined) {
+			req.write(requestBody);
+		}
+		req.end();
 	});
 	const body = JSON.parse(response.body) as unknown;
 	if (

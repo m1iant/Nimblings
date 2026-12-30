@@ -450,4 +450,65 @@ describe("mcp: lifecycle discovery and stop", () => {
 			},
 		});
 	});
+
+	it("keeps tools ready when optional resources or resource templates discovery returns method-not-found", async () => {
+		const clientFactory: McpClientFactory = {
+			createClient(config) {
+				return {
+					serverId: config.server_id,
+					transportKind: "streamable_http",
+					async connect() {
+						return { protocol_version: "2025-11-25" };
+					},
+					async disconnect() {},
+					async listTools() {
+						return {
+							tools: [{ name: "read_wiki_structure", description: "Read wiki" }],
+						};
+					},
+					async callTool() {
+						return { ok: true, summary: "wiki loaded" };
+					},
+					async listResources() {
+						throw Object.assign(new Error("MCP error -32601: Method not found"), {
+							code: -32601,
+						});
+					},
+					async readResource() {
+						return {
+							ok: false,
+							code: "mcp_resources_unsupported",
+							message: "Unsupported",
+						};
+					},
+					async listResourceTemplates() {
+						throw new Error("resources/templates/list is not supported");
+					},
+				};
+			},
+		};
+		const manager = createLifecycleMcpManager({
+			now: () => "2026-05-17T00:00:00.000Z",
+			clientFactory,
+			servers: [
+				{
+					server_id: "deepwiki",
+					transport: {
+						kind: "streamable_http",
+						url: "https://mcp.deepwiki.com/mcp",
+					},
+				},
+			],
+		});
+
+		const started = await manager.start();
+		expect(started.states).toMatchObject([
+			{ server_id: "deepwiki", state: "ready" },
+		]);
+		expect(started.catalog.tools.map((tool) => tool.tool_name)).toEqual([
+			"read_wiki_structure",
+		]);
+		expect(started.catalog.resources).toEqual([]);
+		expect(started.catalog.resourceTemplates).toEqual([]);
+	});
 });

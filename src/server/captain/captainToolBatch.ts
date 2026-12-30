@@ -39,6 +39,9 @@ import {
 	resolveFileToolAccessPlan,
 	fileActionPolicyAllowsPath,
 	fileActionPolicyDeniedPatterns,
+	managedAccess,
+	type ScratchDirectoryManager,
+	type ToolExecutionContext,
 } from "../../tools";
 import type {
 	CaptainFileSystemCoordinate,
@@ -85,6 +88,7 @@ export async function invokeCaptainModelToolCall(input: {
 				input.effectivePolicy,
 				provenance,
 				input.fileSystem,
+				input.service.scratchManager,
 			)
 		: undefined;
 	if (argumentDenial) {
@@ -262,12 +266,14 @@ async function captainArgumentPolicyDenial(
 	argumentsJson: JsonValue,
 	effectivePolicy: EffectiveAbilityPolicy,
 	provenance: {
+		session_id?: string;
 		actor_id: string;
 		conversation_id: string;
 		turn_id: string;
 		model_call_id?: string;
 	},
 	fileSystem: CaptainFileSystemCoordinate,
+	scratchManager?: ScratchDirectoryManager,
 ): Promise<{ code: string; message: string; retryable: false } | undefined> {
 	if (validateJsonSchemaLite(argumentsJson, spec.input_schema))
 		return undefined;
@@ -314,6 +320,15 @@ async function captainArgumentPolicyDenial(
 			context,
 		);
 	} else if (spec.kind === "file") {
+		const virtualPrefix = /^@(run|scratch)(?:[\\/]|$)/;
+		const rawPath = stringValue(args.path);
+		const rawCwd = stringValue(args.cwd);
+		if (
+			(rawPath && virtualPrefix.test(rawPath)) ||
+			(rawCwd && virtualPrefix.test(rawCwd))
+		) {
+			return undefined;
+		}
 		let accessPlan: Awaited<ReturnType<typeof resolveFileToolAccessPlan>>;
 		try {
 			accessPlan = await resolveFileToolAccessPlan(
@@ -324,7 +339,37 @@ async function captainArgumentPolicyDenial(
 		} catch {
 			return undefined;
 		}
+		const managedCtx: ToolExecutionContext | undefined = scratchManager
+			? {
+					operation_id: `precheck:${provenance.turn_id}`,
+					tool_invocation_id: `precheck:${provenance.turn_id}`,
+					surface: "captain_agent_tool_call",
+					provenance: {
+						session_id: provenance.session_id ?? "",
+						actor_id: provenance.actor_id,
+						conversation_id: provenance.conversation_id,
+						turn_id: provenance.turn_id,
+						model_call_id: provenance.model_call_id,
+					},
+					scratchManager,
+				}
+			: undefined;
 		for (const target of accessPlan?.targets ?? []) {
+			if (target.action === "read" || target.action === "write") {
+				const access = await managedAccess(managedCtx, target.path, target.action);
+				if (access === "allowed") continue;
+				if (access === "denied") {
+					return {
+						code:
+							target.action === "read"
+								? "file_read_denied"
+								: "file_write_denied",
+						message:
+							"Unsafe managed path or read-only inbox/spill. Write to @scratch/ or @run/out/.",
+						retryable: false,
+					};
+				}
+			}
 			if (
 				!fileActionPolicyAllowsPath(
 					effectivePolicy.files[target.action],

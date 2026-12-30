@@ -3,8 +3,9 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	statSync,
 	writeFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
 	McpCallToolInput,
@@ -61,10 +62,14 @@ function fixture() {
 	mkdirSync(root, { recursive: true });
 	const path = mkdtempSync(join(root, "case-"));
 	fixtures.push(path);
+	const projectDir = join(path, "project");
+	const globalDir = join(path, "global");
+	mkdirSync(projectDir, { recursive: true });
+	mkdirSync(globalDir, { recursive: true });
 	const input = {
-		projectRoot: path,
-		globalConfigPath: join(path, "global.json"),
-		configPath: join(path, "project.json"),
+		projectRoot: projectDir,
+		globalConfigPath: join(globalDir, "config.json"),
+		configPath: join(projectDir, "project.json"),
 		userHome: join(path, "home"),
 	};
 	writeFileSync(input.globalConfigPath, "{}");
@@ -249,7 +254,10 @@ describe("MCP product configuration and shared lifecycle", () => {
 		const redacted = JSON.parse(field?.global_value as string);
 		redacted[0].display_name = "Updated name";
 		await save(settings, "global", redacted);
-		expect(readFileSync(f.globalConfigPath, "utf8")).toContain("hidden-secret");
+		expect(readFileSync(f.globalConfigPath, "utf8")).not.toContain("hidden-secret");
+		const credentialsFile = join(dirname(f.globalConfigPath), "credentials.json");
+		expect(readFileSync(credentialsFile, "utf8")).toContain("hidden-secret");
+		expect(statSync(credentialsFile).mode & 0o777).toBe(0o600);
 		await expect(save(settings, "project", redacted)).rejects.toThrow(
 			"Re-enter MCP credentials",
 		);
@@ -505,5 +513,222 @@ describe("MCP product configuration and shared lifecycle", () => {
 		clients.failStop = false;
 		await owner.configure([server("retry")]);
 		expect(clients.maximum).toBe(1);
+	});
+
+	it("executes streamable_http MCP tool calls concurrently while serializing lifecycle configure", async () => {
+		let inFlight = 0;
+		let peakInFlight = 0;
+		const releases: Array<() => void> = [];
+		const factory: McpClientFactory = {
+			createClient(config) {
+				return {
+					serverId: config.server_id,
+					transportKind: config.transport.kind,
+					async connect() {
+						return {};
+					},
+					async disconnect() {
+						return {
+							kind: "mcp_disconnect",
+							transport_kind: config.transport.kind,
+							status: "closed",
+						};
+					},
+					async listTools() {
+						return {
+							tools: [
+								{
+									name: "lookup",
+									inputSchema: { type: "object", properties: {} },
+								},
+							],
+						};
+					},
+					async callTool(input) {
+						inFlight += 1;
+						peakInFlight = Math.max(peakInFlight, inFlight);
+						await new Promise<void>((resolve) => {
+							releases.push(resolve);
+						});
+						inFlight -= 1;
+						return { ok: true, summary: `${config.server_id}:${input.name}` };
+					},
+					async listResources() {
+						return { resources: [] };
+					},
+					async listResourceTemplates() {
+						return { resourceTemplates: [] };
+					},
+					async readResource() {
+						return { ok: false, code: "not_found", message: "Not found" };
+					},
+				};
+			},
+		};
+		const owner = createWorkspaceMcpRuntime({ clientFactory: factory });
+		closers.push(() => owner.close());
+		await owner.configure([
+			{
+				server_id: "deepwiki",
+				transport: {
+					kind: "streamable_http",
+					url: "https://mcp.deepwiki.com/mcp",
+				},
+			},
+			{
+				server_id: "gitmcp",
+				transport: {
+					kind: "streamable_http",
+					url: "https://gitmcp.io/docs",
+				},
+			},
+		]);
+		const f = fixture();
+		const { db } = await openSessionDb({
+			project_root: f.projectRoot,
+			session_id: "concurrent",
+		});
+		closers.push(() => closeSessionDb(db));
+		const context = owner.attach(
+			{
+				db,
+				sessionId: "concurrent",
+				model: { provider_id: "fake", model_id: "fixture" },
+				adapter: new FakeProviderAdapter(),
+			},
+			createAppServerContextWithoutCaptain,
+		) as ConfiguredMcpAppServerContext;
+		closers.push(async () => {
+			detachWorkspaceMcpContext(context);
+			await context.agentRuntime?.stop();
+			await context.shellProcessExitObserver?.close();
+		});
+
+		const execution = {
+			provenance: { session_id: "concurrent", turn_id: "turn_parallel" },
+		} as ToolExecutionContext;
+		const callA = context.executeMcpTool(
+			{ server_id: "deepwiki", tool_name: "lookup", arguments_json: {} },
+			execution,
+		);
+		const callB = context.executeMcpTool(
+			{ server_id: "deepwiki", tool_name: "lookup", arguments_json: {} },
+			execution,
+		);
+		const callC = context.executeMcpTool(
+			{ server_id: "gitmcp", tool_name: "lookup", arguments_json: {} },
+			execution,
+		);
+		await vi.waitFor(() => expect(releases).toHaveLength(3));
+		expect(peakInFlight).toBe(3);
+
+		let reconfigured = false;
+		const reconfigPromise = owner.configure([]).then(() => {
+			reconfigured = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 15));
+		expect(reconfigured).toBe(false);
+
+		for (const release of releases.splice(0)) release();
+		const results = await Promise.all([callA, callB, callC]);
+		expect(results.every((r) => r.ok)).toBe(true);
+		await reconfigPromise;
+		expect(reconfigured).toBe(true);
+	});
+
+	it("auto-loads project-root .mcp.json during server startup and classifies connection errors without leaking secrets", async () => {
+		const f = fixture();
+		writeFileSync(
+			join(f.projectRoot, ".mcp.json"),
+			JSON.stringify({
+				mcpServers: {
+					deepwiki: {
+						type: "http",
+						url: "https://mcp.deepwiki.com/mcp",
+					},
+					auth_broken: {
+						type: "http",
+						url: "https://auth.example.invalid/mcp",
+					},
+				},
+			}),
+		);
+		const factory: McpClientFactory = {
+			createClient(config) {
+				return {
+					serverId: config.server_id,
+					transportKind: config.transport.kind,
+					async connect() {
+						if (config.server_id === "auth_broken") {
+							throw new Error(
+								"HTTP 401 Unauthorized for private-secret-token",
+							);
+						}
+						return {};
+					},
+					async disconnect() {
+						return {
+							kind: "mcp_disconnect",
+							transport_kind: config.transport.kind,
+							status: "closed",
+						};
+					},
+					async listTools() {
+						return {
+							tools: [
+								{
+									name: "read_wiki_structure",
+									inputSchema: { type: "object", properties: {} },
+								},
+							],
+						};
+					},
+					async callTool() {
+						return { ok: true, summary: "ok" };
+					},
+					async listResources() {
+						return { resources: [] };
+					},
+					async listResourceTemplates() {
+						return { resourceTemplates: [] };
+					},
+					async readResource() {
+						return { ok: false, code: "not_found", message: "Not found" };
+					},
+				};
+			},
+		};
+		const host = await startNimblingsServer({
+			workspaceRoot: f.projectRoot,
+			configPath: f.configPath,
+			globalConfigPath: f.globalConfigPath,
+			skillUserHome: f.userHome,
+			mcpClientFactory: factory,
+			liveProviderCalls: false,
+		});
+		closers.push(() => host.close());
+
+		expect(host.context.toolRuntimeManifest?.tool_ids).toContain(
+			"mcp:deepwiki.read_wiki_structure",
+		);
+		const read = await listener.settings?.read();
+		expect(read?.mcp_runtime?.servers).toEqual([
+			{
+				server_id: "auth_broken",
+				state: "failed",
+				transport_kind: "streamable_http",
+				tool_count: 0,
+				error_code: "auth_failed",
+			},
+			{
+				server_id: "deepwiki",
+				state: "ready",
+				transport_kind: "streamable_http",
+				tool_count: 1,
+			},
+		]);
+		expect(JSON.stringify(read?.mcp_runtime)).not.toContain(
+			"private-secret-token",
+		);
 	});
 });

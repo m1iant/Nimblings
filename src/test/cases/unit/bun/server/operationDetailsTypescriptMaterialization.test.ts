@@ -15,7 +15,7 @@ describe("AppServer TypeScript OperationDetail materialization", () => {
 		const context: AppServerContext = {
 			sessionId: "session_app_server",
 			db,
-			projectRoot: "/Users/alice/private/project",
+			projectRoot: "/Users/test-user/private/project",
 			flowRunService: {
 				async startGraphVersionRun() {
 					throw new Error("unused");
@@ -126,7 +126,7 @@ describe("AppServer TypeScript OperationDetail materialization", () => {
 		for (let depth = 0; depth < 8; depth += 1) nested = { next: nested };
 		const view = typeScriptView(context, {
 			api_key: "PRIVATE_API_KEY",
-			local_path: "/Users/alice/private/project/src/private-input.ts",
+			local_path: "/Users/test-user/private/project/src/private-input.ts",
 			endpoint:
 				"https://private-user:private-password@example.test/data?token=PRIVATE_URL_TOKEN&mode=safe",
 			headers:
@@ -139,7 +139,7 @@ describe("AppServer TypeScript OperationDetail materialization", () => {
 		// Values are shown as written; only the depth and item budget cut the input.
 		expect(view.input_value).toMatchObject({
 			api_key: "PRIVATE_API_KEY",
-			local_path: "/Users/alice/private/project/src/private-input.ts",
+			local_path: "/Users/test-user/private/project/src/private-input.ts",
 			endpoint:
 				"https://private-user:private-password@example.test/data?token=PRIVATE_URL_TOKEN&mode=safe",
 			headers:
@@ -161,7 +161,7 @@ function appServerContext(
 	return {
 		sessionId: "session_app_server",
 		db,
-		projectRoot: "/Users/alice/private/project",
+		projectRoot: "/Users/test-user/private/project",
 		flowRunService: {
 			async startGraphVersionRun() {
 				throw new Error("unused");

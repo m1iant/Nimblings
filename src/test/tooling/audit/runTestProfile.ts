@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { buildNimblingsCoverageTestPortfolio } from "../coverage/coverageTestPortfolio";
 import { observeProfileChildExit } from "./profileChildExit";
 import { startTraceStallObserver } from "./traceStallObserver";
@@ -14,6 +16,8 @@ const command = name === "e2e-general"
   : ["./node_modules/vitest/vitest.mjs", "run", "--config", "src/test/tooling/config/vitest.config.ts", "--fileParallelism=false", ...files];
 const args = process.argv.slice(3);
 const env = { ...process.env };
+const ownedNimblingsHome = mkdtempSync(join(tmpdir(), "nimblings-profile-home-"));
+env.NIMBLINGS_HOME = ownedNimblingsHome;
 if (name === "e2e-general") {
   env.NIMBLINGS_TEST_RUN_ID ||= `local-${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${process.pid}`;
   env.NIMBLINGS_TEST_OUTPUT_DIR ||= `artifacts/test-runs/${env.NIMBLINGS_TEST_RUN_ID}`;
@@ -33,5 +37,8 @@ try {
   console.info(`[test-profile] stop-reminder-before ${JSON.stringify(stopReminder.status())}`);
   await stopReminder();
   console.info(`[test-profile] stop-reminder-after ${JSON.stringify(stopReminder.status())}`);
+ }
+ if (ownedNimblingsHome) {
+  rmSync(ownedNimblingsHome, { recursive: true, force: true });
  }
 }

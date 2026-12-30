@@ -11,13 +11,22 @@ import {
 } from "./messageCodeHighlighter";
 import type { JsonValue } from "../../core";
 import { JsonTreeView, parseJsonTreeText } from "./jsonTreeView";
+import {
+	exceedsTypeScriptFormatBudget,
+	formatTypeScriptForDisplay,
+	type TypeScriptFormatKind,
+} from "./typeScriptDisplayFormat";
 
 export function SourceCodeViewer(props: {
 	code: string;
 	language: string;
 	startLine?: number;
+	highlightLine?: number;
 	incomplete?: boolean;
 	jsonIncomplete?: boolean;
+	sourceTruncated?: boolean;
+	formatKind?: TypeScriptFormatKind;
+	defaultView?: "original" | "formatted";
 	isAnimating?: boolean;
 	className?: string;
 }) {
@@ -37,7 +46,7 @@ export function jsonDocumentValue(code: string, language: string, incomplete: bo
 }
 
 function JsonDocumentViewer(props: Parameters<typeof SourceCodeViewer>[0] & { value: NonNullable<ReturnType<typeof parseJsonTreeText>>["value"] }) {
-	const [showSource, setShowSource] = useState(false);
+	const [showSource, setShowSource] = useState(() => props.highlightLine !== undefined);
 	return <div className={`json-document-viewer${props.className ? ` ${props.className}` : ""}`}>
 		<button type="button" className="text-button json-document-mode" onClick={() => setShowSource(value => !value)}>
 			{showSource ? "View tree" : "View source"}
@@ -46,25 +55,106 @@ function JsonDocumentViewer(props: Parameters<typeof SourceCodeViewer>[0] & { va
 	</div>;
 }
 
+type FormatViewState =
+	| { status: "idle" }
+	| { status: "loading"; requestKey: string }
+	| { status: "ready"; requestKey: string; formatted: string }
+	| { status: "failed"; requestKey: string };
+
 function CodeSourceViewer(props: Parameters<typeof SourceCodeViewer>[0]) {
 	const [wrapLines, setWrapLines] = useState(false);
 	const [expanded, setExpanded] = useState(false);
-	const [highlighted, setHighlighted] = useState<HighlightResult>(() =>
-		plainMessageCode(props.code),
+	const formatKind = props.formatKind ?? "off";
+	const requestKey = `${formatKind}\0${props.code}`;
+	const formattingEligible = Boolean(
+		formatKind !== "off" &&
+			!props.incomplete &&
+			!props.sourceTruncated &&
+			!props.isAnimating &&
+			props.highlightLine === undefined &&
+			props.startLine === undefined &&
+			!exceedsTypeScriptFormatBudget(props.code, "manual"),
 	);
+	const autoFormatEligible =
+		formattingEligible &&
+		props.defaultView === "formatted" &&
+		!exceedsTypeScriptFormatBudget(props.code, "auto");
+
+	const [manualView, setManualView] = useState<{ requestKey: string; view: "original" | "formatted"; attempt: number } | null>(null);
+	const isManualForCurrent = manualView?.requestKey === requestKey;
+	const manualAttempt = isManualForCurrent ? manualView.attempt : 0;
+	const preferredView: "original" | "formatted" = !formattingEligible
+		? "original"
+		: isManualForCurrent
+			? manualView.view
+			: autoFormatEligible
+				? "formatted"
+				: "original";
+	const [formatState, setFormatState] = useState<FormatViewState>({ status: "idle" });
+
+	useEffect(() => {
+		if (!formattingEligible || preferredView !== "formatted" || formatKind === "off") return;
+		let active = true;
+		setFormatState((current) =>
+			current.status === "ready" && current.requestKey === requestKey
+				? current
+				: { status: "loading", requestKey },
+		);
+		const mode = isManualForCurrent ? "manual" : "auto";
+		void formatTypeScriptForDisplay(props.code, formatKind, mode).then((outcome) => {
+			if (!active) return;
+			if (outcome.ok) {
+				setFormatState({ status: "ready", requestKey, formatted: outcome.code });
+			} else {
+				setFormatState({ status: "failed", requestKey });
+			}
+		});
+		return () => {
+			active = false;
+		};
+	}, [formattingEligible, preferredView, formatKind, props.code, requestKey, isManualForCurrent, manualAttempt]);
+
+	const showingFormatted =
+		preferredView === "formatted" &&
+		formatState.status === "ready" &&
+		formatState.requestKey === requestKey;
+	const displayCode = showingFormatted ? formatState.formatted : props.code;
+	const formatStatusLabel =
+		preferredView === "formatted" &&
+		formatState.status !== "idle" &&
+		formatState.requestKey === requestKey
+			? formatState.status === "loading"
+				? "Formatting…"
+				: formatState.status === "failed"
+					? "Formatting unavailable"
+					: undefined
+			: undefined;
+
+	const [highlighted, setHighlighted] = useState<HighlightResult>(() =>
+		plainMessageCode(displayCode),
+	);
+	const containerRef = useRef<HTMLDivElement>(null);
 	const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
 	const fullscreenCloseRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
+		if (props.highlightLine === undefined) return;
+		const target = containerRef.current?.querySelector<HTMLElement>(
+			`[data-line-number="${props.highlightLine}"]`,
+		);
+		target?.scrollIntoView?.({ block: "center" });
+	}, [highlighted, props.highlightLine]);
+
+	useEffect(() => {
 		let active = true;
-		const plain = plainMessageCode(props.code);
+		const plain = plainMessageCode(displayCode);
 		setHighlighted(plain);
 		if (props.incomplete)
 			return () => {
 				active = false;
 			};
 		const immediate = highlightMessageCode(
-			props.code.replace(/\n+$/, ""),
+			displayCode.replace(/\n+$/, ""),
 			props.language,
 			(result) => {
 				if (active) setHighlighted(result);
@@ -74,7 +164,7 @@ function CodeSourceViewer(props: Parameters<typeof SourceCodeViewer>[0]) {
 		return () => {
 			active = false;
 		};
-	}, [props.code, props.incomplete, props.language]);
+	}, [displayCode, props.incomplete, props.language]);
 
 	useEffect(() => {
 		if (!expanded) return;
@@ -96,9 +186,51 @@ function CodeSourceViewer(props: Parameters<typeof SourceCodeViewer>[0]) {
 	}, [expanded]);
 
 	const toggleWrap = () => setWrapLines((value) => !value);
+	const formatToggle = formattingEligible ? (
+		<span className="code-format-toggle" role="group" aria-label="Code display view">
+			<button
+				type="button"
+				className={`code-format-option${preferredView === "formatted" ? " active" : ""}`}
+				aria-pressed={preferredView === "formatted"}
+				onClick={() =>
+					setManualView((current) => ({
+						requestKey,
+						view: "formatted",
+						attempt: current?.requestKey === requestKey ? current.attempt + 1 : 1,
+					}))
+				}
+			>
+				Formatted
+			</button>
+			<button
+				type="button"
+				className={`code-format-option${preferredView === "original" ? " active" : ""}`}
+				aria-pressed={preferredView === "original"}
+				onClick={() =>
+					setManualView((current) => ({
+						requestKey,
+						view: "original",
+						attempt: current?.requestKey === requestKey ? current.attempt : 0,
+					}))
+				}
+			>
+				Original
+			</button>
+		</span>
+	) : null;
+	// Copy always copies the exact original source (props.code), never the display-formatted view.
+	const copyButton = (
+		<CodeBlockCopyButton
+			code={props.code}
+			title={showingFormatted ? "Copy original code" : props.sourceTruncated ? "Copy preview" : "Copy Code"}
+			aria-label={showingFormatted ? "Copy original code" : props.sourceTruncated ? "Copy preview" : "Copy Code"}
+		/>
+	);
 	const actions = (
 		<>
-			<CodeBlockCopyButton code={props.code} />
+			{formatStatusLabel ? <span className="code-format-status">{formatStatusLabel}</span> : null}
+			{formatToggle}
+			{copyButton}
 			<button
 				type="button"
 				className="code-block-action"
@@ -124,14 +256,17 @@ function CodeSourceViewer(props: Parameters<typeof SourceCodeViewer>[0]) {
 
 	return (
 		<div
+			ref={containerRef}
 			className={`message-content source-code-viewer source-code-viewer-light${wrapLines ? " code-block-wrap" : ""}${props.className ? ` ${props.className}` : ""}`}
 			data-source-code-theme="light"
+			data-code-display-view={showingFormatted ? "formatted" : "original"}
 		>
 			<SourceCodeBlock
-				code={props.code}
+				code={displayCode}
 				language={props.language}
 				result={highlighted}
-				startLine={props.startLine}
+				startLine={showingFormatted ? undefined : props.startLine}
+				highlightLine={showingFormatted ? undefined : props.highlightLine}
 				incomplete={props.incomplete}
 			>
 				{actions}
@@ -144,15 +279,19 @@ function CodeSourceViewer(props: Parameters<typeof SourceCodeViewer>[0]) {
 								aria-modal="true"
 								className={`code-fullscreen-dialog message-content source-code-viewer source-code-viewer-light${wrapLines ? " code-block-wrap" : ""}`}
 								data-source-code-theme="light"
+								data-code-display-view={showingFormatted ? "formatted" : "original"}
 								role="dialog"
 							>
 								<SourceCodeBlock
-									code={props.code}
+									code={displayCode}
 									language={props.language}
 									result={highlighted}
-									startLine={props.startLine}
+									startLine={showingFormatted ? undefined : props.startLine}
+									highlightLine={showingFormatted ? undefined : props.highlightLine}
 								>
-									<CodeBlockCopyButton code={props.code} />
+									{formatStatusLabel ? <span className="code-format-status">{formatStatusLabel}</span> : null}
+									{formatToggle}
+									{copyButton}
 									<button
 										type="button"
 										className="code-block-action"
@@ -189,8 +328,10 @@ function SourceCodeBlock(props: {
 	language: string;
 	result: HighlightResult;
 	startLine?: number;
+	highlightLine?: number;
 	incomplete?: boolean;
 }) {
+	const firstLine = props.startLine ?? 1;
 	return (
 		<div
 			data-incomplete={props.incomplete || undefined}
@@ -210,23 +351,30 @@ function SourceCodeBlock(props: {
 								: undefined
 						}
 					>
-						{props.result.tokens.map((line, lineIndex) => (
-							<span key={lineIndex}>
-								{line.length === 0 ||
-								(line.length === 1 && line[0]?.content === "")
-									? "\n"
-									: line.map((token, tokenIndex) => (
-											<span
-												key={tokenIndex}
-												style={tokenStyle(token)}
-												{...token.htmlAttrs}
-											>
-												{token.content}
-											</span>
-										))}
-								{lineIndex < props.result.tokens.length - 1 ? "\n" : null}
-							</span>
-						))}
+						{props.result.tokens.map((line, lineIndex) => {
+							const lineNumber = firstLine + lineIndex;
+							return (
+								<span
+									key={lineIndex}
+									data-line-number={lineNumber}
+									data-highlighted={lineNumber === props.highlightLine ? "true" : undefined}
+								>
+									{line.length === 0 ||
+									(line.length === 1 && line[0]?.content === "")
+										? "\n"
+										: line.map((token, tokenIndex) => (
+												<span
+													key={tokenIndex}
+													style={tokenStyle(token)}
+													{...token.htmlAttrs}
+												>
+													{token.content}
+												</span>
+											))}
+									{lineIndex < props.result.tokens.length - 1 ? "\n" : null}
+								</span>
+							);
+						})}
 					</code>
 				</pre>
 			</div>

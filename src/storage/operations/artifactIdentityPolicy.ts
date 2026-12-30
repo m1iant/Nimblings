@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths, lookupWorkspaceStoragePaths } from "../../config";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 export const ARTIFACT_ID_MAX_LENGTH = 256;
@@ -19,10 +20,24 @@ export function assertNormalizedArtifactId(artifactId: string): void {
 
 export function resolveNormalizedArtifactStoragePath(
 	projectRoot: string,
+	sessionId: string,
 	artifactId: string,
 ): string {
 	assertNormalizedArtifactId(artifactId);
-	const artifactRoot = resolve(projectRoot, ".nimblings", "artifacts");
+	return artifactPath(ensureWorkspaceStoragePaths(projectRoot).sessionArtifactsDir(sessionId), artifactId);
+}
+
+export function lookupNormalizedArtifactStoragePath(
+	projectRoot: string,
+	sessionId: string,
+	artifactId: string,
+): string | undefined {
+	assertNormalizedArtifactId(artifactId);
+	const paths = lookupWorkspaceStoragePaths(projectRoot);
+	return paths && artifactPath(paths.sessionArtifactsDir(sessionId), artifactId);
+}
+
+function artifactPath(artifactRoot: string, artifactId: string): string {
 	const shard = artifactId.replace(/^artifact_/, "").slice(0, 2) || "00";
 	const candidate = resolve(
 		join(artifactRoot, shard, `${artifactId}.artifact`),

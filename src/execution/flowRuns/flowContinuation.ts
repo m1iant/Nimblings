@@ -16,8 +16,15 @@
  * checks); a recomputed continuation says so (`restored_from`).
  */
 import type { JsonValue, JsonObject } from "../../core";
-import type { GraphNode, GraphDefinition } from "../../graph";
 import {
+	projectVariableSnapshotForNode,
+	resolveStorageVariableName,
+	visibleVariablesForNode,
+	type GraphNode,
+	type GraphDefinition,
+} from "../../graph";
+import {
+	findEnclosingSubgraphEnterNodeRun,
 	graphValueMatchesType,
 	readFlowRunContinuationSourceSync,
 	stableJson,
@@ -74,6 +81,8 @@ type FlowRunContinuationRefusal = {
 	ok: false;
 	code: "flow_continuation_invalid" | "flow_continuation_replay_mismatch" | "flow_initial_variables_invalid";
 	message: string;
+	/** When continuing mid-subgraph is structurally incompatible, the nearest safe SubgraphEnter node_run_id. */
+	recommended_continue_from_node_run_id?: string;
 };
 
 type ParentRun = {
@@ -179,6 +188,15 @@ export async function prepareFlowRunContinuationStart(input: {
 			message: `NodeRun ${point.node_run_id} belongs to a Run of Graph ${point.parent_graph_id}; continue it with a revision of that Graph.`,
 		};
 	}
+	const inheritedRuns = inheritedRunsAtPoint(input.db, point);
+	const subgraphIncompatibility = checkSubgraphContinuationCompatibility({
+		db: input.db,
+		parent: read.parent,
+		targetGraph: input.targetGraph,
+		point,
+		inheritedRuns,
+	});
+	if (subgraphIncompatibility) return subgraphIncompatibility;
 	if (!input.targetGraph.nodes.some((node) => node.graph_node_id === point.graph_node_id)) {
 		return {
 			ok: false,
@@ -186,12 +204,20 @@ export async function prepareFlowRunContinuationStart(input: {
 			message: `Node ${point.graph_node_id} is not in the chosen Graph revision, so the Run cannot continue from it.`,
 		};
 	}
-	const firstNodes = runnableNodesFromRuns(input.targetGraph, inheritedRunsAtPoint(input.db, point));
+	const firstNodes = runnableNodesFromRuns(input.targetGraph, inheritedRuns);
 	if (firstNodes.length === 0) {
+		const enclosingEnter = findEnclosingSubgraphEnterNodeRun(
+			input.db,
+			read.parent.flow_run_id,
+			read.parent.graph,
+			point.graph_node_id,
+			point.cut_event_seq,
+		);
 		return {
 			ok: false,
 			code: "flow_continuation_invalid",
-			message: `No node of the chosen Graph revision could start after continuing from ${point.graph_node_id} attempt ${point.attempt}: the predecessors it needs did not succeed before that point, or a Decision before it chose an edge this revision no longer has.`,
+			message: `No node of the chosen Graph revision could start after continuing from ${point.graph_node_id} attempt ${point.attempt}: the predecessors it needs did not succeed before that point, or a Decision before it chose an edge this revision no longer has.${enclosingEnter ? ` Restart this subgraph visit safely from SubgraphEnter ${enclosingEnter.node_run_id} (${enclosingEnter.call_site_id}).` : ""}`,
+			...(enclosingEnter ? { recommended_continue_from_node_run_id: enclosingEnter.node_run_id } : {}),
 		};
 	}
 	try {
@@ -246,7 +272,7 @@ export async function prepareFlowRunContinuationStart(input: {
 		}
 	}
 	try {
-		validateFlowRunInitialVariables(input.targetGraph, variables);
+		validateFlowRunInitialVariables(input.targetGraph, variables, { allowScopedVariables: true });
 	} catch (error) {
 		return {
 			ok: false,
@@ -361,8 +387,9 @@ async function replayRunVariables(
 	for (const attempt of attempts) {
 		if (attempt.variable_writes_json !== null) {
 			variables = { ...variables };
-			for (const write of JSON.parse(attempt.variable_writes_json) as Array<{ name: string; value: JsonValue }>) {
-				variables[write.name] = asStored(write.value);
+			for (const write of JSON.parse(attempt.variable_writes_json) as Array<{ name: string; value?: JsonValue; unset?: true }>) {
+				if (write.unset) delete variables[write.name];
+				else variables[write.name] = asStored(write.value as JsonValue);
 			}
 			steps.push({ terminal_event_seq: attempt.terminal_event_seq, after: variables });
 			continue;
@@ -381,9 +408,9 @@ async function replayRunVariables(
 		if (stableJson(recordedIds) !== stableJson(incoming.map((item) => item.nodeResultId))) {
 			throw new Error(`Recomputing variables stopped at ${label}: its incoming results could not be rebuilt as recorded.`);
 		}
-		const readable = new Set(configuredVariableNames(node.config.reads_variables, run.graph.contract.variables));
-		const snapshot: Record<string, JsonValue> = {};
-		for (const [name, value] of Object.entries(variables)) if (readable.has(name)) snapshot[name] = value;
+		const visible = visibleVariablesForNode(node, run.graph.contract.variables);
+		const readable = new Set(configuredVariableNames(node.config.reads_variables, visible.map((v) => ({ name: v.localName, type: v.type }))));
+		const snapshot = projectVariableSnapshotForNode(node, variables, readable);
 		const outcome = await typescript.runTypeScriptNode({
 			code: node.config.code ?? "",
 			operationRef: {
@@ -391,7 +418,7 @@ async function replayRunVariables(
 				operationId: `continuation_replay_${attempt.node_run_id}`,
 			},
 			compileBindings: {
-				variables: run.graph.contract.variables.map(({ name, type }) => ({ name, type })),
+				variables: visible.map(({ localName, type }) => ({ name: localName, type })),
 				readableVariables: node.config.reads_variables,
 				writableVariables: node.config.writes_variables,
 			},
@@ -407,7 +434,10 @@ async function replayRunVariables(
 			throw new Error(`Recomputing variables stopped at ${label}: rerunning its code produced a different result than recorded, so its code depends on something besides its inputs and variables.`);
 		}
 		variables = { ...variables };
-		for (const write of outcome.requestedVariableWrites) variables[write.name] = asStored(write.value);
+		for (const write of outcome.requestedVariableWrites) {
+			const storageName = resolveStorageVariableName(node, write.name) ?? write.name;
+			variables[storageName] = asStored(write.value);
+		}
 		steps.push({ terminal_event_seq: attempt.terminal_event_seq, after: variables });
 	}
 	const stored = readFlowRunVariableValues(db, run.flow_run_id);
@@ -468,4 +498,112 @@ async function runStartVariables(
  */
 function asStored(value: JsonValue): JsonValue {
 	return JSON.parse(stableJson(value)) as JsonValue;
+}
+
+/**
+ * Check whether continuing mid-subgraph from `point` onto a (possibly updated)
+ * `targetGraph` is structurally sound. If the updated subgraph deleted/renamed
+ * the continuation node, inserted a new required upstream node before it, or
+ * added a new uninitialized scoped variable that `prepare` must populate,
+ * refuse with the nearest safe `SubgraphEnter` node_run_id so earlier rounds
+ * are still preserved.
+ */
+export function checkSubgraphContinuationCompatibility(input: {
+	db: StorageReader;
+	parent: ParentRun;
+	targetGraph: GraphDefinition;
+	point: FlowRunContinuationPoint;
+	inheritedRuns: readonly NodeRunSnapshot[];
+}): FlowRunContinuationRefusal | undefined {
+	const parentNode = input.parent.graph.nodes.find((node) => node.graph_node_id === input.point.graph_node_id);
+	const origin = parentNode?.subgraph_origin;
+	if (!origin) return undefined;
+	const enclosingEnter = findEnclosingSubgraphEnterNodeRun(
+		input.db,
+		input.parent.flow_run_id,
+		input.parent.graph,
+		input.point.graph_node_id,
+		input.point.cut_event_seq,
+	);
+	const recommend = enclosingEnter
+		? ` Restart this subgraph visit safely from SubgraphEnter ${enclosingEnter.node_run_id} (${enclosingEnter.call_site_id}) to keep all earlier rounds.`
+		: "";
+	const targetNode = input.targetGraph.nodes.find((node) => node.graph_node_id === input.point.graph_node_id);
+	if (!targetNode) {
+		return {
+			ok: false,
+			code: "flow_continuation_invalid",
+			message: `Subgraph node ${origin.source_node_id} (${input.point.graph_node_id}) in ${origin.source_graph_name} via ${origin.call_path.join(" > ")} was removed or renamed in the updated Graph revision.${recommend}`,
+			...(enclosingEnter ? { recommended_continue_from_node_run_id: enclosingEnter.node_run_id } : {}),
+		};
+	}
+	const callPathKey = origin.call_path.join("/");
+	const targetEnter = input.targetGraph.nodes.find(
+		(node) =>
+			node.subgraph_boundary?.role === "enter" &&
+			node.subgraph_boundary.call_site_id === origin.call_site_id &&
+			node.subgraph_boundary.call_path.join("/") === callPathKey,
+	);
+	const parentEnter = input.parent.graph.nodes.find(
+		(node) =>
+			node.subgraph_boundary?.role === "enter" &&
+			node.subgraph_boundary.call_site_id === origin.call_site_id &&
+			node.subgraph_boundary.call_path.join("/") === callPathKey,
+	);
+	const targetBoundary = targetEnter?.subgraph_boundary;
+	const parentBoundary = parentEnter?.subgraph_boundary;
+	if (targetBoundary?.role === "enter" && targetBoundary.target_variables) {
+		const parentVarsByStorage = new Map(
+			(parentBoundary?.role === "enter" ? parentBoundary.target_variables ?? [] : []).map((v) => [v.storage_name, v] as const),
+		);
+		const missingUninitialized = targetBoundary.target_variables.filter(
+			(variable) => !parentVarsByStorage.has(variable.storage_name) && variable.initial === undefined,
+		);
+		if (missingUninitialized.length > 0) {
+			return {
+				ok: false,
+				code: "flow_continuation_invalid",
+				message: `Updated subgraph ${origin.source_graph_name} via ${origin.call_path.join(" > ")} added required variable(s) without defaults (${missingUninitialized.map((v) => v.local_name).join(", ")}) that must be initialized by SubgraphEnter.${recommend}`,
+				...(enclosingEnter ? { recommended_continue_from_node_run_id: enclosingEnter.node_run_id } : {}),
+			};
+		}
+		const changedType = targetBoundary.target_variables.filter((variable) => {
+			const previous = parentVarsByStorage.get(variable.storage_name);
+			return previous !== undefined && previous.type !== variable.type;
+		});
+		if (changedType.length > 0) {
+			return {
+				ok: false,
+				code: "flow_continuation_invalid",
+				message: `Updated subgraph ${origin.source_graph_name} via ${origin.call_path.join(" > ")} changed the type of variable(s) (${changedType.map((v) => v.local_name).join(", ")}) that must be re-initialized by SubgraphEnter.${recommend}`,
+				...(enclosingEnter ? { recommended_continue_from_node_run_id: enclosingEnter.node_run_id } : {}),
+			};
+		}
+	}
+	// Check whether any direct non-loop predecessor of targetNode inside the same call site
+	// is a newly inserted node (absent from the parent snapshot) that never ran before point.
+	const parentNodeIds = new Set(input.parent.graph.nodes.map((node) => node.graph_node_id));
+	const succeededBeforePoint = new Set(input.inheritedRuns.map((run) => run.graph_node_id));
+	const targetNodeById = new Map(input.targetGraph.nodes.map((node) => [node.graph_node_id, node] as const));
+	const incomingEdges = input.targetGraph.edges.filter((edge) => edge.to.graph_node_id === targetNode.graph_node_id);
+	const newMissingUpstream = incomingEdges
+		.map((edge) => targetNodeById.get(edge.from.graph_node_id))
+		.filter((pred): pred is GraphNode =>
+			Boolean(
+				pred &&
+					pred.subgraph_origin &&
+					pred.subgraph_origin.call_path.join("/") === callPathKey &&
+					!parentNodeIds.has(pred.graph_node_id) &&
+					!succeededBeforePoint.has(pred.graph_node_id),
+			),
+		);
+	if (newMissingUpstream.length > 0) {
+		return {
+			ok: false,
+			code: "flow_continuation_invalid",
+			message: `Updated subgraph ${origin.source_graph_name} via ${origin.call_path.join(" > ")} inserted new upstream node(s) (${newMissingUpstream.map((n) => n.subgraph_origin?.source_node_id ?? n.graph_node_id).join(", ")}) before ${origin.source_node_id} that did not run before this continuation point.${recommend}`,
+			...(enclosingEnter ? { recommended_continue_from_node_run_id: enclosingEnter.node_run_id } : {}),
+		};
+	}
+	return undefined;
 }

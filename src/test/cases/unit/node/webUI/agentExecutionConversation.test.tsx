@@ -36,7 +36,7 @@ describe("Agent execution Conversation panel", () => {
 		client.setQueryData(key, data);
 		try {
 			const html = renderPanel(client);
-			expect(html.includes('aria-label="Change model and reasoning effort for this conversation"')).toBe(status !== "completed");
+			expect(html.includes('aria-label="Change provider, model and reasoning effort for this conversation"')).toBe(status !== "completed");
 		} finally { client.clear(); }
 	});
 	it("reads an explicit Turn and excludes later cached tasks and optimistic input", async () => {

@@ -4,18 +4,18 @@ import type { ResendVerdict } from "../resend";
 
 type Node = { graph_node_id: string; kind: string; config?: Record<string, unknown> };
 
-/** A request to write new tests, in Chinese or English. */
+/** A request to write new tests. */
 const NEW_TESTS =
-	/(\u8865\u5145|\u6dfb\u52a0|\u65b0\u589e|\u7f16\u5199|\u589e\u52a0|\u8865\u4e0a|\u8865\u5199|\u5199)[^。；\n]{0,12}(\u5e76\u8fd0\u884c)?[^。；\n]{0,12}(\u81ea\u6d4b|\u6d4b\u8bd5|\u56de\u5f52\u6d4b\u8bd5|\u5355\u5143\u6d4b\u8bd5)|(\u81ea\u5efa|\u81ea\u5df1\u7684|\u9488\u5bf9\u6027)[^。；\n]{0,6}\u6d4b\u8bd5(\u5199|\u653e|\u6587\u4ef6)|tests?\/test_|test_'\s*\+|\b(add|write)\b[^.;\n]{0,30}\btests?\b|regression tests?/i;
+	/tests?\/test_|test_'\s*\+|\b(add|write)\b[^.;\n]{0,30}\btests?\b|regression tests?/i;
 /** Wording earlier in the same clause that leaves the tests optional, permitted or tied to a gap. */
-const OPTIONAL = /\u53ef\u4ee5|\u53ef\u5728|\u53ef|\u5141\u8bb8|\u4ec5\u80fd|\u53ea\u80fd|\u5982\u9700|\u5982\u6709\u9700\u8981|\u5fc5\u8981\u65f6|\u9700\u8981\u65f6|\u82e5|\u5982\u679c|\u53ea\u5728|\u4ec5\u5728|when needed|if needed|only when|\bmay\b|\bcan\b/i;
+const OPTIONAL = /when needed|if needed|only when|\bmay\b|\bcan\b/i;
 
 function hits(text: string): { mandatory: string[]; optional: string[] } {
 	const mandatory: string[] = [];
 	const optional: string[] = [];
 	const pattern = new RegExp(NEW_TESTS.source, "gi");
 	for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-		const before = (text.slice(Math.max(0, match.index - 80), match.index).split(/[。；\n]/).pop() ?? "");
+		const before = (text.slice(Math.max(0, match.index - 80), match.index).split(/[.;\n]/).pop() ?? "");
 		const quote = text.slice(Math.max(0, match.index - 30), match.index + match[0].length + 30).replace(/\s+/g, " ");
 		(OPTIONAL.test(before) ? optional : mandatory).push(quote);
 	}

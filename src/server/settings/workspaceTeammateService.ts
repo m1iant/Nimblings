@@ -15,6 +15,7 @@ import type { AppServerContext } from "../bootstrap/contextTypes";
 import {
 	teammateModelSelection,
 	currentModelSelection,
+	validateTeammateModelSelection,
 } from "./modelSelection";
 import { teammateSummaryToDTO } from "./teammateCommandResults";
 import type {
@@ -121,7 +122,22 @@ export function createWorkspaceTeammateService(input: {
 		};
 		let teammateId: string | undefined;
 		switch (mutation.operation) {
-			case "create":
+			case "create": {
+				const validation = validateTeammateModelSelection(
+					input.modelSelections(),
+					{
+						model: mutation.teammate.model,
+						reasoningEffort: mutation.teammate.reasoningEffort,
+						validateExisting: true,
+					},
+				);
+				if (!validation.ok) {
+					throw new WorkspaceTeammateServiceError(
+						400,
+						validation.code,
+						validation.message,
+					);
+				}
 				teammateId = (
 					await input.registry.create(
 						{ projectRoot, ...mutation.teammate },
@@ -129,7 +145,32 @@ export function createWorkspaceTeammateService(input: {
 					)
 				).id;
 				break;
-			case "update":
+			}
+			case "update": {
+				if (
+					mutation.teammate.model !== undefined ||
+					mutation.teammate.reasoningEffort !== undefined
+				) {
+					const existing = await input.registry.get(
+						projectRoot,
+						mutation.teammateId,
+					);
+					const validation = validateTeammateModelSelection(
+						input.modelSelections(),
+						{
+							model: mutation.teammate.model,
+							reasoningEffort: mutation.teammate.reasoningEffort,
+							existing,
+						},
+					);
+					if (!validation.ok) {
+						throw new WorkspaceTeammateServiceError(
+							400,
+							validation.code,
+							validation.message,
+						);
+					}
+				}
 				teammateId = (
 					await input.registry.update(
 						{
@@ -141,6 +182,7 @@ export function createWorkspaceTeammateService(input: {
 					)
 				).id;
 				break;
+			}
 			case "delete":
 				await input.registry.delete(
 					{ projectRoot, id: mutation.teammateId },

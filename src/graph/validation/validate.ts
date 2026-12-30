@@ -14,6 +14,7 @@ import type { DraftGraph, GraphTeammateRef } from "../definition/types";
 import { validateAINodeCompletionAbility, validateContract, validateShellNodeAuthoring, validateToolPatternAuthoring, validateVariableReferences } from "./nodeConfigRules";
 import { validateGuardConfiguration } from "./guardRules";
 import { validateGraphTopology } from "./topologyRules";
+import type { SubgraphResolutionCapability } from "../subgraph/expand";
 
 export type GraphActorKind =
 	| "captain"
@@ -47,6 +48,7 @@ export type TeammateResolutionCapability = {
 
 export type GraphValidationDeps = {
 	teammateResolver?: TeammateResolutionCapability;
+	subgraphResolver?: SubgraphResolutionCapability;
 };
 
 export type ValidateDraftGraphInput = {

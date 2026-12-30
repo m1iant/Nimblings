@@ -22,12 +22,16 @@ export function fieldInput(
 	if (draft && "input" in draft) return draft.input;
 	if (field.type === "secret") return "";
 	const scoped = scope === "global" ? field.global_value : field.project_value;
-	const effective =
-		scope === "global" ? field.global_effective_value : field.effective_value;
+	const fallback =
+		scope === "global"
+			? field.global_effective_value
+			: field.project_local_override
+				? field.global_effective_value
+				: field.effective_value;
 	const value =
 		draft && "reset" in draft
 			? inheritedValue(field, scope)
-			: (scoped === undefined ? effective : scoped);
+			: (scoped === undefined ? fallback : scoped);
 	if (field.type === "number" && field.allow_unlimited && value === null) return null;
 	if (field.type === "boolean") return value === true;
 	if (Array.isArray(value)) return value.join("\n");

@@ -15,7 +15,7 @@ export async function resolveQueuedGuide(input: {
 	if (!receipt || !["accepted", "completed", ...(input.isCaptain ? [] : ["queued"])].includes(receipt.status ?? "") ||
 		(receipt.command_id !== undefined && !identity(receipt.command_id)) ||
 		(receipt.item_id !== undefined && !identity(receipt.item_id)) ||
-		(input.isCaptain ? !identity(receipt.command_id) : !identity(receipt.item_id)))
+		(input.isCaptain ? !identity(receipt.command_id) : !identity(receipt.command_id) && !identity(receipt.item_id)))
 		throw new Error("Guide requires a successful enqueue receipt with its real Command or Teammate InputItem identity.");
 
 	const scope = `conversation:${input.conversation_id}`;

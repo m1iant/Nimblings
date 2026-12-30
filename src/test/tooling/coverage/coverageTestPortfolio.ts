@@ -310,6 +310,7 @@ export const E2E_GENERAL_FILES = [
 	"src/test/cases/e2e/webUI/sessionBackground.e2e.ts",
 	"src/test/cases/e2e/webUI/sessionStopControls.e2e.ts",
 	"src/test/cases/e2e/webUI/shellConsoleOutput.e2e.ts",
+	"src/test/cases/e2e/webUI/subgraphCanvas.e2e.ts",
 	"src/test/cases/e2e/webUI/toolCallMoveToBackground.e2e.ts",
 	"src/test/cases/e2e/webUI/uiAcceptanceTail.e2e.ts",
 	"src/test/cases/e2e/webUI/uiControlsTabsSearch.e2e.ts",

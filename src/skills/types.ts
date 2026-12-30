@@ -4,6 +4,7 @@ export type SkillRoot = {
 	root_id: string;
 	source:
 		| "project_config"
+		| "nimblings_project_local"
 		| "nimblings_project"
 		| "nimblings_global"
 		| "codex_compatible_local"

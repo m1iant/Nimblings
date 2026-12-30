@@ -1,5 +1,6 @@
+import { ensureWorkspaceStoragePaths, lookupWorkspaceStoragePaths } from "../../config";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
 	enableWriteAheadLogging,
@@ -73,7 +74,7 @@ export function openSessionDbSync(
 	if (existsSync(stateDir)) assertNoCaseVariantCollision(session.db_path);
 	else if (!createIfMissing)
 		throw new Error(`Session DB does not exist: ${session.db_path}`);
-	else mkdirSync(stateDir, { recursive: true });
+	else mkdirSync(stateDir, { recursive: true, mode: 0o700 });
 
 	let lifetimeLock: SessionLifetimeLock | undefined;
 	let sqlite: SessionDbHandle["sqlite"] | undefined;
@@ -129,13 +130,23 @@ export function createSessionDbHandle(
 }
 
 export function resolveSessionDbRef(input: OpenSessionDbInput): SessionDbRef {
+	const session = sessionDbRef(input, input.create_if_missing !== false);
+	if (!session) throw new Error(`Session DB does not exist: ${input.session_id}`);
+	return session;
+}
+
+/** A history or draft read must never allocate a workspace ID. */
+export function lookupSessionDbRef(input: OpenSessionDbInput): SessionDbRef | undefined {
+	return sessionDbRef(input, false);
+}
+
+function sessionDbRef(input: OpenSessionDbInput, create: boolean): SessionDbRef | undefined {
 	assertDurableSessionId(input.session_id);
 	const projectRoot = resolve(input.project_root);
 	const stateDir = input.state_dir
-		? isAbsolute(input.state_dir)
-			? resolve(input.state_dir)
-			: resolve(projectRoot, input.state_dir)
-		: resolve(projectRoot, ".nimblings", "sessions");
+		? resolve(projectRoot, input.state_dir)
+		: (create ? ensureWorkspaceStoragePaths(projectRoot) : lookupWorkspaceStoragePaths(projectRoot))?.sessionsDir;
+	if (!stateDir) return undefined;
 	return {
 		session_id: input.session_id,
 		project_root: projectRoot,

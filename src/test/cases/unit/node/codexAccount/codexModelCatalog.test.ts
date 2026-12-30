@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { applyRemoteModelLimits, clearRemoteModelLimits, resolveModelLimits } from "../../../../../core";
-import { fetchCodexModelCatalog, parseCodexModelCatalog } from "../../../../../codexAccount";
+import { applyRemoteModelLimits, clearRemoteModelLimits, mergeRemoteModelLimits, resolveModelLimits } from "../../../../../core";
+import { fetchCodexModelCatalog, parseCodexModelCatalog, readCodexModelCatalogCache } from "../../../../../codexAccount";
 
 const catalogBody = {
 	models: [
@@ -68,6 +68,85 @@ describe("Codex model catalog", () => {
 			.resolves.toEqual({ ok: false, message: "Model catalog request failed: offline" });
 		const missingLogin = await fetchCodexModelCatalog({ codexHome: mkdtempSync(join(tmpdir(), "nimblings-no-codex-")), fetch: async () => new Response("{}") });
 		expect(missingLogin.ok).toBe(false);
+	});
+
+	it("parses supported_reasoning_levels and default_reasoning_level and falls back to local models_cache.json", () => {
+		const codexHome = mkdtempSync(join(tmpdir(), "nimblings-codex-cache-"));
+		writeFileSync(
+			join(codexHome, "models_cache.json"),
+			JSON.stringify({
+				models: [
+					{
+						slug: "gpt-6.2-sol",
+						context_window: 500_000,
+						default_reasoning_level: "medium",
+						supported_reasoning_levels: [
+							{ effort: "low", description: "Fast" },
+							{ effort: "medium", description: "Balanced" },
+							{ effort: "high", description: "Deep" },
+							{ effort: "xhigh", description: "Extra" },
+							{ effort: "max", description: "Max" },
+							{ effort: "ultra", description: "Ultra" },
+							{ effort: "hyper", description: "Unknown tier filtered out" },
+						],
+					},
+					{
+						slug: "plain-model",
+						context_window: 128_000,
+						supported_reasoning_levels: [],
+					},
+				],
+			}),
+			"utf8",
+		);
+		const cached = readCodexModelCatalogCache({ codexHome });
+		expect(cached).toEqual({
+			ok: true,
+			models: [
+				{
+					model_id: "gpt-6.2-sol",
+					context_window: 500_000,
+					supports_reasoning_effort: true,
+					supported_reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+					default_reasoning_effort: "medium",
+				},
+				{
+					model_id: "plain-model",
+					context_window: 128_000,
+					supports_reasoning_effort: false,
+					supported_reasoning_efforts: [],
+				},
+			],
+		});
+		if (!cached.ok) throw new Error(cached.message);
+		try {
+			applyRemoteModelLimits([{ model_id: "other-provider-model", context_window: 200_000 }]);
+			mergeRemoteModelLimits(cached.models, "openai");
+			mergeRemoteModelLimits(
+				[
+					{
+						model_id: "gpt-6.2-sol",
+						context_window: 1_000_000,
+						supported_reasoning_efforts: ["low", "medium", "high"],
+						default_reasoning_effort: "high",
+					},
+				],
+				"sample-gateway",
+			);
+			expect(resolveModelLimits({ model_id: "other-provider-model" }).context_window).toBe(200_000);
+			expect(resolveModelLimits({ provider_id: "openai", model_id: "gpt-6.2-sol" })).toMatchObject({
+				context_window: 500_000,
+				supported_reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+				default_reasoning_effort: "medium",
+			});
+			expect(resolveModelLimits({ provider_id: "sample-gateway", model_id: "gpt-6.2-sol" })).toMatchObject({
+				context_window: 1_000_000,
+				supported_reasoning_efforts: ["low", "medium", "high"],
+				default_reasoning_effort: "high",
+			});
+		} finally {
+			clearRemoteModelLimits();
+		}
 	});
 });
 

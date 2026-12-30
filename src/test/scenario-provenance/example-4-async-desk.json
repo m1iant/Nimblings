@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "scenario_id": "example-4-async-desk",
+  "responses": [
+    {
+      "entry_id": "model-captain-1-1",
+      "sha256": "29545ecf4660383ef0455894663995ac6babe87e32c4d546bc6c19bbad3dae25",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-2",
+      "sha256": "35eb6fe5925df21e341ffbe4c2a0bf0ce6196048977d1f464e6d472a78c54d76",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-1-3",
+      "sha256": "0170b34b77479c42cf8c002fc9d141c4e0923b2b5d40fa91f15936e887c41077",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-2-1",
+      "sha256": "16f386e6adf90bcce8d4a8294321ef88da28689270b4819a4994c78eea79626e",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-3-1",
+      "sha256": "d7cbc0d7560eec419e7b855d0db9501e1e8590eefbda8ba9db760a196d78bded",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-3-2",
+      "sha256": "c21cef1781c5a2a7c5570b1ee416d0562427184edb53e8adfb7631dfb6b583b1",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-4-1",
+      "sha256": "e6e25344ce6e35fe8458607ba9b23b9bd940422b87150786eaecbd6f5eae66f0",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-4-2",
+      "sha256": "bdea9f5d02302894564345f1f7618248d6420d5184e1f1ea9e2780d5c3b5ad0f",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-4-3",
+      "sha256": "7cf8a1eba692926c828cebbe2e848d88d45224b46ebfd390cc3de2cfd3280c8e",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-1-1",
+      "sha256": "34ce4220141dc54d2e531b98446061f74fb028b84109b25fe2df2e1c0e2e9c82",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-1-2",
+      "sha256": "f6cd3ba328125d52f554b20e191d51c7ffe348e894cf4cc04ad3d63710e876f0",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-1-3",
+      "sha256": "74d0dd8caa806678ebdfda85096fceaa1f5b2ccb82198ab65e3bdb969e0563d2",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-1-4",
+      "sha256": "40099b8f8d82d475c488011e51da43283db250457c795db4fc3d2e86c4c12530",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-1-5",
+      "sha256": "9076f24650464810e8fc8b9fb07cd4216ca3fb61f5f22bbdfb8279f1699d9e17",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-2-1",
+      "sha256": "aa3190b7532ef2e4efd168b151e7b80379a0145c7c0b8fc2492f2e7d46954089",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-2-2",
+      "sha256": "12451af3a93156867635013ec02d8a6aed990e02e937dced48ac63790a3cef22",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-5-1",
+      "sha256": "f6b2892984f09d5d533940101c287ba75bf55ee28d4b73366df3ca48a5f365fa",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-5-2",
+      "sha256": "9017c21f7b825a5087ea85974eabef6f97380ef3cebbd5dbbdf89aa24a15fd25",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-5-3",
+      "sha256": "8078a15e9dbec1511452d13661989537f59ec243431c96f23c59ad77b5d6807f",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
+    },
+    {
+      "entry_id": "model-captain-5-4",
+      "sha256": "7c4a151b7cc278a7fd8641b2dfaf793e608c521d5b5efef222dcbc1723548804",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-3-1",
+      "sha256": "36e924651188a5f843ce62ccd1adcbf241fe21bf68f7e7a7de4fc5e4fc450eca",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-3-2",
+      "sha256": "a413524b5ff43827e21b23bfb96047d57b613b51a8acd9b38554ff456df9d73c",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-3-3",
+      "sha256": "2f978d7f713a6ccf905f3f9800f59b886a1eb00a616b3f6b8725a5c18f39251b",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-editor-direct-4-1",
+      "sha256": "ecfbc92abf7d677cba2fc0aeef9b24631715156a76b079ffe16ccd488f11c479",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-1-1",
+      "sha256": "5657b87831584957decdbfba8ff437570acaa9078df3ebd4c93af68ed1f1d218",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-1-2",
+      "sha256": "7b57e266458c7c8e930191a9ec1be1ec6cd042d2714225ee906cac6ced863c75",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-1-3",
+      "sha256": "24c55522871cdca4347405325341e3592520ba051bc00b14d2aa85eb5f00390e",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-1-4",
+      "sha256": "3c26fcdf0beabd9b587619f7798b3af77d77a46afaffd134813cc11e7eeb2508",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-2-1",
+      "sha256": "8576883f245180d272e0bb5c98ca3fc2e3e4b1239eb649852baa4ab47bbd9714",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-2-2",
+      "sha256": "12ac207b4bd11d344d792982e8c6b207442fa7e77d5a9f2d97d495d04dbf477e",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-write-2-3",
+      "sha256": "01947109677b9d3c62148d052b7857b114a33b18ae74aa2b9b90da7f66a03de0",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-1",
+      "sha256": "68c5fd5de08153bac869d0aa13d72d592cc2e6793ed5ec3f92ccfd0f733a03df",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-2",
+      "sha256": "b0a3259cba94104f1ea6190cbbeb4c215128a077ea794a5b150a41915ad6fbe5",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-3",
+      "sha256": "edd075a496d45ba7587baf615cccf7f6418d71f28b2b297afed0e85468295499",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-4",
+      "sha256": "4642dcb07afa8d99295ab2f76c528e66e5e6f636c170286e24da375e782074d3",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-1-1-1",
+      "sha256": "5674349f0b41a6f01ec87da4de6d132409d2aeeb41e1a49fc5219a3293e7a55d",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-1-1-2",
+      "sha256": "cd97ccb4af206527a143c3b67d973d61956de1c1321e7aef99085540cd0ccc89",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-1-1-3",
+      "sha256": "2917497bcbdd1055f62caae629e61c72bf06f8d223bbd0254061222b638684df",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-1-1-4",
+      "sha256": "acd787cbeb7e18f64e713cef7e3a34a8c36cc290d1acc8ccf4de80895bb09dc7",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-1-1-5",
+      "sha256": "3672aed4f44e343a805bae0e83c86a13c1778d7c3a19d7b83becc3f25f20c3ae",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-5",
+      "sha256": "16335546404d83f6c71baf236fa39b26158023a85393f9fe9edb17ab2e67fd9d",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-2-1-1",
+      "sha256": "5867f867825dd8a93a5ca0483e5fac1e768bc3c99f80e63386711bd7efc9688b",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-2-1-2",
+      "sha256": "4b33719525a0aecd7cf97db41a0638bebd395c5d1fd45d6e438d7d30f88f9828",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-2-1-3",
+      "sha256": "0bf7abb42f4b0584400502f41f8be7df0f4607c6d249d2cc3a4e6b8e1c004331",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-2-1-4",
+      "sha256": "f6cc41ef0f4ac22a90425b45e26d927cab91ef7419b6f41a0a5d9eb44bf9669e",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-checker-2-1-5",
+      "sha256": "2bd989c25b9f9a7974cb531134dfcffddd3b039d896766bb5acfcce001595961",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-review-1-6",
+      "sha256": "42f401a66b3e4446dbcc95fac3101c39c14a916dfcd5f3a75697e66eb0a4f849",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-6-1",
+      "sha256": "8116a9fd4684daee0f8eb4b5809800db1091699b4cf4b997c7da73df4f6c3700",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    },
+    {
+      "entry_id": "model-captain-6-2",
+      "sha256": "6475661129e0b0645cd9639857edc63d900ca8d7213b1f889a91e4732b0c9675",
+      "classification": "migrated",
+      "reason": "Existing recorded response retained unchanged."
+    }
+  ]
+}

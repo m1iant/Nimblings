@@ -60,8 +60,10 @@ async function setup() {
 	const root = mkdtempSync(join(tmpdir(), "nimblings-reminder-settings-"));
 	fixtures.push(root);
 	const workspaceRoot = join(root, "workspace");
-	const globalConfigPath = join(root, "global.json");
+	const globalDir = join(root, "global");
+	const globalConfigPath = join(globalDir, "config.json");
 	mkdirSync(workspaceRoot, { recursive: true });
+	mkdirSync(globalDir, { recursive: true });
 	writeFileSync(globalConfigPath, "{}");
 	const clock = movableClock();
 	const adapter = new ScriptedAdapter();

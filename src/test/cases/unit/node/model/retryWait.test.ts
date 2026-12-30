@@ -60,7 +60,9 @@ describe("cancellable model reconnect wait", () => {
 			5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000, 300000, 300000,
 			300000, 300000,
 		]);
-		expect(planModelRetryBackoff(failure, { attempt: 100000 })).toMatchObject({
+		expect(planModelRetryBackoff(failure, { attempt: 19 })).toMatchObject({ should_retry: true, max_attempts: 20, delay_ms: 300000 });
+		expect(planModelRetryBackoff(failure, { attempt: 20 })).toMatchObject({ should_retry: false, max_attempts: 20, reason: "attempts_exhausted" });
+		expect(planModelRetryBackoff(failure, { attempt: 100000, policy: { max_attempts: null } })).toMatchObject({
 			should_retry: true,
 			max_attempts: null,
 			delay_ms: 300000,

@@ -69,7 +69,7 @@ Rules that hold for all actors:
   stop when they pass; ask another agent to review only when the user or the
   task requires it.
 - Large HTML or PDF documents are converted to plain text under
-  `.nimblings/work` before searching and reading.
+  `$NIMBLINGS_SCRATCH_DIR` and read via `@scratch/`.
 
 ## Tools in the request
 

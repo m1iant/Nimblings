@@ -97,4 +97,32 @@ describe("shared background rows", () => {
 		expect(render("captain")).toContain("1 background task"); expect(render("captain")).not.toContain("1 result");
 		expect(render("other")).not.toContain("session-background-summary");
 	});
+	it("renders ended background rows compactly without raw command detail while preserving full hover tooltips", () => {
+		const endedShell: BackgroundWorkRowVM = {
+			id: "process:ended-1",
+			kind: "shell",
+			label: "sed",
+			detail: "-E 's/x in [2941404]/y/' very-long-file.txt",
+			status: "Exited 0",
+			ownerLabel: "Planner",
+			history: true,
+			process: {
+				operation_id: "ended-1",
+				command: "sed -E 's/x in [2941404]/y/' very-long-file.txt",
+				state: "exited",
+				can_stop: false,
+				origin: { conversation_id: "captain" },
+			} as never,
+		};
+		const activeShell: BackgroundWorkRowVM = { ...endedShell, id: "process:active-1", history: false, status: "Running" };
+		const renderRow = (row: BackgroundWorkRowVM) =>
+			renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><BackgroundWorkRow row={row} sessionId="s" onOpen={() => undefined} /></QueryClientProvider>);
+		const endedHtml = renderRow(endedShell);
+		expect(endedHtml).toContain("background-work-history");
+		expect(endedHtml).not.toContain("background-work-detail");
+		expect(endedHtml).toContain("title=\"sed -E &#x27;s/x in [2941404]/y/&#x27; very-long-file.txt\"");
+		const activeHtml = renderRow(activeShell);
+		expect(activeHtml).not.toContain("background-work-history");
+		expect(activeHtml).toContain("background-work-detail");
+	});
 });

@@ -1,5 +1,5 @@
 import { lstat, readlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { parse, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isSupportedFilePathPattern, type PathPatternPolicy } from "../../core";
 
 /**
@@ -248,8 +248,12 @@ export async function fileActionPolicyAllowsRealPath(
 	absolutePath: string,
 	fileSystem: FilePolicyBase,
 ): Promise<boolean> {
-	if (!fileActionPolicyAllowsPath(policy, absolutePath, fileSystem)) return false;
-	const [real, realCwd] = await Promise.all([realTarget(absolutePath), realTarget(resolve(fileSystem.defaultCwd))]);
+	if (!fileActionPolicyAllowsPath(policy, absolutePath, fileSystem))
+		return false;
+	const [real, realCwd] = await Promise.all([
+		realTarget(absolutePath),
+		realTarget(resolve(fileSystem.defaultCwd)),
+	]);
 	return fileActionPolicyAllowsPath(policy, real, { defaultCwd: realCwd });
 }
 
@@ -278,7 +282,10 @@ export async function fileActionPolicyCoversDirectory(
 			branch.globallyAbsolute === true || (branch.suffix === undefined && branch.prefix !== undefined && inside.startsWith(branch.prefix)));
 	};
 	if (!covers(absoluteDirectory, fileSystem)) return false;
-	const [real, realCwd] = await Promise.all([realTarget(absoluteDirectory), realTarget(resolve(fileSystem.defaultCwd))]);
+	const [real, realCwd] = await Promise.all([
+		realTarget(absoluteDirectory),
+		realTarget(resolve(fileSystem.defaultCwd)),
+	]);
 	return covers(real, { defaultCwd: realCwd });
 }
 
@@ -287,9 +294,15 @@ export async function fileActionPolicyCoversDirectory(
  * target text before any ".." after it is applied, and a link whose target does not exist yet is still followed,
  * since writing through it creates the target. Names past the first missing one are taken as written.
  */
-async function realTarget(path: string): Promise<string> {
-	const queue = path.split(sep).filter((part) => part !== "");
-	let current: string = sep;
+export async function realTarget(
+	path: string,
+	stopAtControl = false,
+): Promise<string> {
+	const queue = path
+		.slice(parse(path).root.length)
+		.split(sep)
+		.filter((part) => part !== "");
+	let current = parse(path).root;
 	let hops = 0;
 	let missing = false;
 	while (queue.length) {
@@ -300,21 +313,36 @@ async function realTarget(path: string): Promise<string> {
 			continue;
 		}
 		const candidate = join(current, part);
+		if (stopAtControl && hasControlSegment(part)) return candidate;
 		if (!missing) {
 			try {
 				const info = await lstat(candidate);
 				if (info.isSymbolicLink()) {
-					if (++hops > 40) return candidate;
+					if (++hops > 40) throw new Error("Too many symbolic links.");
 					const target = await readlink(candidate);
-					if (isAbsolute(target)) current = sep;
-					queue.unshift(...target.split(sep).filter((piece) => piece !== ""));
+					if (isAbsolute(target)) current = parse(target).root;
+					queue.unshift(...target.slice(parse(target).root.length).split(sep).filter((piece) => piece !== ""));
 					continue;
 				}
-			} catch {
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				missing = true;
 			}
 		}
 		current = candidate;
 	}
 	return current;
+}
+
+export function hasControlSegment(path: string): boolean {
+	return /(?:^|[\\/])\.nimblings(?:[\\/]|$)/i.test(path);
+}
+
+export async function targetsControlDirectory(path: string): Promise<boolean> {
+	if (hasControlSegment(path)) return true;
+	try {
+		return hasControlSegment(await realTarget(path, true));
+	} catch {
+		return true;
+	}
 }

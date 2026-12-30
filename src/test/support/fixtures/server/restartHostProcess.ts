@@ -32,7 +32,7 @@ const model = new RestartModelAdapter(scenario.script, scenario.onRequest ? (cal
 const modelRef = { provider_id: "fake", model_id: "restart-host" };
 const server = await startNimblingsServer({
 	workspaceRoot, sessionId, port: 0, liveProviderCalls: false, generateSessionTitles: false,
-	globalConfigPath: join(taskDir, "global.json"), skillUserHome: join(taskDir, "home"),
+	globalConfigPath: join(taskDir, "global", "config.json"), skillUserHome: join(taskDir, "home"),
 	modelAdapters: [model], model: modelRef, graphGeneratorModel: modelRef,
 	...scenario.serverOptions,
 });

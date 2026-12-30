@@ -601,7 +601,6 @@ describe("REPLAY-002 normalized runtime composition", () => {
 		const opened = await openSessionDb({
 			session_id: "session_startup_gate",
 			project_root: root,
-			state_dir: join(root, ".nimblings", "sessions"),
 		});
 		const order: string[] = [];
 		try {
@@ -717,7 +716,7 @@ describe("REPLAY-002 normalized runtime composition", () => {
 
 	it("reopens only the selected Session for frozen export and closes it exactly once", async () => {
 		const sourcePath =
-			"/owned/replay/workspace/.nimblings/sessions/session-selected.sqlite";
+			"/owned/replay/session/sessions/session-selected.sqlite";
 		const productDb = {
 			session: {
 				session_id: "session-selected",

@@ -4,11 +4,34 @@ import {
 	TEAMMATE_DIRECT_ITEM_PREFIX,
 	readCommandByClientIdSync,
 	readConversationRoomSync,
+	readInputDeliveryFenceSync,
 	submitTurnSteerCommand,
 	type ConversationRoom,
 	type SubmitCommandResult,
 } from "../../storage";
 import type { AppServerContext } from "../bootstrap/contextTypes";
+
+function hasActiveDelegatedTurnSync(
+	db: AppServerContext["db"],
+	conversationId: string,
+	turnId: string,
+): boolean {
+	return Boolean(
+		db.sqlite
+			.prepare(`
+				SELECT 1
+				FROM turns t
+				JOIN agent_spawns spawn ON spawn.child_turn_id = t.turn_id
+				WHERE t.conversation_id = ?
+				  AND t.turn_id = ?
+				  AND t.node_run_id IS NULL
+				  AND t.started_at IS NOT NULL
+				  AND t.status IN ('running','waiting_tool','waiting_agent','waiting_input')
+				LIMIT 1
+			`)
+			.get(conversationId, turnId),
+	);
+}
 
 /**
  * Where a message to a Teammate (or an AINode's own agent) goes. It follows
@@ -36,10 +59,69 @@ export function routeConversationMessage(
 		conversationId: string;
 		clientCommandId: string;
 		inputContent: TransportConversationInput;
+		expectedDelegationTurnId?: string;
 	},
 ): RoutedConversationMessage {
 	const previous = previousRoute(context, input);
 	if (previous) return previous;
+	if (readInputDeliveryFenceSync(context.db, input.clientCommandId))
+		return { route: "blocked", result: { kind: "rejected", code: "input_delivery_cancelled", message: "This pending send was cancelled before delivery." } };
+	if (input.expectedDelegationTurnId) {
+		const room = readConversationRoomSync(context.db, input.conversationId);
+		if (room.kind === "interrupting") {
+			return { route: "blocked", result: { kind: "rejected", code: "interrupt_cleanup_pending", message: "The interrupted reply is still cleaning up. Your message has not been sent." } };
+		}
+		if (room.kind !== "none" || !hasActiveDelegatedTurnSync(context.db, input.conversationId, input.expectedDelegationTurnId)) {
+			return {
+				route: "blocked",
+				result: {
+					kind: "rejected",
+					code: "delegation_target_stale",
+					message: "The delegated task is no longer active. Review the conversation before sending again.",
+				},
+			};
+		}
+		const now = context.now ? { now: context.now() } : {};
+		const result = submitTurnSteerCommand(
+			context.db,
+			{
+				client_command_id: input.clientCommandId,
+				conversation_id: input.conversationId,
+				expected_turn_id: input.expectedDelegationTurnId,
+				input_content: input.inputContent,
+				...now,
+			},
+			{
+				modelBackedRuntime:
+					context.supportsTurnSteer?.({
+						conversationId: input.conversationId,
+						turnId: input.expectedDelegationTurnId,
+					}) === true,
+			},
+		);
+		if (result.kind === "accepted" || result.kind === "idempotent" || result.kind === "conflict") {
+			return { route: "guide", result };
+		}
+		if (
+			result.code === "steer_runtime_unsupported" ||
+			result.code === "steer_session_paused" ||
+			result.code === "session_paused" ||
+			result.code === "session_execution_paused"
+		) {
+			return { route: "default" };
+		}
+		return {
+			route: "blocked",
+			result:
+				result.code === "steer_target_stale"
+					? {
+							kind: "rejected",
+							code: "delegation_target_stale",
+							message: "The delegated task is no longer active. Review the conversation before sending again.",
+						}
+					: result,
+		};
+	}
 	let refused: ConversationRoom | undefined;
 	for (let attempt = 0; attempt < 2; attempt += 1) {
 		const room = readConversationRoomSync(context.db, input.conversationId);
@@ -92,7 +174,7 @@ export function routeConversationMessage(
  */
 function previousRoute(
 	context: AppServerContext,
-	input: { conversationId: string; clientCommandId: string; inputContent: TransportConversationInput },
+	input: { conversationId: string; clientCommandId: string; inputContent: TransportConversationInput; expectedDelegationTurnId?: string },
 ): RoutedConversationMessage | undefined {
 	const command = readCommandByClientIdSync(context.db, input.clientCommandId);
 	if (!command) {
@@ -103,7 +185,10 @@ function previousRoute(
 	const conflict = { kind: "conflict" as const, existing_command_id: command.command_id, existing_request_hash: command.request_hash };
 	if (command.target_conversation_id !== input.conversationId) return { route: "guide", result: conflict };
 	const now = context.now ? { now: context.now() } : {};
-	if (command.command_type === "turn.steer" && command.target_turn_id)
+	if (command.command_type === "turn.steer" && command.target_turn_id) {
+		if (input.expectedDelegationTurnId && command.target_turn_id !== input.expectedDelegationTurnId) {
+			return { route: "guide", result: conflict };
+		}
 		return {
 			route: "guide",
 			result: submitTurnSteerCommand(context.db, {
@@ -114,6 +199,7 @@ function previousRoute(
 				...now,
 			}),
 		};
+	}
 	if (command.command_type === "turn.interrupt_and_run" && command.target_turn_id) {
 		const node = context.db.sqlite.prepare("SELECT node_run_id FROM turns WHERE turn_id=?")
 			.get(command.target_turn_id) as { node_run_id: string | null } | null | undefined;

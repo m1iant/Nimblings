@@ -17,11 +17,22 @@ export function acceptedConversationInput(
 ): AcceptedConversationInput | undefined {
 	if (job.cancelRequested || !["accepted", "completed", "already_applied"].includes(result.status)) return;
 	if ("commandStatus" in result && result.commandStatus === "cancelled") return;
+	if ("commandType" in result && result.commandType === "input.answer") return;
 	// A Run now acknowledgement belongs to its control command, not to this input.
-	if ("command_type" in result && !["captain.send_message", "ainode.send_message", "captain_turn.submit"].includes(result.command_type)) return;
+	if (
+		"command_type" in result &&
+		!["captain.send_message", "ainode.send_message", "captain_turn.submit"].includes(result.command_type) &&
+		!(
+			!job.runNowRequested &&
+			job.target.kind !== "captain" &&
+			(result.command_type === "turn.steer" || result.command_type === "turn.interrupt_and_run")
+		)
+	)
+		return;
 	const ref = "target_ref" in result ? result.target_ref
 		: "result_ref" in result ? result.result_ref
 			: "current_ref" in result ? result.current_ref : undefined;
+	if (ref?.kind === "input_request") return;
 	return {
 		job,
 		...("commandStatus" in result ? { commandStatus: result.commandStatus } : result.status === "completed" ? { commandStatus: "applied" as const } : {}),

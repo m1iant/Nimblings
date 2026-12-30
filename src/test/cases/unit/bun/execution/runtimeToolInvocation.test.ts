@@ -2275,7 +2275,6 @@ async function openTempSessionDb(): Promise<SessionDbHandle> {
 	const { db } = await openSessionDb({
 		session_id: "session_runtime_tools",
 		project_root: dir,
-		state_dir: join(dir, ".nimblings", "sessions"),
 	});
 	handles.push(db);
 	seedToolOwnerTurn(db);

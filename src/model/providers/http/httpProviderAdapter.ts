@@ -18,7 +18,8 @@ import { isProviderSecurityBlock, providerHttpError } from "./providerErrors";
 import { type ResolveRealProviderRequestAuthResult, defaultModelProviderEnvReader, defaultModelProviderFetch, resolveRealProviderRequestAuth } from "./requestAuth";
 import { failedConfigurationEvent, failedProviderEvent, modelCancellationEvent } from "./streamEvents";
 
-export type RealModelProviderFamily = "openai" | "anthropic";
+export type RealModelProviderFamily = string;
+export type RealModelProviderProtocol = "openai_responses" | "anthropic_messages";
 
 export type {
 	ModelProviderClock,
@@ -26,11 +27,14 @@ export type {
 	ModelProviderFetch,
 } from "../../../codexAccount";
 export type RealModelProviderAuthSource =
+	| { type: "api_key"; api_key?: string }
 	| { type: "api_key_env"; api_key_env?: string; api_key?: string }
-	| CodexChatGptAuthSource;
+	| CodexChatGptAuthSource
+	| { type: "claude_oauth"; claude_home?: string };
 
 export type ConfiguredRealProviderAdapterInput = {
 	provider_id: RealModelProviderFamily;
+	protocol?: RealModelProviderProtocol;
 	api_key_env?: string;
 	authSource?: RealModelProviderAuthSource;
 	liveProviderCalls?: boolean;
@@ -43,11 +47,12 @@ export type ConfiguredRealProviderAdapterInput = {
 	requestTimeoutMs?: number;
 };
 
-const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 120_000;
+const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 600_000;
 
 export class HttpModelProviderAdapter implements ModelProviderAdapter {
 	readonly id: RealModelProviderFamily;
 	private readonly family: RealModelProviderFamily;
+	private readonly protocol: RealModelProviderProtocol;
 	private readonly apiKeyEnv: string;
 	private readonly authSource: RealModelProviderAuthSource;
 	private readonly liveProviderCalls: boolean;
@@ -66,6 +71,11 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 	constructor(input: ConfiguredRealProviderAdapterInput) {
 		this.id = input.provider_id;
 		this.family = input.provider_id;
+		this.protocol =
+			input.protocol ??
+			(input.provider_id === "anthropic"
+				? "anthropic_messages"
+				: "openai_responses");
 		this.apiKeyEnv = input.api_key_env?.trim() ?? "";
 		this.authSource = input.authSource ?? {
 			type: "api_key_env",
@@ -101,20 +111,22 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 		const mappings = createProviderToolMappings(request.tools);
 		const encodeImage = () => "";
 		const codex = this.authSource.type === "codex_chatgpt";
-		const body =
-			this.family === "openai"
-				? openAiResponsesRequestBody({ request }, mappings, {
-						encodeImage,
-						defaultReasoningEffort: this.defaultReasoningEffort,
-						modelId: codex
-							? codexChatGptTransportModelId(request.model.model_id)
-							: request.model.model_id,
-						requireInstructions: codex,
-						storeFalse: codex,
-						omitMaxOutputTokens: codex,
-					})
-				: anthropicMessagesRequestBody({ request }, mappings, encodeImage);
-		validateImageWireBudget(this.family, images, body);
+		const isOpenAiWire = this.protocol === "openai_responses";
+		const body = isOpenAiWire
+			? openAiResponsesRequestBody({ request }, mappings, {
+					encodeImage,
+					defaultReasoningEffort: this.defaultReasoningEffort,
+					modelId: codex
+						? codexChatGptTransportModelId(request.model.model_id)
+						: request.model.model_id,
+					requireInstructions: codex,
+					storeFalse: codex,
+					omitMaxOutputTokens: codex,
+				})
+			: anthropicMessagesRequestBody({ request }, mappings, encodeImage, {
+					defaultReasoningEffort: this.defaultReasoningEffort,
+				});
+		validateImageWireBudget(isOpenAiWire ? "openai" : "anthropic", images, body);
 	}
 
 	async *stream(input: AdapterStreamInput): AsyncIterable<ModelStreamEvent> {
@@ -156,7 +168,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 			let authResult: ResolveRealProviderRequestAuthResult;
 			try {
 				authResult = await resolveRealProviderRequestAuth({
-					providerId: this.id, authSource: this.authSource, apiKeyEnv: this.apiKeyEnv,
+					providerId: this.id, protocol: this.protocol, authSource: this.authSource, apiKeyEnv: this.apiKeyEnv,
 					readEnv: this.readEnv, fetchWasInjected: this.fetchWasInjected,
 					now: this.now, baseUrl: this.baseUrl, signal: lifetime.signal,
 					fetch: async (url, init) => {
@@ -194,7 +206,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 				return;
 			}
 
-			if (this.id === "openai") {
+			if (this.protocol === "openai_responses") {
 				yield* streamOpenAiResponses(input, {
 					auth: authResult.auth,
 					fetch: this.fetch,
@@ -212,6 +224,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 				auth: authResult.auth,
 				fetch: this.fetch,
 				now: this.now,
+				defaultReasoningEffort: this.defaultReasoningEffort,
 				usageCostRates: this.usageCostRates,
 				lifetime,
 			});

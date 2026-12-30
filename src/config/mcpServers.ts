@@ -2,6 +2,12 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import type { McpServerConfig } from "../mcp";
 import type { ConfigDiagnostic } from "./configDiagnostic";
+import {
+	isSafeEndpointUrl,
+	isSafeMcpArgList,
+	normalizeEndpointUrl,
+	normalizeMcpStdioCwd,
+} from "./credentialsStore";
 
 export const MCP_CONFIGURED_SECRET = "[configured]";
 const text = z
@@ -17,18 +23,67 @@ const names = z
 			.max(256),
 	)
 	.max(256);
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const secretMap = (key: z.ZodString) =>
 	z
 		.record(
-			key,
+			key.refine((k) => !RESERVED_OBJECT_KEYS.has(k)),
 			z
 				.string()
 				.max(8192)
 				.refine((value) => !/[\0\r\n]/.test(value)),
 		)
-		.refine((value) => Object.keys(value).length <= 100);
+		.refine(
+			(value) =>
+				Object.keys(value).length <= 100 &&
+				Object.keys(value).every((k) => !RESERVED_OBJECT_KEYS.has(k)),
+		);
 const timeout = z.number().int().min(100).max(120_000);
-const serverSchema = z
+const ENV_PLACEHOLDER_GLOBAL = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+export function isSafeStreamableHttpUrl(value: string): boolean {
+	return isSafeEndpointUrl(value, { allowEnvPlaceholderQuery: true });
+}
+
+export function expandMcpEnvTemplate(
+	value: string,
+	env: NodeJS.ProcessEnv = process.env,
+): string {
+	return value.replace(
+		ENV_PLACEHOLDER_GLOBAL,
+		(_, name: string) => env[name] ?? "",
+	);
+}
+
+function expandMcpUrlTemplate(
+	value: string,
+	env: NodeJS.ProcessEnv = process.env,
+): string {
+	const queryIndex = value.indexOf("?");
+	if (queryIndex < 0) return expandMcpEnvTemplate(value, env);
+	const base = expandMcpEnvTemplate(value.slice(0, queryIndex), env);
+	const query = value
+		.slice(queryIndex + 1)
+		.replace(ENV_PLACEHOLDER_GLOBAL, (_, name: string) =>
+			encodeURIComponent(env[name] ?? ""),
+		);
+	return `${base}?${query}`;
+}
+
+function expandMcpSecretMap(
+	values: Record<string, string> | undefined,
+	env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> | undefined {
+	if (!values) return undefined;
+	return Object.fromEntries(
+		Object.entries(values).map(([key, value]) => [
+			key,
+			expandMcpEnvTemplate(value, env),
+		]),
+	);
+}
+
+export const mcpServerSchema = z
 	.object({
 		server_id: z
 			.string()
@@ -49,6 +104,7 @@ const serverSchema = z
 								.refine((value) => !value.includes("\0")),
 						)
 						.max(100)
+						.refine(isSafeMcpArgList)
 						.optional(),
 					cwd: text.optional(),
 					env: secretMap(
@@ -59,20 +115,7 @@ const serverSchema = z
 			z
 				.object({
 					kind: z.literal("streamable_http"),
-					url: text.refine((value) => {
-						try {
-							const url = new URL(value);
-							return (
-								["http:", "https:"].includes(url.protocol) &&
-								!url.username &&
-								!url.password &&
-								!url.search &&
-								!url.hash
-							);
-						} catch {
-							return false;
-						}
-					}),
+					url: text.refine(isSafeStreamableHttpUrl),
 					headers: secretMap(
 						z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/),
 					).optional(),
@@ -92,19 +135,46 @@ const serverSchema = z
 	})
 	.strict();
 export const mcpServersSchema = z
-	.array(serverSchema)
+	.array(mcpServerSchema)
 	.max(32)
 	.refine(
 		(servers) =>
 			new Set(servers.map((server) => server.server_id)).size ===
 			servers.length,
 	);
-export type AuthoredMcpServer = z.infer<typeof serverSchema>;
+export type AuthoredMcpServer = z.infer<typeof mcpServerSchema>;
+
+export function resolveMcpServerEntry(
+	server: AuthoredMcpServer,
+	projectRoot: string,
+	env: NodeJS.ProcessEnv = process.env,
+): McpServerConfig {
+	return {
+		...server,
+		transport:
+			server.transport.kind === "stdio"
+				? {
+						...server.transport,
+						cwd: resolve(projectRoot, normalizeMcpStdioCwd(server.transport.cwd)),
+						...(server.transport.env
+							? { env: expandMcpSecretMap(server.transport.env, env) }
+							: {}),
+					}
+				: {
+						...server.transport,
+						url: expandMcpUrlTemplate(server.transport.url, env),
+						...(server.transport.headers
+							? { headers: expandMcpSecretMap(server.transport.headers, env) }
+							: {}),
+					},
+	};
+}
 
 /** A Project array replaces the Global array; omission inherits it. */
 export function resolveMcpServers(
 	section: unknown,
 	projectRoot: string,
+	env: NodeJS.ProcessEnv = process.env,
 ): { servers: McpServerConfig[]; diagnostics: ConfigDiagnostic[] } {
 	if (section === undefined) return { servers: [], diagnostics: [] };
 	const parsed = z
@@ -124,17 +194,8 @@ export function resolveMcpServers(
 			],
 		};
 	return {
-		servers: (parsed.data.servers ?? []).map(
-			(server): McpServerConfig => ({
-				...server,
-				transport:
-					server.transport.kind === "stdio"
-						? {
-								...server.transport,
-								cwd: resolve(projectRoot, server.transport.cwd ?? "."),
-							}
-						: server.transport,
-			}),
+		servers: (parsed.data.servers ?? []).map((server) =>
+			resolveMcpServerEntry(server, projectRoot, env),
 		),
 		diagnostics: [],
 	};
@@ -176,7 +237,19 @@ export function decodeMcpServersEdit(
 			? saved.data.find(
 					(entry) =>
 						entry.server_id === server.server_id &&
-						entry.transport.kind === server.transport.kind,
+						entry.transport.kind === server.transport.kind &&
+						(entry.transport.kind === "streamable_http" &&
+						server.transport.kind === "streamable_http"
+							? normalizeEndpointUrl(entry.transport.url) ===
+								normalizeEndpointUrl(server.transport.url)
+							: entry.transport.kind === "stdio" &&
+									server.transport.kind === "stdio"
+								? entry.transport.command === server.transport.command &&
+									JSON.stringify(entry.transport.args ?? []) ===
+										JSON.stringify(server.transport.args ?? []) &&
+									normalizeMcpStdioCwd(entry.transport.cwd) ===
+										normalizeMcpStdioCwd(server.transport.cwd)
+								: false),
 				)
 			: undefined;
 		const values =

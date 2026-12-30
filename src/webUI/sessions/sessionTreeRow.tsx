@@ -13,6 +13,12 @@ import {
 	Bell,
 	Bot,
 	Workflow,
+	Play,
+	Type,
+	Hash,
+	ToggleLeft,
+	Braces,
+	Variable,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { commandErrorMessage } from "../data/commandErrors";
@@ -43,14 +49,15 @@ export function BackgroundWorkRow(props: { row: BackgroundWorkRowVM; sessionId: 
 	const Icon = row.kind === "shell" ? SquareTerminal : row.kind === "spawn" ? Bot : row.kind === "reminder" ? AlarmClock : row.kind === "flow" ? Workflow : Bell;
 	const status = row.reminder ? row.reminder.state === "pending" ? <PendingReminderStatus reminder={row.reminder} /> : reminderStatus(row.reminder, 0) : row.status;
 	const canOpen = row.kind !== "notice";
+	const rowTooltip = row.process?.command ?? row.agent?.task_text ?? (row.detail ? `${row.label} — ${row.detail}` : row.label);
 	const state = <span className="background-work-state" title={row.reminder ? fullTimeText(row.reminder.due_at) : undefined}>{status}</span>;
-	return <div className={`tree-row background-work-row${props.selected ? " background-selected" : ""}`} style={props.depth === undefined ? undefined : { paddingLeft: 8 + props.depth * 16 }} data-background-kind={row.kind} data-background-id={row.id} tabIndex={-1}>
+	return <div className={`tree-row background-work-row${row.history ? " background-work-history" : ""}${props.selected ? " background-selected" : ""}`} style={props.depth === undefined ? undefined : { paddingLeft: 8 + props.depth * 16 }} data-background-kind={row.kind} data-background-id={row.id} data-background-history={row.history ? "true" : undefined} tabIndex={-1}>
 		<Icon size={13} className="tree-kind-icon" aria-hidden="true" />
 		<div className="background-work-copy">
-			{canOpen ? <button type="button" className="tree-title background-work-title" aria-pressed={row.kind === "shell" || row.kind === "spawn" ? Boolean(props.selected) : undefined} data-tree-item-id={row.id} data-tree-kind={row.kind === "shell" ? "process" : row.kind === "spawn" ? "background_agent" : row.kind === "reminder" ? "background_reminder" : "background_flow"} onClick={props.onOpen} title={row.process?.command ?? row.agent?.task_text ?? row.label}>{row.label}</button>
-				: <span className="background-work-title" data-tree-item-id={row.id} title={row.label}>{row.label}</span>}
-			{row.detail ? <span className="background-work-detail" title={row.detail}>{row.detail}</span> : null}
-			{row.ownerLabel ? <div className="background-work-meta">{state}<span className="background-work-owner">By {row.ownerLabel}</span></div> : state}
+			{canOpen ? <button type="button" className="tree-title background-work-title" aria-pressed={row.kind === "shell" || row.kind === "spawn" ? Boolean(props.selected) : undefined} data-tree-item-id={row.id} data-tree-kind={row.kind === "shell" ? "process" : row.kind === "spawn" ? "background_agent" : row.kind === "reminder" ? "background_reminder" : "background_flow"} onClick={props.onOpen} title={rowTooltip}>{row.label}</button>
+				: <span className="background-work-title" data-tree-item-id={row.id} title={rowTooltip}>{row.label}</span>}
+			{!row.history && row.detail ? <span className="background-work-detail" title={row.detail}>{row.detail}</span> : null}
+			{row.ownerLabel ? <div className="background-work-meta">{state}<span className="background-work-owner">{row.history ? `· ${row.ownerLabel}` : `By ${row.ownerLabel}`}</span></div> : state}
 			{row.notice && row.notice.reasons.length > 1 ? <details className="background-work-reasons"><summary>More reasons</summary><ul>{row.notice.reasons.slice(1).map((reason, index) => <li key={`${reason.kind}:${index}`}>{backgroundNoticeReason(reason)}</li>)}</ul></details> : null}
 		</div>
 		{row.reminder ? <CancelAlarm sessionId={props.sessionId} reminder={row.reminder} receiptError={row.reminderCancelError} /> : null}
@@ -107,9 +114,14 @@ export function TreeRow(props: {
 	const hasChildren = (props.item.children?.length ?? 0) > 0;
 	const expanded = props.expanded.has(props.item.id);
 	const variableClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const rowRef = useRef<HTMLDivElement | null>(null);
 	useEffect(() => () => {
 		if (variableClickTimer.current) clearTimeout(variableClickTimer.current);
 	}, []);
+	useEffect(() => {
+		if (!props.item.subgraphActive) return;
+		rowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	}, [props.item.subgraphActive, props.item.subtitle]);
 	if (props.item.backgroundWork) return <BackgroundWorkRow row={props.item.backgroundWork} sessionId={props.sessionId} depth={props.depth} selected={props.selectedBackgroundId === props.item.id} onOpen={() => props.onOpen(props.item)} />;
 	const isVariable = props.item.kind === "graph_variable";
 	const markerStatus = props.item.status === undefined ? undefined : displayRunStatus(props.item.status, { isCaptain: props.item.kind === "captain" });
@@ -128,115 +140,206 @@ export function TreeRow(props: {
 	const watchMarker = watchValue?.marker ?? (watchValue && !watchValue.preview ? "unset" : undefined);
 	const watchText = !watchValue ? "—" : watchMarker ? READABLE_VALUE_MARKER_TEXT[watchMarker]
 		: watchValue.preview ? `${watchValue.preview.text}${watchValue.preview.truncated ? "…" : ""}` : "";
+	const isPerson =
+		props.item.kind === "captain" ||
+		props.item.kind === "teammate" ||
+		props.item.kind === "nimbling";
+	const editDefinition = !props.item.modelSelection?.control && props.item.pageRef?.target_ref.kind === "teammate"
+		? () => {
+			const target = props.item.pageRef?.target_ref;
+			if (target?.kind === "teammate") props.onEditDefinition(target.teammate_id);
+		}
+		: undefined;
+	const avatar = (
+		<IdentityAvatar
+			captainSessionId={props.item.kind === "captain" ? props.sessionId : undefined}
+			teammateId={props.item.kind === "teammate" && props.item.pageRef?.target_ref.kind === "teammate" ? props.item.pageRef.target_ref.teammate_id : undefined}
+			nimblingConversationId={props.item.kind === "nimbling" && props.item.pageRef?.target_ref.kind === "conversation" ? props.item.pageRef.target_ref.conversation_id : undefined}
+			name={props.item.kind === "nimbling" ? props.item.label : undefined}
+		/>
+	);
 	return (
 		<div>
-			<div
-				className={`tree-row ${isGraphChild ? "tree-graph-child" : ""} ${dimVariable ? "tree-variable-dimmed" : ""} ${props.activeId === props.item.id ? "active" : ""}${props.item.kind === "group" ? props.item.more ? " tree-more" : " tree-section" : ""}`}
-				data-section={props.item.kind === "group" && !props.item.more ? props.item.id : undefined}
-				style={{ paddingLeft: props.depth === 0 && !hasChildren ? 0 : 8 + props.depth * 16 }}
-			>
-				{hasChildren ? <button
-					type="button"
-					className="tree-caret"
-					aria-expanded={expanded}
-					onClick={() => props.onToggle(props.item.id)}
-					title={expanded ? "Collapse" : "Expand"}
+			{isPerson ? (
+				<div
+					className={`tree-row tree-person-row${props.depth > 0 ? " is-nested" : ""}${props.activeId === props.item.id ? " active" : ""}`}
+					data-tree-person={props.item.kind}
+					style={{ paddingLeft: props.depth === 0 ? 6 : 6 + props.depth * 18 }}
 				>
-					{expanded ? (
-							<ChevronDown size={14} />
-						) : (
-							<ChevronRight size={14} />
-						)}
-				</button> : null}
-				<button
-					type="button"
-					className="tree-title"
-					data-tree-item-id={props.item.id}
-					data-tree-kind={props.item.kind}
-					data-watch-ready={isVariable && watchValue ? "true" : undefined}
-					title={props.item.kind === "process" ? props.item.title : (props.item.kind === "graph" || props.item.kind === "teammate") ? props.item.label : isVariable ? `${props.item.label}${props.item.variableType ? ` · ${props.item.variableType}` : ""} · ${!watchValue ? "Value unavailable" : watchValue.state === "initial" ? "Initial value" : watchValue.state === "current" ? "Latest run value" : "Unset"} · Click to focus on Graph · Double-click for full value` : undefined}
-					aria-label={isVariable ? `${props.item.label}${watchValue ? `: ${watchText}${watchValue.state === "initial" ? " (initial value)" : ""}` : ", value unavailable"}. Click to focus on Graph; double-click or press Alt+Enter for details.` : undefined}
-					aria-expanded={props.item.kind === "group" ? expanded : undefined}
-					onClick={(event) => {
-						// A section heading or "+N more" line folds and unfolds its group.
-						if (props.item.kind === "group") {
-							props.onToggle(props.item.id);
-							return;
-						}
-						if (!isVariable || event.detail === 0) {
-							props.onOpen(props.item);
-							return;
-						}
-						if (variableClickTimer.current) clearTimeout(variableClickTimer.current);
-						variableClickTimer.current = setTimeout(() => props.onOpen(props.item), 320);
-					}}
-					onDoubleClick={isVariable ? () => {
-						if (variableClickTimer.current) clearTimeout(variableClickTimer.current);
-						variableClickTimer.current = null;
-						props.onOpen(props.item, true);
-					} : undefined}
-					onKeyDown={isVariable ? (event) => {
-						if (event.altKey && event.key === "Enter") {
-							event.preventDefault();
+					<button
+						type="button"
+						className="tree-person-avatar"
+						tabIndex={-1}
+						aria-hidden="true"
+						onClick={() => props.onOpen(props.item)}
+					>
+						{avatar}
+					</button>
+					<div className="tree-person-body">
+						<div className="tree-person-top">
+							<button
+								type="button"
+								className="tree-title"
+								data-tree-item-id={props.item.id}
+								data-tree-kind={props.item.kind}
+								title={props.item.title ?? props.item.label}
+								onClick={() => props.onOpen(props.item)}
+							>
+								{props.item.room ? (
+									<span className="tree-item-text">
+										<span className="tree-item-label">{props.item.label}</span>
+										<span className="tree-item-room" title={`In ${props.item.room}`}>in {props.item.room}</span>
+									</span>
+								) : (
+									<span className="tree-item-label">{props.item.label}</span>
+								)}
+								{props.item.status ? (
+									<StatusMarker
+										status={sessionPausedStatus ? "paused" : markerStatus}
+										unread={props.isUnread?.(props.item) ?? false}
+										title={sessionPausedStatus ? pausedStatusLabel : props.item.statusTitle}
+										className="tree-status-marker"
+									/>
+								) : null}
+							</button>
+							{props.item.backgroundAgent ? (
+								<BackgroundAgentStopButton
+									sessionId={props.sessionId}
+									agentSpawnId={props.item.backgroundAgent.agentSpawnId}
+									title={props.item.label}
+									canStop={props.item.backgroundAgent.canStop}
+								/>
+							) : null}
+							{hasChildren ? (
+								<button
+									type="button"
+									className="tree-caret tree-person-caret"
+									aria-expanded={expanded}
+									onClick={() => props.onToggle(props.item.id)}
+									title={expanded ? "Collapse" : "Expand"}
+								>
+									{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+								</button>
+							) : null}
+						</div>
+						{props.item.modelSelection ? (
+							<div className="tree-person-model">
+								<AgentModelBadge
+									selection={props.item.modelSelection}
+									compact
+									onEdit={editDefinition}
+								/>
+							</div>
+						) : null}
+					</div>
+				</div>
+			) : (
+				<div
+					ref={rowRef}
+					className={`tree-row ${isGraphChild ? "tree-graph-child" : ""} ${dimVariable ? "tree-variable-dimmed" : ""} ${props.activeId === props.item.id ? "active" : ""} ${props.item.subgraphActive ? "tree-subgraph-active" : ""}${props.item.kind === "group" ? props.item.more ? " tree-more" : " tree-section" : ""}`}
+					data-section={props.item.kind === "group" && !props.item.more ? props.item.id : undefined}
+					data-subgraph-active={props.item.subgraphActive ? "true" : undefined}
+					style={{ paddingLeft: props.depth === 0 && !hasChildren ? 0 : 8 + props.depth * 16 }}
+				>
+					{hasChildren ? <button
+						type="button"
+						className="tree-caret"
+						aria-expanded={expanded}
+						onClick={() => props.onToggle(props.item.id)}
+						title={expanded ? "Collapse" : "Expand"}
+					>
+						{expanded ? (
+								<ChevronDown size={14} />
+							) : (
+								<ChevronRight size={14} />
+							)}
+					</button> : null}
+					<button
+						type="button"
+						className="tree-title"
+						data-tree-item-id={props.item.id}
+						data-tree-kind={props.item.kind}
+						data-watch-ready={isVariable && watchValue ? "true" : undefined}
+						title={props.item.kind === "process" ? props.item.title : props.item.kind === "graph" ? props.item.label : isVariable ? `${props.item.label}${props.item.variableType ? ` · ${props.item.variableType}` : ""} · ${!watchValue ? "Value unavailable" : watchValue.state === "initial" ? "Initial value" : watchValue.state === "current" ? "Latest run value" : "Unset"} · Click to focus on Graph · Double-click for full value` : undefined}
+						aria-label={isVariable ? `${props.item.label}${watchValue ? `: ${watchText}${watchValue.state === "initial" ? " (initial value)" : ""}` : ", value unavailable"}. Click to focus on Graph; double-click or press Alt+Enter for details.` : undefined}
+						aria-expanded={props.item.kind === "group" ? expanded : undefined}
+						onClick={(event) => {
+							// A section heading or "+N more" line folds and unfolds its group.
+							if (props.item.kind === "group") {
+								props.onToggle(props.item.id);
+								return;
+							}
+							if (!isVariable || event.detail === 0) {
+								props.onOpen(props.item);
+								return;
+							}
+							if (variableClickTimer.current) clearTimeout(variableClickTimer.current);
+							variableClickTimer.current = setTimeout(() => props.onOpen(props.item), 320);
+						}}
+						onDoubleClick={isVariable ? () => {
+							if (variableClickTimer.current) clearTimeout(variableClickTimer.current);
+							variableClickTimer.current = null;
 							props.onOpen(props.item, true);
-						}
-					} : undefined}
-				>
-					<IdentityAvatar captainSessionId={props.item.kind === "captain" ? props.sessionId : undefined}
-						teammateId={props.item.kind === "teammate" && props.item.pageRef?.target_ref.kind === "teammate" ? props.item.pageRef.target_ref.teammate_id : undefined}
-						nimblingConversationId={props.item.kind === "nimbling" && props.item.pageRef?.target_ref.kind === "conversation" ? props.item.pageRef.target_ref.conversation_id : undefined}
-						name={props.item.kind === "nimbling" ? props.item.label : undefined} />
-					{props.item.kind === "graph_node" ? <Network size={13} className="tree-kind-icon tree-node-icon" aria-hidden="true" /> : null}
-					{isVariable && watchValue ? (
-						<>
-							<span className="tree-variable-name">{props.item.label}</span>
-							<span className="tree-variable-value" data-value-state={watchValue?.state}>
-								{watchMarker ? <ValueMarker marker={watchMarker} /> : watchText}
-								{watchValue.json_in_text ? <StringJsonBadge /> : null}
+						} : undefined}
+						onKeyDown={isVariable ? (event) => {
+							if (event.altKey && event.key === "Enter") {
+								event.preventDefault();
+								props.onOpen(props.item, true);
+							}
+						} : undefined}
+					>
+						{props.item.kind === "graph" ? <Workflow size={13} className="tree-kind-icon tree-graph-icon" aria-hidden="true" /> : null}
+						{props.item.kind === "flow" ? <Play size={12} className="tree-kind-icon tree-flow-icon" aria-hidden="true" /> : null}
+						{props.item.kind === "graph_node" ? <Network size={13} className="tree-kind-icon tree-node-icon" aria-hidden="true" /> : null}
+						{isVariable ? <VariableTypeIcon type={props.item.variableType} /> : null}
+						{isVariable && watchValue ? (
+							<>
+								<span className="tree-variable-name">{props.item.label}</span>
+								<span className="tree-variable-value" data-value-state={watchValue?.state}>
+									{watchMarker ? <ValueMarker marker={watchMarker} /> : watchText}
+									{watchValue.json_in_text ? <StringJsonBadge /> : null}
+								</span>
+							</>
+						) : null}
+						{props.item.kind === "process" ? <SquareTerminal size={13} className="tree-kind-icon tree-process-icon" aria-hidden="true" /> : null}
+						{props.item.room ? (
+							<span className="tree-item-text">
+								<span className="tree-item-label">{props.item.label}</span>
+								<span className="tree-item-room" title={`In ${props.item.room}`}>in {props.item.room}</span>
 							</span>
-						</>
+						) : props.item.subtitle ? (
+							<span className="tree-item-text">
+								<span className="tree-item-label">{props.item.label}{props.item.labelDetail ? <span className="tree-item-detail"> {props.item.labelDetail}</span> : null}</span>
+								<span className="tree-item-room" title={props.item.subtitle}>{props.item.subtitle}</span>
+							</span>
+						) : !isVariable || !watchValue ? <span className="tree-item-label">{props.item.label}</span> : null}
+						{props.item.badge ? (
+							<span className="tree-badge">{props.item.badge}</span>
+						) : null}
+						{props.item.count ? <span className="tree-section-count" aria-hidden={props.item.id === "processes:ended" ? "true" : undefined}>{props.item.count}</span> : null}
+						{props.item.status ? (
+							<StatusMarker
+								status={sessionPausedStatus ? "paused" : markerStatus}
+								unread={props.isUnread?.(props.item) ?? false}
+								title={sessionPausedStatus ? pausedStatusLabel : props.item.statusTitle}
+								className="tree-status-marker"
+							/>
+						) : null}
+					</button>
+					{props.currentFlowRunId && treeItemFlowRunId(props.item) === props.currentFlowRunId ? (
+						<SessionFlowRunStopControl key={props.currentFlowRunId} sessionId={props.sessionId} flowRunId={props.currentFlowRunId} />
 					) : null}
-					{props.item.kind === "process" ? <SquareTerminal size={13} className="tree-kind-icon tree-process-icon" aria-hidden="true" /> : null}
-					{props.item.room ? (
-						<span className="tree-item-text">
-							<span className="tree-item-label">{props.item.label}</span>
-							<span className="tree-item-room" title={`In ${props.item.room}`}>in {props.item.room}</span>
-						</span>
-					) : props.item.subtitle ? (
-						<span className="tree-item-text">
-							<span className="tree-item-label">{props.item.label}{props.item.labelDetail ? <span className="tree-item-detail"> {props.item.labelDetail}</span> : null}</span>
-							<span className="tree-item-room" title={props.item.subtitle}>{props.item.subtitle}</span>
-						</span>
-					) : !isVariable || !watchValue ? <span className="tree-item-label">{props.item.label}</span> : null}
-					{props.item.badge ? (
-						<span className="tree-badge">{props.item.badge}</span>
-					) : null}
-					{props.item.count ? <span className="tree-section-count">{props.item.count}</span> : null}
-					{props.item.status ? (
-						<StatusMarker
-							status={sessionPausedStatus ? "paused" : markerStatus}
-							unread={props.isUnread?.(props.item) ?? false}
-							title={sessionPausedStatus ? pausedStatusLabel : props.item.statusTitle}
-							className="tree-status-marker"
+					{props.item.backgroundAgent ? (
+						<BackgroundAgentStopButton
+							sessionId={props.sessionId}
+							agentSpawnId={props.item.backgroundAgent.agentSpawnId}
+							title={props.item.label}
+							canStop={props.item.backgroundAgent.canStop}
 						/>
 					) : null}
-				</button>
-				{props.currentFlowRunId && treeItemFlowRunId(props.item) === props.currentFlowRunId ? (
-					<SessionFlowRunStopControl key={props.currentFlowRunId} sessionId={props.sessionId} flowRunId={props.currentFlowRunId} />
-				) : null}
-				{props.item.backgroundAgent ? (
-					<BackgroundAgentStopButton
-						sessionId={props.sessionId}
-						agentSpawnId={props.item.backgroundAgent.agentSpawnId}
-						title={props.item.label}
-						canStop={props.item.backgroundAgent.canStop}
-					/>
-				) : null}
-				<AgentModelBadge selection={props.item.modelSelection} compact onEdit={!props.item.modelSelection?.control && props.item.pageRef?.target_ref.kind === "teammate" ? () => {
-					const target = props.item.pageRef?.target_ref;
-					if (target?.kind === "teammate") props.onEditDefinition(target.teammate_id);
-				} : undefined} />
-			</div>
+					<AgentModelBadge selection={props.item.modelSelection} compact onEdit={editDefinition} />
+				</div>
+			)}
 			{hasChildren && expanded
 				? props.item.children?.map((child) => (
 						<TreeRow
@@ -259,5 +362,25 @@ export function TreeRow(props: {
 					))
 				: null}
 		</div>
+	);
+}
+
+function VariableTypeIcon({ type }: { type?: TreeItem["variableType"] }) {
+	const Icon = type === "string"
+		? Type
+		: type === "number"
+			? Hash
+			: type === "boolean"
+				? ToggleLeft
+				: type === "json"
+					? Braces
+					: Variable;
+	return (
+		<Icon
+			size={13}
+			className="tree-kind-icon tree-variable-icon"
+			data-variable-type={type}
+			aria-hidden="true"
+		/>
 	);
 }

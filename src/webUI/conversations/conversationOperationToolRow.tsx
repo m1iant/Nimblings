@@ -1,6 +1,6 @@
 import { SessionBackgroundContext } from "../sessions/sessionBackgroundContext";
 import { OperationDetailReadState, useOperationDetailRead } from "../operations/operationDetailRead";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, Plug } from "lucide-react";
 import { useContext, useState } from "react";
 import type { ConversationItemDTO, OperationDTO } from "../../server";
 import { useReadQuery } from "../data/readQuery";
@@ -15,7 +15,7 @@ import { openOperationTab } from "../navigation/openTab";
 import { formatDuration } from "../components/timeFormat";
 import { displayStatusText } from "../components/statusText";
 import { useTeammateName } from "../identityAvatar";
-import { displayOperationTitle } from "../operations/operationLabels";
+import { displayOperationTitle, parseMcpToolId } from "../operations/operationLabels";
 import { InlineOperationDetails, inlineOperationSummary, runtimeCallResultClass } from "../operations/operationDetailContent";
 import { useShellConsoleOutput } from "../operations/useShellConsoleOutput";
 import { operationIsConversationVisible, operationSupportsDetailed, operationSupportsDropdown } from "../operations/toolDisplayPolicy";
@@ -129,6 +129,9 @@ function RuntimeToolRow(props: RuntimeToolRowProps & { stopCommand?: string }) {
 	);
 	const empty = status === "success" && props.resultItem?.tool?.empty_result === true;
 	const label = notebookToolLabel(tool.tool_id, title);
+	const mcp = parseMcpToolId(tool.tool_id);
+	const isSkill = tool.tool_id.startsWith("tool:skill.");
+	const mcpExtra = mcp ? (primary !== title ? primary : secondary) : undefined;
 	const failed = ["failure", "failed", "crashed", "denied", "invalid"].includes(status);
 	const operationRef = conversationToolOperationRef(tool, props.sessionId);
 	const supportsDetailed = tool.tool_id !== "tool:introspection.overview" && operationSupportsDetailed(props.operation, fallbackView, availability === "available" ? "available" : undefined);
@@ -143,13 +146,21 @@ function RuntimeToolRow(props: RuntimeToolRowProps & { stopCommand?: string }) {
 					)
 				) : null}
 			</span>
-			<span className="tool-kind">{notebook ? label.family : title}</span>
+			<span className="tool-kind">
+				{notebook ? label.family : mcp ? <><Plug size={12} aria-hidden="true" /> MCP</> : isSkill ? <><BookOpen size={12} aria-hidden="true" /> {title}</> : title}
+			</span>
 			{notebook && label.verb && !label.plainTarget ? (
 				// Notebook: the family sits in the margin; the row starts with the action and its object.
 				<span className="tool-main">
 					<NotebookFamilyTarget label={label} toolId={tool.tool_id} target={target}
 						text={primary !== title ? primary : undefined} />
 					{failed && secondary ? <span className="tool-secondary">{secondary}</span> : null}
+				</span>
+			) : !notebook && mcp ? (
+				<span className="tool-main">
+					<span className="tool-mcp-server">{mcp.server}</span>
+					<span className="tool-primary tool-mcp-name">{mcp.tool}</span>
+					{mcpExtra ? <span className="tool-secondary">{mcpExtra}</span> : null}
 				</span>
 			) : (
 				<span className="tool-main">
@@ -170,6 +181,7 @@ function RuntimeToolRow(props: RuntimeToolRowProps & { stopCommand?: string }) {
 			data-expanded={showsExpanded ? "true" : "false"}
 			data-tool-invocation-id={tool.tool_invocation_id}
 			data-tool-outcome={status}
+			data-tool-source={mcp ? "mcp" : isSkill ? "skill" : undefined}
 		>
 			<div className="tool-line transcript-runtime-line">
 			{canExpand ? (

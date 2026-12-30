@@ -283,8 +283,9 @@ export class StabilizationBrowserHarness {
 			join(this.workspace, "task-note.txt"),
 			"Acceptance status: pending\n",
 		);
+		await mkdir(join(this.root, "global"), { recursive: true });
 		await writeFile(
-			join(this.root, "global.json"),
+			join(this.root, "global", "config.json"),
 			JSON.stringify({
 				models: {
 					default_provider_id: "openai",
@@ -296,7 +297,7 @@ export class StabilizationBrowserHarness {
 		);
 		this.host = await startNimblingsWorkspaceServer({
 			workspaceRoot: this.workspace,
-			globalConfigPath: join(this.root, "global.json"),
+			globalConfigPath: join(this.root, "global", "config.json"),
 			skillUserHome: this.home,
 			host: "127.0.0.1",
 			port: 0,
@@ -324,7 +325,7 @@ export class StabilizationBrowserHarness {
 			web_url: this.url,
 			workspace: this.workspace,
 			home: this.home,
-			global: join(this.root, "global.json"),
+			global: join(this.root, "global", "config.json"),
 			live_provider_calls: false,
 		});
 	}

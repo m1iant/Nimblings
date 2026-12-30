@@ -248,7 +248,7 @@ describe("server Node HTTP Skill catalog refresh adapter", () => {
 function writeSkillConfig(projectRoot: string): void {
 	mkdirSync(join(projectRoot, ".nimblings"), { recursive: true });
 	writeFileSync(
-		join(projectRoot, ".nimblings", "config.json"),
+		join(projectRoot, ".nimblings", "project.json"),
 		JSON.stringify({
 			skills: {
 				roots: [".nimblings/skills"],

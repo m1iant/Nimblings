@@ -6,6 +6,7 @@ export const MODEL_REASONING_EFFORTS = [
 	"high",
 	"xhigh",
 	"max",
+	"ultra",
 ] as const;
 export type ModelReasoningEffort = (typeof MODEL_REASONING_EFFORTS)[number];
 
@@ -43,6 +44,24 @@ export function modelDisplayName(modelId: string): string {
 		previousModelDisplayNames.get(modelId) ??
 		modelId
 	);
+}
+
+export function providerShortLabel(providerId: string): string {
+	const normalized = providerId.trim();
+	if (normalized === "openai") return "OAI";
+	if (normalized === "anthropic") return "ANT";
+	return normalized;
+}
+
+export function modelCompactDisplayName(
+	modelId: string,
+	aliasName?: string | null,
+): string {
+	const alias = aliasName?.trim();
+	if (alias) return alias;
+	const slash = modelId.lastIndexOf("/");
+	const leaf = slash >= 0 && slash < modelId.length - 1 ? modelId.slice(slash + 1) : modelId;
+	return modelDisplayName(leaf);
 }
 
 export function effortDisplayName(effort: string): string {

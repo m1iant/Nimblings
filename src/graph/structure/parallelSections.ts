@@ -248,6 +248,7 @@ function analyzeFork(
 	const branches = buildBranches(index, forkId, joinId, drafts, shared, position, inBranches, diagnostics);
 	reportForeignJoinInputs(index, forkId, joinId, branches, owners, position, diagnostics);
 	reportSharedTeammates(index, forkId, drafts, diagnostics);
+	reportParallelSubgraphVariableWrites(index, forkId, drafts, diagnostics);
 	if (diagnostics.length > reported) return undefined;
 	return { forkId, joinId, branches };
 }
@@ -539,6 +540,43 @@ function reportSharedTeammates(
 			"$.nodes",
 			`Teammate ${teammateId} works in more than one parallel branch from ${forkId} (${uses.map((use) => use.nodeId).join(", ")}). A Teammate does one task at a time, so these branches could not run together: give each branch its own Teammate, or use AINodes without a Teammate (each has its own conversation)`,
 			{ ref: { teammate_id: teammateId }, details: { nodes: uses.map((use) => use.nodeId) } },
+		));
+	}
+}
+
+/** Two parallel branches whose GraphCall receive hooks both write the same parent Graph Variable. */
+function reportParallelSubgraphVariableWrites(
+	index: GraphTopologyIndex,
+	forkId: string,
+	drafts: readonly BranchDraft[],
+	diagnostics: GraphDiagnostic[],
+): void {
+	const writesByVar = new Map<string, { branch: string; nodeId: string; localName: string }[]>();
+	for (const { entry, nodeIds } of drafts) {
+		for (const nodeId of nodeIds) {
+			const node = index.nodesById.get(nodeId);
+			if (node?.kind !== "TypeScriptNode" || node.subgraph_boundary?.role !== "exit") continue;
+			for (const localName of node.config.writes_variables ?? []) {
+				const storageName = node.variable_scope ? (node.variable_scope[localName] ?? localName) : localName;
+				const uses = writesByVar.get(storageName) ?? [];
+				if (!uses.some((use) => use.branch === entry.to.graph_node_id)) {
+					uses.push({ branch: entry.to.graph_node_id, nodeId, localName });
+				}
+				writesByVar.set(storageName, uses);
+			}
+		}
+	}
+	for (const [storageName, uses] of writesByVar) {
+		if (uses.length < 2) continue;
+		const displayName = uses[0]?.localName ?? storageName;
+		diagnostics.push(graphError(
+			"GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT",
+			"$.nodes",
+			`Parallel branches from ${forkId} both write Graph Variable ${displayName} in GraphCall receive hooks (${uses.map((use) => use.nodeId).join(", ")}). Concurrent writes to the same parent variable race; return each branch's result and aggregate them in the parallel join TypeScriptNode instead.`,
+			{
+				ref: { variable_name: displayName },
+				details: { storage_variable_name: storageName, nodes: uses.map((use) => use.nodeId) },
+			},
 		));
 	}
 }

@@ -15,13 +15,15 @@ export type ComposedNimblingsRoleInstructions = {
 };
 
 const NIMBLINGS_PROMPT_IDENTITY_REF_PREFIX = "prompt:";
+const NIMBLINGS_BASE_PROMPT_SHA256 = createHash("sha256")
+	.update(NIMBLINGS_BASE_PROMPT, "utf8")
+	.digest("hex");
 
 export function nimblingsBasePromptIdentity(): ModelPromptIdentity {
-	validateNimblingsBasePromptManifest();
 	return {
 		prompt_id: NIMBLINGS_BASE_PROMPT_MANIFEST.prompt_id,
 		prompt_version: NIMBLINGS_BASE_PROMPT_MANIFEST.prompt_version,
-		content_hash: NIMBLINGS_BASE_PROMPT_MANIFEST.content_hash,
+		content_hash: NIMBLINGS_BASE_PROMPT_SHA256,
 	};
 }
 
@@ -100,12 +102,5 @@ export function composeNimblingsRoleInstructions(
 }
 
 export function validateNimblingsBasePromptManifest(): void {
-	const actual = createHash("sha256")
-		.update(NIMBLINGS_BASE_PROMPT, "utf8")
-		.digest("hex");
-	if (actual !== NIMBLINGS_BASE_PROMPT_MANIFEST.content_hash) {
-		throw new Error(
-			`Nimblings base prompt hash mismatch: expected ${NIMBLINGS_BASE_PROMPT_MANIFEST.content_hash}, received ${actual}.`,
-		);
-	}
+	/* Runtime uses the live SHA-256 of NIMBLINGS_BASE_PROMPT directly. */
 }

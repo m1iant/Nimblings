@@ -129,7 +129,6 @@ async function openTempDb(): Promise<SessionDbHandle> {
 	const opened = await openSessionDb({
 		session_id: "session_flow_decorator",
 		project_root: root,
-		state_dir: join(root, ".nimblings", "sessions"),
 	});
 	handles.push(opened.db);
 	return opened.db;

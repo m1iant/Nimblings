@@ -1,10 +1,11 @@
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsReadDTO, SettingsFieldDTO } from "../../../../../server/settings/settingsContracts";
 import { AppearanceSettings, McpRuntimeStatus, SettingsPage } from "../../../../../webUI/settings/pageSettings";
 import { SettingsField } from "../../../../../webUI/settings/settingsFields";
-import { fieldInput, inheritedDisplayValue, prepareSettingsChanges } from "../../../../../webUI/settings/settingsDraft";
+import { McpSettingsField } from "../../../../../webUI/settings/settingsMcp";
+import { fieldInput, inheritedDisplayValue, prepareSettingsChanges, type SettingDraft } from "../../../../../webUI/settings/settingsDraft";
 
 // Render the real page with query snapshots; draft injection identifies the draft
 // shape rather than depending on the component's hook ordering.
@@ -413,8 +414,7 @@ describe("Settings scope editing", () => {
 				onChange: () => undefined,
 			}),
 		);
-		expect(html).toContain("GPT-5.6 Sol");
-		expect(html).toContain("Custom model…");
+		expect(html).toContain('role="combobox"');
 		expect(html).toContain('value="my-custom-model"');
 	});
 	it("keeps provider-default reasoning absent after reset and after reload", () => {
@@ -551,5 +551,157 @@ describe("Settings source badges", () => {
 		)?.[0];
 		expect(reset).toBeDefined();
 		expect(reset).not.toContain('disabled=""');
+	});
+});
+
+function findElement(
+	node: ReactNode,
+	predicate: (element: ReactElement<Record<string, unknown>>) => boolean,
+): ReactElement<Record<string, unknown>> | undefined {
+	if (!node || typeof node !== "object") return undefined;
+	if (Array.isArray(node)) {
+		for (const child of node) {
+			const hit = findElement(child, predicate);
+			if (hit) return hit;
+		}
+		return undefined;
+	}
+	if (!isValidElement(node)) return undefined;
+	const element = node as ReactElement<Record<string, unknown>>;
+	if (predicate(element)) return element;
+	return findElement(element.props.children as ReactNode, predicate);
+}
+
+describe("McpSettingsField local override isolation", () => {
+	const globalServer = {
+		server_id: "global_docs",
+		display_name: "Global Docs",
+		enabled: true,
+		transport: {
+			kind: "streamable_http" as const,
+			url: "https://docs.example.invalid/mcp",
+			headers: { Authorization: "[configured]" },
+		},
+	};
+	const teamServer = {
+		server_id: "team_srv",
+		display_name: "Team Server",
+		enabled: true,
+		transport: {
+			kind: "streamable_http" as const,
+			url: "https://team.example.invalid/mcp",
+		},
+	};
+	const personalLocalServer = {
+		server_id: "personal_local_only",
+		display_name: "Personal Local Server",
+		enabled: true,
+		transport: {
+			kind: "stdio" as const,
+			command: "node",
+			args: ["local-only.mjs"],
+			cwd: ".",
+		},
+	};
+
+	const mcpFieldWithLocalOverride: SettingsFieldDTO = {
+		...limit,
+		key: "mcp.servers",
+		label: "MCP servers",
+		description: "MCP servers",
+		section: "mcp",
+		type: "mcp_servers",
+		default_value: [],
+		global_value: JSON.stringify([globalServer]),
+		project_value: JSON.stringify([teamServer]),
+		global_effective_value: JSON.stringify([globalServer]),
+		effective_value: JSON.stringify([personalLocalServer]),
+		global_inherited_value: JSON.stringify([]),
+		project_inherited_value: JSON.stringify([personalLocalServer]),
+		project_local_override: true,
+	};
+
+	it("shows Local override status and never copies personal project.local.json servers during Inherit -> Override -> Save", () => {
+		const drafts: SettingDraft[] = [];
+		const renderMcp = (field: SettingsFieldDTO, draft?: SettingDraft) => {
+			let tree: ReactNode;
+			const Probe = () => {
+				tree = McpSettingsField({
+					field,
+					scope: "project",
+					draft,
+					disabled: false,
+					onChange: (next) => drafts.push(next),
+				});
+				return tree;
+			};
+			const html = renderToStaticMarkup(createElement(Probe));
+			return { html, tree };
+		};
+
+		// Inheriting project scope with a project.local.json override renders the Local badge and note.
+		const localInherited = renderMcp({
+			...mcpFieldWithLocalOverride,
+			project_value: undefined,
+		});
+		expect(localInherited.html).toContain(">Local<");
+		expect(localInherited.html).toContain(
+			"Effective servers are currently overridden by .nimblings/project.local.json.",
+		);
+
+		// Step 1: Project scope currently overrides MCP; switch source selector to "inherit".
+		const initial = renderMcp(mcpFieldWithLocalOverride);
+		expect(initial.html).toContain("Team Server");
+		const initialSelect = findElement(
+			initial.tree,
+			(el) =>
+				el.type === "select" &&
+				el.props["aria-label"] === "MCP servers source",
+		);
+		expect(initialSelect).toBeDefined();
+		const initialOnChange = initialSelect!.props.onChange as (event: {
+			target: { value: string };
+		}) => void;
+		initialOnChange({ target: { value: "inherit" } });
+		expect(drafts.at(-1)).toEqual({ reset: true });
+
+		// Step 2: Re-render with the reset draft (preview shows effective local servers with accurate label).
+		const afterInherit = renderMcp(mcpFieldWithLocalOverride, drafts.at(-1));
+		expect(afterInherit.html).toContain("Effective from project.local.json:");
+		expect(afterInherit.html).toContain("Personal Local Server");
+
+		// Step 3: Switch source selector back to "override" -> must seed from Global (teamSeed), NEVER project.local.json.
+		const inheritSelect = findElement(
+			afterInherit.tree,
+			(el) =>
+				el.type === "select" &&
+				el.props["aria-label"] === "MCP servers source",
+		);
+		expect(inheritSelect).toBeDefined();
+		const inheritOnChange = inheritSelect!.props.onChange as (event: {
+			target: { value: string };
+		}) => void;
+		inheritOnChange({ target: { value: "override" } });
+		const overrideDraft = drafts.at(-1);
+		expect(overrideDraft).toBeDefined();
+		expect("input" in overrideDraft!).toBe(true);
+
+		// Step 4: Prepare save changes for project.json -> personal_local_only must NOT leak into team config,
+		// and global credential markers must be blanked for re-entry.
+		const changes = prepareSettingsChanges([mcpFieldWithLocalOverride], {
+			"mcp.servers": overrideDraft!,
+		});
+		expect(changes).toHaveLength(1);
+		const firstChange = changes[0]!;
+		expect("value" in firstChange).toBe(true);
+		const savedServers = JSON.parse(
+			String("value" in firstChange ? firstChange.value : "[]"),
+		) as Array<{
+			server_id: string;
+			transport: { headers?: Record<string, string> };
+		}>;
+		expect(savedServers.map((s) => s.server_id)).toEqual(["global_docs"]);
+		expect(JSON.stringify(changes)).not.toContain("personal_local_only");
+		expect(savedServers[0]?.transport.headers?.Authorization).toBe("");
 	});
 });

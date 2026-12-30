@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { trashPaths } from "../trashPaths";
 import {
 	closeSync,
 	existsSync,
@@ -47,6 +47,7 @@ import {
 import {
 	assertNoCaseVariantCollision,
 	createSessionDbHandle,
+	lookupSessionDbRef,
 	resolveSessionDbRef,
 } from "./sessionDb";
 import {
@@ -131,7 +132,7 @@ export function createDraftSessionAdmission(
 		assertNoCaseVariantCollision(session.db_path);
 		const existing = getOpenDb(session.session_id);
 		if (existing) return operation(existing, undefined);
-		mkdirSync(dirname(session.db_path), { recursive: true });
+		mkdirSync(dirname(session.db_path), { recursive: true, mode: 0o700 });
 		let lock: SessionLifetimeLock | undefined = acquireSessionLifetimeLock(
 			session.db_path,
 		);
@@ -344,7 +345,6 @@ export function createDraftSessionAdmission(
 			clientId: string,
 			input: { cancel?: boolean } = {},
 		): DraftSessionDeliveryResult {
-			const session = ref(sessionId);
 			if (
 				!idSchema.safeParse(conversationId).success ||
 				conversationId.length > 256 ||
@@ -354,6 +354,11 @@ export function createDraftSessionAdmission(
 				throw new Error(
 					"Exact conversation and client command identities are required.",
 				);
+			const session = input.cancel ? ref(sessionId) : lookupSessionDbRef({ ...options, session_id: sessionId });
+			if (!session) return conversationId === "conversation_captain"
+				? { state: { status: "not_found", snapshot_event_seq: 0 } }
+				: { state: { status: "conversation_not_found" } };
+			if (!input.cancel) assertNoCaseVariantCollision(session.db_path);
 			const open = getOpenDb(sessionId);
 			if (!open && !existsSync(session.db_path)) {
 				if (conversationId !== "conversation_captain")
@@ -510,7 +515,7 @@ function trashCandidate(session: SessionDbRef): void {
 	const renamed = `${directory}-${randomUUID()}`;
 	renameSync(directory, renamed);
 	try {
-		execFileSync("/usr/bin/trash", [renamed], { stdio: "pipe" });
+		trashPaths([renamed]);
 	} catch (error) {
 		// Preserve the known recovery path if Trash could not remove the alias.
 		try {
@@ -555,7 +560,7 @@ function cleanupRenamedPublishedCandidates(session: SessionDbRef): void {
 				if (!existsSync(candidate)) continue;
 				const prepared = statSync(candidate);
 				if (published.dev === prepared.dev && published.ino === prepared.ino)
-					execFileSync("/usr/bin/trash", [renamed], { stdio: "pipe" });
+					trashPaths([renamed]);
 			} catch (error) {
 				console.error(
 					"[nimblings] Failed to clean renamed published draft candidate",
@@ -666,7 +671,7 @@ function writeFence(
 	fsyncDirectory(dirname(dirname(path)));
 	fsyncDirectory(dirname(session.db_path));
 	try {
-		execFileSync("/usr/bin/trash", [pending], { stdio: "pipe" });
+		trashPaths([pending]);
 	} catch (error) {
 		console.error(
 			"[nimblings] Failed to clean published draft cancellation fence temporary file",

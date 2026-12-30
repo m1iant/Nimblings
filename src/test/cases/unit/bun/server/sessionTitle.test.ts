@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,10 +58,12 @@ async function start(adapter: TitleAdapter, options: { generateSessionTitles?: b
 	const root = mkdtempSync(join(tmpdir(), "nimblings-session-title-"));
 	roots.push(root);
 	const workspaceRoot = join(root, "workspace");
+	const globalDir = join(root, "global");
 	mkdirSync(workspaceRoot);
-	writeFileSync(join(root, "global.json"), "{}");
+	mkdirSync(globalDir, { recursive: true });
+	writeFileSync(join(globalDir, "config.json"), "{}");
 	const host = await startNimblingsWorkspaceServer({
-		workspaceRoot, globalConfigPath: join(root, "global.json"), skillUserHome: join(root, "home"), port: 0,
+		workspaceRoot, globalConfigPath: join(globalDir, "config.json"), skillUserHome: join(root, "home"), port: 0,
 		liveProviderCalls: false, modelAdapters: [adapter], model: { provider_id: adapter.id, model_id: "offline" },
 		sessionId: "draft", ...options,
 	});
@@ -93,7 +96,7 @@ describe("Session title from the first input", { timeout: testTime(30000) }, () 
 		expect((await request(host, "/sessions/draft/captain-turns", send("Keep the accepted input"))).status).toBe(200);
 		await captainSettled(host);
 		const db = host.getSessionDb("draft")!;
-		const candidateDirectory = join(db.session.project_root, ".nimblings", "sessions", ".draft-admission", "draft");
+		const candidateDirectory = join(ensureWorkspaceStoragePaths(db.session.project_root).sessionsDir, ".draft-admission", "draft");
 		expect(existsSync(join(candidateDirectory, "accepted.sqlite"))).toBe(true);
 		expect(trashFailure.attempted[0]).toMatch(/\/draft-[a-f0-9-]{36}$/);
 		expect(errors.mock.calls.some(call => call.map(String).join(" ").includes("Injected candidate trash failure"))).toBe(true);
@@ -111,7 +114,7 @@ describe("Session title from the first input", { timeout: testTime(30000) }, () 
 		} finally { recovered.dispose(); }
 		const root = roots[0]!;
 		const reopened = await startNimblingsWorkspaceServer({
-			workspaceRoot: join(root, "workspace"), globalConfigPath: join(root, "global.json"), skillUserHome: join(root, "home"), port: 0,
+			workspaceRoot: join(root, "workspace"), globalConfigPath: join(root, "global", "config.json"), skillUserHome: join(root, "home"), port: 0,
 			liveProviderCalls: false, modelAdapters: [adapter], model: { provider_id: adapter.id, model_id: "offline" }, sessionId: "draft",
 		});
 		hosts.push(reopened);
@@ -124,16 +127,16 @@ describe("Session title from the first input", { timeout: testTime(30000) }, () 
 
 	it("reads a model reply as a short title", () => {
 		expect(cleanSessionTitle("Title: \"Floyd–Warshall CLI\".\nextra")).toBe("Floyd–Warshall CLI");
-		expect(cleanSessionTitle("  「A sample road trip guide」。 ")).toBe("A sample road trip guide");
+		expect(cleanSessionTitle("  “A sample project guide”. ")).toBe("A sample project guide");
 		expect(cleanSessionTitle("\n\n")).toBeUndefined();
 		expect(cleanSessionTitle(undefined)).toBeUndefined();
 		expect(Array.from(cleanSessionTitle("x".repeat(90))!)).toHaveLength(60);
 	});
 
 	it("asks with only the first input, no tools, no Turn and low effort", () => {
-		const request = sessionTitleRequest({ model: { provider_id: "openai", model_id: "gpt" }, sessionId: "s", firstInput: "Plan a sample trip" });
+		const request = sessionTitleRequest({ model: { provider_id: "openai", model_id: "gpt" }, sessionId: "s", firstInput: "Plan a sample project" });
 		expect(request.input.map((item) => item.role_hint)).toEqual(["developer", "user"]);
-		expect(request.input[1]?.text).toBe("Plan a sample trip");
+		expect(request.input[1]?.text).toBe("Plan a sample project");
 		expect(request.tools).toBeUndefined();
 		expect(request.tool_choice).toBe("none");
 		expect(request.inference?.reasoning_effort).toBe("low");

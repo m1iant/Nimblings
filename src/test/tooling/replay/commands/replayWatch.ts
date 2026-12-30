@@ -1,3 +1,5 @@
+import { withReplayCliHome } from "./replayCliHome";
+import { ensureWorkspaceStoragePaths } from "../../../../config";
 import { assertQuestionnaireSupported } from "../engine/waitObserver";
 import { attachReplayWatchLiveDiagnostics, markReplayWatchCleanup } from "./replayWatchLiveDiagnostics";
 import { ReplayPageActionGateRegistry } from "./replayPageActionGate";
@@ -781,16 +783,13 @@ export class ReplayWatchController {
 			resolve(tmpdir(), "nimblings-replay-watch-presentation-"),
 		);
 		const workspace = this.presentationWorkspace;
-		const presentationDb = resolve(
-			workspace,
-			".nimblings",
-			"sessions",
-			`${this.sessionId}.sqlite`,
-		);
-		mkdirSync(resolve(workspace, ".nimblings", "sessions"), { recursive: true });
+		const paths = ensureWorkspaceStoragePaths(workspace);
+		const presentationDb = resolve(paths.sessionsDir, `${this.sessionId}.sqlite`);
+		mkdirSync(paths.sessionsDir, { recursive: true, mode: 0o700 });
 		exportProductDbSnapshot({
 			source_path: snapshot,
 			destination_path: presentationDb,
+			session_artifacts_dir: paths.sessionArtifactsDir(this.sessionId),
 		});
 		restoreReplayWatchTeammates(workspace, this.presentationTeammates);
 		this.presentationServer = await this.startPresentationServer(workspace);
@@ -837,7 +836,7 @@ await new Promise(() => undefined);
 `;
 		const child = spawn(process.execPath, ["--eval", source], {
 			cwd: this.projectRoot,
-			env: process.env,
+			env: { ...process.env },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		child.stderr?.on("data", (chunk) =>
@@ -1486,7 +1485,7 @@ if (import.meta.main) {
 			console.log(HELP);
 			process.exit(0);
 		}
-		process.exit(await runReplayWatch(options));
+		process.exit(await withReplayCliHome(() => runReplayWatch(options)));
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exit(1);

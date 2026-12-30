@@ -72,7 +72,7 @@ export function assertSettingsSessionIdle(context: AppServerContext): void {
 /** Terminal durable facts can precede a cancelled provider's final unwind. */
 export async function waitForSettingsRuntimeIdle(
 	work: Promise<unknown>,
-	timeoutMs = 1_000,
+	timeoutMs = 10_000,
 ): Promise<void> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {

@@ -251,9 +251,9 @@ describe("Conversation Tool compact/Detailed accounting", () => {
 		]) {
 			expect(renderTool({ toolId, input: nestedRecords(6) })).toBe("");
 		}
-		for (const toolId of ["tool:graph.update", "tool:teammate.update"]) {
+		for (const [toolId, label] of [["tool:graph.update", "Graph Update"], ["tool:teammate.update", "Teammate Update"]] as const) {
 			const html = renderTool({ toolId, input: nestedRecords(6) });
-			expect(html).toContain(toolId);
+			expect(html).toContain(`<span class="state-chip tool-kind">${label}</span>`);
 			expect(html).not.toContain("Open details");
 		}
 	});

@@ -11,7 +11,7 @@ export const GRAPH_SOURCE_NODE_ID_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)?
 export const GRAPH_SOURCE_NODE_ID_MAX_CHARS = 40;
 
 export const TOP_LEVEL_FIELDS = ["name", "execution_profile", "variables", "teammates", "templates", "uses", "nodes", "edges"] as const;
-export const NODE_KINDS = ["StartNode", "EndNode", "InputNode", "OutputNode", "DecisionNode", "AINode", "TypeScriptNode", "ShellNode", "ToolNode"] as const;
+export const NODE_KINDS = ["StartNode", "EndNode", "InputNode", "OutputNode", "DecisionNode", "AINode", "TypeScriptNode", "ShellNode", "ToolNode", "GraphCall"] as const;
 export type SourceNodeKind = (typeof NODE_KINDS)[number];
 /** Fields written on the node itself; every other field is a config field of its kind. */
 export const NODE_FIELDS = ["kind", "label", "description", "loop_label", "teammate", "incoming_contract", "input_guard", "output_guard", "ability_request"] as const;
@@ -25,9 +25,10 @@ export const GRAPH_SOURCE_CONFIG_FIELDS: Record<SourceNodeKind, readonly string[
 	TypeScriptNode: ["code", "entrypoint", "reads_variables", "writes_variables"],
 	ShellNode: ["command", "shell", "cwd", "timeout_ms", "reads_variables", "nonzero_exit"],
 	ToolNode: ["tool_name", "input_template", "input"],
+	GraphCall: ["graph_preview_id", "reads_variables", "writes_variables", "prepare", "receive", "variable_scope", "publish_outputs"],
 };
 /** Text a one-line YAML value could silently change (a " #" starts a comment, a comma ends a flow value). */
-export const GRAPH_SOURCE_CODE_FIELDS: ReadonlySet<string> = new Set(["code", "command", "initial_prompt"]);
+export const GRAPH_SOURCE_CODE_FIELDS: ReadonlySet<string> = new Set(["code", "command", "initial_prompt", "prepare", "receive"]);
 export const EDGE_FIELDS = ["case", "default", "when", "input", "label"] as const;
 export const EDGE_KEY = /^(\S+) > (\S+)$/;
 
@@ -40,7 +41,7 @@ export const PLACEHOLDER = /<%(%?)_([A-Za-z][A-Za-z0-9_]*?)_%>/g;
 export const PARAM_NAME = /^[A-Za-z](?:[A-Za-z0-9_]*[A-Za-z0-9])?$/;
 
 /** The order the export writes config fields in. */
-export const CONFIG_ORDER = ["initial_prompt", "context_mode", "conversation_scope", "data_schema", "code", "entrypoint", "command", "reads_variables", "writes_variables", "nonzero_exit", "shell", "cwd", "timeout_ms", "tool_name", "input_template", "input", "prompt", "answer_label", "title", "format"];
+export const CONFIG_ORDER = ["graph_preview_id", "variable_scope", "publish_outputs", "initial_prompt", "context_mode", "conversation_scope", "data_schema", "code", "prepare", "receive", "entrypoint", "command", "reads_variables", "writes_variables", "nonzero_exit", "shell", "cwd", "timeout_ms", "tool_name", "input_template", "input", "prompt", "answer_label", "title", "format"];
 
 /** How the export and the AINode edit write the YAML text. */
 export const GRAPH_SOURCE_YAML_WRITE_OPTIONS = { lineWidth: 0, nullStr: "" } as const;

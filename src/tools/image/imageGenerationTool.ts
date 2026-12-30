@@ -2,8 +2,24 @@ import {
 	IMAGE_GENERATION_TOOL_DESCRIPTION,
 	IMAGE_GENERATION_TOOL_MANUAL,
 } from "../../prompts";
-import { readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, extname, isAbsolute, relative, resolve } from "node:path";
+import { safeChild, virtualPath } from "../builtins/virtualPath";
+import { filePathPolicyFailure } from "../builtins/filesystemToolSupport";
+import {
+	mkdirSync,
+	writeFileSync,
+	existsSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+} from "node:fs";
+import {
+	dirname,
+	basename,
+	extname,
+	isAbsolute,
+	relative,
+	resolve,
+} from "node:path";
 
 import type {
 	ToolArtifactReadResult,
@@ -47,6 +63,36 @@ export function createImageGenerationToolHandler(input: {
 				input.timeoutMs ?? IMAGE_GENERATION_TIMEOUT_MS,
 			);
 			try {
+				let target: string | undefined;
+				let managed = false;
+				if (validated.outputPath) {
+					const virtual = virtualPath(
+						{ path: validated.outputPath },
+						context,
+						true,
+					);
+					managed = virtual !== undefined;
+					let path: string | ToolResult;
+					try {
+						path = virtual ?? safeChild(workspaceRoot, validated.outputPath);
+					} catch (error) {
+						throw new ImageGenerationError({
+							code: "image_export_path_invalid",
+							message: `Invalid output_path: ${error instanceof Error ? error.message : String(error)}`,
+						});
+					}
+					if (typeof path !== "string") return path;
+					const denied = await filePathPolicyFailure(context, "write", path, {
+						defaultCwd: workspaceRoot,
+					});
+					if (denied) return denied;
+					if (existsSync(path))
+						throw new ImageGenerationError({
+							code: "image_export_exists",
+							message: "output_path already exists. Choose a new file.",
+						});
+					target = path;
+				}
 				const references = await loadReferences(
 					validated,
 					context,
@@ -66,13 +112,52 @@ export function createImageGenerationToolHandler(input: {
 				if (bounded.signal.aborted) {
 					throw imageAbortError(bounded.reason());
 				}
-				return persistImageResult(
+				const saved = await persistImageResult(
 					validated,
 					references,
 					result,
 					context,
 					model,
 				);
+				if (target && validated.outputPath) {
+					try {
+						const verified =
+							virtualPath({ path: validated.outputPath }, context, true) ??
+							safeChild(workspaceRoot, validated.outputPath);
+						if (verified !== target) throw new Error("Export path changed");
+						mkdirSync(dirname(target), {
+							recursive: true,
+							...(managed ? { mode: 0o700 } : {}),
+						});
+						writeFileSync(target, result.bytes, {
+							flag: "wx",
+							...(managed ? { mode: 0o600 } : {}),
+						});
+						const note = " Exported to " + validated.outputPath;
+						return {
+							...saved,
+							summary: saved.summary + note,
+							modelText: saved.modelText + note,
+							uiText: saved.uiText + note,
+							structured: {
+								...(saved.structured as object),
+								output_path: validated.outputPath,
+							},
+						};
+					} catch {
+						return {
+							...saved,
+							ok: false,
+							summary: "Image saved as an Artifact but export failed.",
+							error: {
+								code: "image_export_failed",
+								message: "Image export failed.",
+								retryable: false,
+							},
+						};
+					}
+				}
+				return saved;
 			} catch (error) {
 				return bounded.signal.aborted
 					? imageFailureResult(imageAbortError(bounded.reason()))
@@ -143,6 +228,11 @@ export function createImageGenerationToolSpec(): ToolSpec {
 					minLength: 1,
 					maxLength: IMAGE_PROMPT_MAX_CHARS,
 				},
+				output_path: {
+					type: "string",
+					minLength: 1,
+					maxLength: IMAGE_PATH_MAX_CHARS,
+				},
 				referenced_image_paths: {
 					type: "array",
 					maxItems: IMAGE_MAX_REFERENCES,
@@ -180,8 +270,10 @@ async function loadReferences(
 	workspaceRoot: string,
 ): Promise<ImageReference[]> {
 	const references = input.referencedImagePaths.length
-		? input.referencedImagePaths.map((path) =>
-				loadWorkspaceReference(path, workspaceRoot),
+		? await Promise.all(
+				input.referencedImagePaths.map((path) =>
+					loadWorkspaceReference(path, workspaceRoot, context),
+				),
 			)
 		: await Promise.all(
 				input.referencedArtifactIds.map((artifactId) =>
@@ -201,32 +293,56 @@ async function loadReferences(
 	return references;
 }
 
-function loadWorkspaceReference(
-	path: string,
+async function loadWorkspaceReference(
+	rawPath: string,
 	workspaceRoot: string,
-): ImageReference {
-	const candidate = isAbsolute(path) ? path : resolve(workspaceRoot, path);
+	context: ToolExecutionContext,
+): Promise<ImageReference> {
+	const virtual = virtualPath({ path: rawPath }, context);
+	let targetPath = rawPath;
+	if (virtual) {
+		if (typeof virtual !== "string")
+			throw new ImageGenerationError({
+				code: "image_reference_unavailable",
+				message: virtual.summary,
+			});
+		targetPath = virtual;
+	}
+	const candidate = isAbsolute(targetPath)
+		? targetPath
+		: resolve(workspaceRoot, targetPath);
 	let normalized: string;
+	let allowedRoot = workspaceRoot;
 	try {
+		if (virtual) allowedRoot = realpathSync(dirname(targetPath));
 		normalized = realpathSync(candidate);
 	} catch {
 		throw new ImageGenerationError({
 			code: "image_reference_unavailable",
-			message: `Reference image is unavailable: ${path}`,
+			message: `Reference image is unavailable: ${rawPath}`,
 		});
 	}
-	assertWithinWorkspace(normalized, workspaceRoot);
+	assertWithinWorkspace(normalized, allowedRoot);
+	const denied = await filePathPolicyFailure(context, "read", normalized, {
+		defaultCwd: workspaceRoot,
+	});
+	if (denied) {
+		throw new ImageGenerationError({
+			code: "image_reference_denied",
+			message: denied.summary,
+		});
+	}
 	const stat = statSync(normalized);
 	if (!stat.isFile()) {
 		throw new ImageGenerationError({
 			code: "image_reference_not_file",
-			message: `Reference image is not a regular file: ${path}`,
+			message: `Reference image is not a regular file: ${rawPath}`,
 		});
 	}
 	if (stat.size > IMAGE_REFERENCE_MAX_BYTES) {
 		throw new ImageGenerationError({
 			code: "image_reference_too_large",
-			message: `Reference image exceeds ${IMAGE_REFERENCE_MAX_BYTES} bytes: ${path}`,
+			message: `Reference image exceeds ${IMAGE_REFERENCE_MAX_BYTES} bytes: ${rawPath}`,
 		});
 	}
 	const bytes = Uint8Array.from(readFileSync(normalized));
@@ -377,9 +493,15 @@ function createImageAbort(
 		controller.abort();
 	};
 	const timer = setTimeout(() => abort("timeout"), timeoutMs);
-	context.cancellation?.onAbort?.((next) => abort(next === "host_closing" ? "cancelled" : next));
+	context.cancellation?.onAbort?.((next) =>
+		abort(next === "host_closing" ? "cancelled" : next),
+	);
 	if (context.cancellation?.aborted) {
-		abort(context.cancellation.reason === "interrupted" ? "interrupted" : "cancelled");
+		abort(
+			context.cancellation.reason === "interrupted"
+				? "interrupted"
+				: "cancelled",
+		);
 	}
 	return {
 		signal: controller.signal,

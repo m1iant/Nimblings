@@ -1,6 +1,6 @@
-import { END_RECORD_PENDING_NOTE, pendingEndConfirmation, stopShellProcessRecordingFacts, writePendingEndConfirmation, type FlowRunShellProcessController } from "../../execution";
+import { END_RECORD_PENDING_NOTE, pendingEndConfirmation, reconcileTerminalScratchScopes, stopShellProcessRecordingFacts, writePendingEndConfirmation, type FlowRunShellProcessController } from "../../execution";
 import { stopSpawnTargetAllowed, cancelAgentSpawnNotifyChild, readSpawnChildStopFencedShellRefsSync, type SessionDbHandle } from "../../storage";
-import type { AgentStopOutcome, AgentStopToolCapabilities } from "../../tools";
+import type { AgentStopOutcome, AgentStopToolCapabilities, ScratchDirectoryManager } from "../../tools";
 import { shellCallerIsNamedAgent } from "../operations/shellNotifyCaller";
 
 /**
@@ -36,6 +36,7 @@ type NotifySpawnStopDeps = {
 	db: () => SessionDbHandle;
 	abortFencedTurns: (turnIds: readonly string[]) => void;
 	shellProcessController: () => FlowRunShellProcessController | undefined;
+	scratchManager?: () => ScratchDirectoryManager | undefined;
 	/** Test seam; defaults to the storage fence. */
 	cancelChild?: typeof cancelAgentSpawnNotifyChild;
 	/** Test seam for the stop's timestamp; defaults to the real clock. */
@@ -112,6 +113,7 @@ export async function stopNotifySpawn(
 	// The fence recorded the stopped Turns' background commands as cancelled; end the real processes too (same reason as
 	// Interrupt, so no "command ended" notice is owed for them).
 	const cleanup = await endHeldProcesses(deps, cancelled.shell_process_refs, "fresh");
+	reconcileTerminalScratchScopes(deps.db(), deps.scratchManager?.());
 	return { status: "stopped", ...base, child_status: "cancelled", ...cleanupFields(cleanup) };
 }
 

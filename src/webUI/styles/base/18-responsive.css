@@ -142,17 +142,17 @@
 		max-width: 100%;
 	}
 
-	.graph-stage.has-inspector {
+	.graph-stage.has-inspector:not(.detail-graph-stage) {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: minmax(360px, 1fr) auto;
 		overflow: auto;
 	}
 
-	.graph-stage > .react-flow {
+	.graph-stage:not(.detail-graph-stage) > .react-flow {
 		min-height: 360px;
 	}
 
-	.graph-inspector {
+	.graph-stage:not(.detail-graph-stage) > .graph-inspector {
 		width: auto;
 		max-height: none;
 		margin: 0 8px 8px;

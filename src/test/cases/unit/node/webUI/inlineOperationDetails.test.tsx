@@ -133,6 +133,7 @@ describe("InlineOperationDetails shared Dropdown contract", () => {
 			expect(html).toContain('alt="Generated image: A blue robot"');
 			expect(html).toContain("gpt-image-2");
 			expect(html).not.toContain(".nimblings/artifacts");
+			expect(html).not.toContain(".nimblings/workspaces/");
 		}
 		expect(operationSupportsDetailed(detailDTO(view).operation, view)).toBe(
 			true,

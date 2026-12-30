@@ -2,6 +2,7 @@ import {
 	type AuthoredGraphRevision,
 	AuthoredGraphRevisionSchema,
 	type TeammateResolutionCapability,
+	type SubgraphResolutionCapability,
 	compileGraph,
 	GRAPH_FORCE_HINT_CODES,
 	deriveGraphId,
@@ -54,6 +55,28 @@ export function createGraphRevisionService(input: {
 	const now = input.now ?? (() => new Date().toISOString());
 	const graphPreviewStore =
 		input.graphPreviewStore ?? createDurableGraphPreviewStore(input.db);
+	const subgraphResolver: SubgraphResolutionCapability = {
+		async resolveSubgraphPreview(graphPreviewId: string) {
+			const target = await graphPreviewStore.read(graphPreviewId);
+			if (!target) {
+				return {
+					ok: false,
+					message: `Referenced subgraph preview ${graphPreviewId} was not found in this Session.`,
+				};
+			}
+			return {
+				ok: true,
+				target: {
+					graph_id: target.graph_id,
+					graph_preview_id: target.graph_preview_id,
+					graph_snapshot_id: target.graph_snapshot_id,
+					name: target.name,
+					graph: target.graph_payload,
+					graph_hash: target.graph_hash,
+				},
+			};
+		},
+	};
 	return {
 		async create(command: {
 			revision: AuthoredGraphRevision;
@@ -88,7 +111,7 @@ export function createGraphRevisionService(input: {
 			const compiled = await requireCompiled(
 				command.revision,
 				command.actor,
-				input,
+				{ ...input, subgraphResolver },
 				command.force,
 			);
 			const preview = resolvedPreview({
@@ -131,7 +154,7 @@ export function createGraphRevisionService(input: {
 			const compiled = await requireCompiled(
 				command.revision,
 				command.actor,
-				input,
+				{ ...input, subgraphResolver, rootGraphId: command.graph_id },
 				command.force,
 			);
 			const origins: GraphPreviewRecord["ai_node_context_origins"] = {};
@@ -388,12 +411,22 @@ async function requireCompiled(
 	input: {
 		projectRoot: string;
 		teammateResolver?: TeammateResolutionCapability;
+		subgraphResolver?: SubgraphResolutionCapability;
+		rootGraphId?: string;
 	},
 	force = false,
 ) {
 	const result = await compileGraph(
-		{ draft: revision.draft_graph, actor, projectRoot: input.projectRoot },
-		{ teammateResolver: input.teammateResolver },
+		{
+			draft: revision.draft_graph,
+			actor,
+			projectRoot: input.projectRoot,
+			...(input.rootGraphId ? { rootGraphId: input.rootGraphId } : {}),
+		},
+		{
+			teammateResolver: input.teammateResolver,
+			subgraphResolver: input.subgraphResolver,
+		},
 	);
 	if (!result.ok) {
 		throw new GraphRevisionCompilationError(result.diagnostics);
@@ -415,6 +448,7 @@ function resolvedPreview(input: {
 		contract: GraphPreviewRecord["graph_payload"]["contract"];
 		nodes: GraphPreviewRecord["graph_payload"]["nodes"];
 		edges: GraphPreviewRecord["graph_payload"]["edges"];
+		subgraph_calls?: GraphPreviewRecord["graph_payload"]["subgraph_calls"];
 		graph_hash: string;
 	};
 	provenance: ResolvedGraphRevision["provenance"];
@@ -429,6 +463,9 @@ function resolvedPreview(input: {
 		contract: input.compiled.contract,
 		nodes: input.compiled.nodes,
 		edges: input.compiled.edges,
+		...(input.compiled.subgraph_calls?.length
+			? { subgraph_calls: input.compiled.subgraph_calls }
+			: {}),
 	};
 	const withoutHash: Omit<ResolvedGraphRevision, "revision_hash"> = {
 		graph_id: input.graphId,

@@ -15,7 +15,7 @@ import {
 	IMAGE_READ_TOOL_ID,
 } from "../toolIds";
 import type { ToolExecutionContext, ToolResult } from "../types";
-import { fileActionPolicyAllowsRealPath, fileActionPolicyAllowsPath, fileActionPolicyDeniedPatterns } from "./filePathPolicy";
+import { targetsControlDirectory, fileActionPolicyAllowsRealPath, fileActionPolicyAllowsPath, fileActionPolicyDeniedPatterns } from "./filePathPolicy";
 import {
 	objectArg,
 	optionalBoolean,
@@ -25,6 +25,7 @@ import {
 	requiredRawString,
 	requiredString,
 } from "./toolInputReaders";
+import { managedAccess } from "./virtualPath";
 import { toolFailure } from "./toolActionResult";
 
 export const DEFAULT_MAX_BYTES = 64 * 1024;
@@ -112,7 +113,8 @@ export function resolvePath(
 	cwd: string | undefined,
 	input: FileSystemToolHandlersInput,
 ): string {
-	return resolve(cwd ?? input.defaultCwd ?? process.cwd(), path);
+	const base = input.defaultCwd ?? process.cwd();
+	return cwd ? resolve(base, cwd, path) : resolve(base, path);
 }
 
 export async function resolveMutationPath(
@@ -134,7 +136,7 @@ export function validateFileReadInput(value: JsonValue): FileReadInput {
 	const expectedHash = optionalString(record, "expected_sha256", FILE_READ_TOOL_ID);
 	if ((startByte !== undefined && (!expectedHash || record.start_line !== undefined)) ||
 		(expectedHash !== undefined && !/^[a-f0-9]{64}$/i.test(expectedHash))) {
-		throw { code: "tool_input_invalid", message: "start_byte requires expected_sha256 (64 hexadecimal teammates) and cannot be combined with start_line.", retryable: false };
+		throw { code: "tool_input_invalid", message: "start_byte requires expected_sha256 (64 hexadecimal characters) and cannot be combined with start_line.", retryable: false };
 	}
 	return {
 		path: requiredString(record, "path", FILE_READ_TOOL_ID),
@@ -379,6 +381,25 @@ export async function filePathPolicyFailure(
 	path: string,
 	input: FileSystemToolHandlersInput,
 ): Promise<ToolResult | undefined> {
+	if (action === "write") {
+		if (await targetsControlDirectory(path)) {
+			return toolFailure(
+				"file_write_denied",
+				"Cannot modify .nimblings with file tools. Use Settings, WebUI or the dedicated asset tools.",
+				{ path, action },
+			);
+		}
+		// A hard link has no canonical name that could prove its other aliases are outside .nimblings.
+		const info = await stat(path).catch(() => undefined);
+		if (info?.isFile() && info.nlink > 1) {
+			return toolFailure("file_write_denied", "Cannot safely modify a hard-linked file because its other links cannot be verified outside .nimblings (use Settings or dedicated tools for .nimblings assets).", { path, action });
+		}
+	}
+	const access = await managedAccess(context, path, action);
+	if (access === "denied") {
+		return toolFailure(`file_${action}_denied`, "Unsafe managed path or read-only inbox/spill. Write to @scratch/ or @run/out/.");
+	}
+	if (access === "allowed") return undefined;
 	const policy = context?.effectivePolicy?.files[action];
 	if (!policy || await fileActionPolicyAllowsRealPath(policy, path, { defaultCwd: input.defaultCwd ?? process.cwd() })) return undefined;
 	const source = { effectivePolicy: context!.effectivePolicy!, nodeRunId: context!.provenance.node_run_id, refusalContext: context!.refusalContext };

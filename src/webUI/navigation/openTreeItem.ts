@@ -34,11 +34,12 @@ export function openTreeItem(item: TreeItem, openTab: (tab: WebTab) => void, onG
 		return;
 	}
 	if (item.kind === "graph_variable" && item.graphId && item.variableName) {
-		if (detail) {
+		if (detail || item.subgraphScoped) {
 			openTab(openVariableTab({
 				graphId: item.graphId,
 				variableName: item.variableName,
 				graphPreviewId: item.graphPreviewId,
+				flowRunId: item.flowRunId,
 			}));
 		} else {
 			const focus = { kind: "variable" as const, id: item.variableName };

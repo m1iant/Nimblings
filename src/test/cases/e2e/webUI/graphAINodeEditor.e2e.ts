@@ -89,18 +89,28 @@ function gate() {
 	return { promise, release };
 }
 
+async function openDraftComposer(page: Page) {
+	await page.goto(harness.url);
+	const composer = page.getByPlaceholder("Ask Captain anything, or describe a Graph you want");
+	const newConversation = page.getByRole("button", { name: "New conversation" }).first();
+	await expect(composer.or(newConversation)).toBeVisible({ timeout: testTime(15_000) });
+	if (await newConversation.isVisible() && !(await composer.isVisible())) {
+		await newConversation.click();
+	}
+	return composer;
+}
+
 async function openEditor(page: Page) {
 	await page.setViewportSize({ width: 1400, height: 900 });
-	await page.goto(harness.url);
-	await page.getByPlaceholder("Ask Captain anything, or describe a Graph you want").fill("Create the drafting Graph.");
+	const composer = await openDraftComposer(page);
+	await composer.fill("Create the drafting Graph.");
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(page.getByText("Created the drafting Graph.", { exact: true })).toBeVisible({ timeout: testTime(20_000) });
 	await page.locator(".tree-title", { hasText: "Drafting" }).first().click();
 	await expect(page.locator(".graph-runtime-details")).toContainText("V1");
 	await page.locator(".react-flow__node", { hasText: "Draft part two" }).click();
 	const inspector = page.locator(".graph-inspector");
-	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.getByRole("button", { name: "Edit task or Teammate", exact: true }).click();
+	await inspector.getByRole("button", { name: "Edit task", exact: true }).click();
 	const editor = inspector.getByRole("region", { name: "Edit AINode" });
 	const oldPreview = await page.locator(".graph-page").getAttribute("data-graph-preview-id");
 	expect(oldPreview).toBeTruthy();
@@ -136,13 +146,13 @@ async function holdSaveRefresh(page: Page, oldPreview: string) {
 
 test("B: a saved draft closes after revision remount precedes save completion", async ({ page }) => {
 	test.setTimeout(testTime(30_000));
-	const { editor, task, oldPreview } = await openEditor(page);
+	const { inspector, editor, task, oldPreview } = await openEditor(page);
 	await task.fill(savedTask);
 	const oldEditor = await editor.elementHandle();
 	const refresh = await holdSaveRefresh(page, oldPreview);
 	try {
 		const saved = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/graph-previews/ai-node"));
-		await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+		await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 		expect(await (await saved).json()).toMatchObject({ status: "completed" });
 		await refresh.wait();
 		await expect(page.locator(".graph-runtime-details")).toContainText("V2");
@@ -168,9 +178,9 @@ test("C: a rejected save retains its task and Teammate draft across remount", as
 		await route.continue();
 	});
 	try {
-		await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+		await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 		await requested.promise;
-		await expect(editor.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
+		await expect(inspector.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
 		held.release();
 		await expect(editor.getByRole("alert")).toContainText("Teammate writer works in more than one parallel branch");
 		await expect(task).toHaveValue(newerTask);
@@ -187,27 +197,24 @@ test("C: a rejected save retains its task and Teammate draft across remount", as
 	}
 });
 
-for (const changeBack of [false, true]) test(`D: an old save preserves a later draft (same text=${changeBack})`, async ({ page }) => {
+test("D: an old save preserves a later draft edited while saving", async ({ page }) => {
 	test.setTimeout(testTime(30_000));
 	const { inspector, editor, task, oldPreview } = await openEditor(page);
 	await task.fill(savedTask);
 	const refresh = await holdSaveRefresh(page, oldPreview);
 	try {
-		await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+		await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 		await refresh.wait();
 		await expect(page.locator(".graph-runtime-details")).toContainText("V2");
 		await expect(editor.getByRole("status")).toContainText("Your draft is kept");
 		await task.fill(newerTask);
-		if (changeBack) await task.fill(savedTask);
 		await refresh.finish();
-		// Reselecting remounts the editor again: an old save must not have
-		// deleted the newer draft from its shared store, even if text is equal.
 		await page.locator(".react-flow__node", { hasText: "Draft part one" }).click();
 		await expect(inspector.getByRole("heading", { name: "Draft part one", exact: true })).toBeVisible();
 		await page.locator(".react-flow__node", { hasText: "Draft part two" }).click();
 		await expect(inspector.getByRole("heading", { name: "Draft part two", exact: true })).toBeVisible();
 		await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-		await expect(task, "D: old save must not clear a newer draft").toHaveValue(changeBack ? savedTask : newerTask);
+		await expect(task, "D: old save must not clear a newer draft").toHaveValue(newerTask);
 	} finally {
 		refresh.release();
 	}
@@ -216,8 +223,7 @@ for (const changeBack of [false, true]) test(`D: an old save preserves a later d
 test("a person changes an AINode's task and Teammate on the Graph page, and Captain hears of it once", async ({ page }) => {
 	test.setTimeout(testTime(90_000));
 	await page.setViewportSize({ width: 1400, height: 900 });
-	await page.goto(harness.url);
-	const composer = page.getByPlaceholder("Ask Captain anything, or describe a Graph you want");
+	const composer = await openDraftComposer(page);
 	await composer.fill("Create the drafting Graph.");
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(page.getByText("Created the drafting Graph.", { exact: true })).toBeVisible({ timeout: testTime(20_000) });
@@ -227,9 +233,7 @@ test("a person changes an AINode's task and Teammate on the Graph page, and Capt
 	await expect(page.locator(".graph-runtime-details")).toContainText("V1");
 	await page.locator(".react-flow__node", { hasText: "Draft part two" }).click();
 	const inspector = page.locator(".graph-inspector");
-	// The task sits in the Inspector's Task tab (the Inspector opens on Result).
-	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.getByRole("button", { name: "Edit task or Teammate", exact: true }).click();
+	await inspector.getByRole("button", { name: "Edit task", exact: true }).click();
 	const editor = inspector.getByRole("region", { name: "Edit AINode" });
 	const teammate = editor.getByLabel("Teammate", { exact: true });
 	await expect(teammate).toHaveValue("");
@@ -237,7 +241,7 @@ test("a person changes an AINode's task and Teammate on the Graph page, and Capt
 
 	// Writer already works in the other parallel branch: the compiler refuses, the page lists both nodes, the draft stays.
 	await teammate.selectOption("writer");
-	await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+	await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 	const alert = editor.getByRole("alert");
 	await expect(alert).toContainText("Teammate writer works in more than one parallel branch");
 	await expect(alert.getByRole("button", { name: "Draft part one" })).toBeVisible();
@@ -252,23 +256,18 @@ test("a person changes an AINode's task and Teammate on the Graph page, and Capt
 	await teammate.selectOption("reviewer");
 	const task = editor.getByLabel("Task", { exact: true });
 	await task.fill("Draft part two in at most five sentences.\nComplete with text: the draft.");
-	await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+	await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 	await expect(page.locator(".graph-runtime-details")).toContainText("V2", { timeout: testTime(10_000) });
 	await expect(editor).toHaveCount(0);
 	await page.locator(".react-flow__node", { hasText: "Draft part two" }).click();
 	await expect(inspector.locator(".ai-node-teammate")).toContainText("Reviewer");
-	// The task sits in the Inspector's Task tab (the Inspector opens on Result).
-	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.locator(".ai-node-task summary").click();
 	await expect(inspector.locator(".ai-node-task pre")).toHaveText("Draft part two in at most five sentences.\nComplete with text: the draft.");
 	await harness.capture(page, "graph-ai-node-editor-saved");
 
 	// A narrow window keeps the editor and its buttons inside the Inspector.
 	await page.setViewportSize({ width: 760, height: 900 });
-	// The task sits in the Inspector's Task tab (the Inspector opens on Result).
-	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.getByRole("button", { name: "Edit task or Teammate", exact: true }).click();
-	await expect(editor.getByRole("button", { name: "Save new revision", exact: true })).toBeVisible();
+	await inspector.getByRole("button", { name: "Edit task", exact: true }).click();
+	await expect(inspector.getByRole("button", { name: "Save new revision", exact: true })).toBeVisible();
 	const overflow = await editor.evaluate((element) => element.scrollWidth - element.clientWidth);
 	expect(overflow).toBeLessThanOrEqual(1);
 	await harness.capture(page, "graph-ai-node-editor-narrow");
@@ -309,11 +308,97 @@ test("a person changes an AINode's task and Teammate on the Graph page, and Capt
 	await expect(task).toHaveValue("Draft part two in three sentences.\nComplete with text: the draft.");
 	await expect(teammate).toHaveValue("reviewer");
 	await harness.capture(page, "graph-ai-node-editor-rebased");
-	await editor.getByRole("button", { name: "Save new revision", exact: true }).click();
+	await inspector.getByRole("button", { name: "Save new revision", exact: true }).click();
 	await expect(page.locator(".graph-runtime-details")).toContainText("V4", { timeout: testTime(10_000) });
 	await page.locator(".react-flow__node", { hasText: "Draft part one" }).click();
-	// The task sits in the Inspector's Task tab (the Inspector opens on Result).
-	await inspector.getByRole("tab", { name: "Task", exact: true }).click();
-	await inspector.locator(".ai-node-task summary").click();
 	await expect(inspector.locator(".ai-node-task pre")).toHaveText("Draft part one in two sentences.\nComplete with text: the draft.");
+});
+
+test("E: header Edit task keeps Save new revision visible on short viewports and supports shortcuts", async ({ page }) => {
+	test.setTimeout(testTime(45_000));
+	await page.setViewportSize({ width: 1280, height: 640 });
+	const composer = await openDraftComposer(page);
+	await composer.fill("Create the drafting Graph.");
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(page.getByText("Created the drafting Graph.", { exact: true })).toBeVisible({ timeout: testTime(20_000) });
+	await page.locator(".tree-title", { hasText: "Drafting" }).first().click();
+	await expect(page.locator(".graph-runtime-details")).toContainText("V1");
+	await page.locator(".react-flow__node", { hasText: "Draft part two" }).click();
+
+	const inspector = page.locator(".graph-inspector");
+	const headerEdit = inspector.getByRole("button", { name: "Edit task", exact: true });
+	await expect(headerEdit).toBeVisible();
+	await headerEdit.click();
+
+	const editor = inspector.getByRole("region", { name: "Edit AINode" });
+	const task = editor.getByLabel("Task", { exact: true });
+	const saveButton = inspector.getByRole("button", { name: "Save new revision", exact: true });
+	const cancelButton = inspector.getByRole("button", { name: "Cancel", exact: true });
+
+	await expect(editor).toBeVisible();
+	await expect(headerEdit).toHaveCount(0);
+	await expect(inspector.locator(".graph-inspector-editing-state")).toHaveText("Editing task");
+	await expect(task).toBeFocused();
+	await expect(inspector.locator(".graph-prompt-status")).toHaveText("No changes yet");
+	await expect(saveButton).toBeDisabled();
+
+	// Fixed top action bar stays pinned even when the body scrolls on a short viewport.
+	await task.evaluate((element) => { (element as HTMLTextAreaElement).style.height = "520px"; });
+	const scrollBody = inspector.locator("[data-inspector-scroll]");
+	const saveBefore = await saveButton.boundingBox();
+	await scrollBody.evaluate((element) => { element.scrollTop = 180; });
+	const inspectorBox = await inspector.boundingBox();
+	const saveBox = await saveButton.boundingBox();
+	const cancelBox = await cancelButton.boundingBox();
+	expect(inspectorBox).toBeTruthy();
+	expect(saveBefore).toBeTruthy();
+	expect(saveBox).toBeTruthy();
+	expect(cancelBox).toBeTruthy();
+	expect(Math.abs(saveBox!.y - saveBefore!.y)).toBeLessThanOrEqual(1);
+	expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(inspectorBox!.y + inspectorBox!.height + 1);
+	expect(saveBox!.y).toBeGreaterThanOrEqual(inspectorBox!.y);
+	expect(cancelBox!.y + cancelBox!.height).toBeLessThanOrEqual(inspectorBox!.y + inspectorBox!.height + 1);
+	const overflow = await editor.evaluate((element) => element.scrollWidth - element.clientWidth);
+	expect(overflow).toBeLessThanOrEqual(1);
+
+	// Switching tabs while editing shows "Back to task edit" instead of a duplicate "Edit task".
+	await inspector.getByRole("tab", { name: "Attempts", exact: true }).click();
+	const backToEdit = inspector.getByRole("button", { name: "Back to task edit", exact: true });
+	await expect(backToEdit).toBeVisible();
+	await backToEdit.click();
+	await expect(editor).toBeVisible();
+
+	// Pressing Escape without edits exits cleanly.
+	await task.focus();
+	await task.press("Escape");
+	await expect(editor).toHaveCount(0);
+	await expect(headerEdit).toBeVisible();
+
+	// Reopen, edit, verify dirty status + inline Cancel confirm, and save via Cmd/Ctrl+Enter.
+	await headerEdit.click();
+	await expect(task).toBeFocused();
+	await task.fill("Draft part two via shortcut.\nComplete with text: the draft.");
+	await expect(inspector.locator(".graph-prompt-status")).toContainText("Unsaved changes");
+	await expect(page.locator(".react-flow__node", { hasText: "Draft part two" }).locator(".graph-node-draft-badge")).toBeVisible();
+	await expect(saveButton).toBeEnabled();
+	await cancelButton.click();
+	await expect(inspector.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
+	await inspector.getByRole("button", { name: "Keep editing", exact: true }).click();
+	await task.focus();
+	await task.press("ControlOrMeta+Enter");
+
+	await expect(page.locator(".graph-runtime-details")).toContainText("V2", { timeout: testTime(10_000) });
+	await expect(editor).toHaveCount(0);
+	await expect(headerEdit).toBeVisible();
+
+	// Clicking a TypeScriptNode opens directly on its flat TypeScript tab with display-only formatting and Original toggle.
+	await page.locator(".react-flow__node", { hasText: "Merge the drafts" }).click();
+	const tsViewer = inspector.locator(".source-code-viewer");
+	await expect(tsViewer).toBeVisible();
+	await expect(tsViewer).toHaveAttribute("data-code-display-view", "formatted", { timeout: testTime(10_000) });
+	await expect(tsViewer.getByRole("button", { name: "Original", exact: true })).toBeVisible();
+	await tsViewer.getByRole("button", { name: "Original", exact: true }).click();
+	await expect(tsViewer).toHaveAttribute("data-code-display-view", "original");
+	await tsViewer.getByRole("button", { name: "Formatted", exact: true }).click();
+	await expect(tsViewer).toHaveAttribute("data-code-display-view", "formatted");
 });

@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { copyFileSync, existsSync, rmSync } from "node:fs";
@@ -81,7 +82,7 @@ describe("K13 Captain special wait shutdown owners", () => {
 			const flowRunId = (host.db!.sqlite.prepare("SELECT flow_run_id FROM flow_runs").get() as { flow_run_id: string }).flow_run_id;
 			const source = run.model!.requests.find(call => !call.request.provenance.node_run_id)!.turnId!;
 			await host.close(); await pending;
-			const db = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+			const db = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 			try {
 				expect(db.prepare("SELECT status FROM flow_runs WHERE flow_run_id=?").get(flowRunId)).toEqual({ status: "running" });
 				expect(db.prepare("SELECT result_item_id FROM tool_invocations WHERE tool_id='tool:graph.run'").get()).toEqual({ result_item_id: null });
@@ -156,7 +157,7 @@ describe("K13 Captain special wait shutdown owners", () => {
 			const captainTurn = run.model!.requests.find((call) => !call.request.provenance.node_run_id)!.turnId;
 			const nodeTurn = run.model!.requests.find((call) => call.request.provenance.node_run_id)!.turnId;
 			await host.close(); await captain;
-			const db = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+			const db = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 			try {
 				expect({ captain: db.prepare("SELECT status FROM turns WHERE turn_id=?").get(captainTurn!),
 					node: db.prepare("SELECT status FROM turns WHERE turn_id=?").get(nodeTurn!),

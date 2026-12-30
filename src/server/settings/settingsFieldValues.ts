@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import {
 	DEFAULT_IMAGE_API_BASE_URL,
 	isConfigRecord,
+	isSafeEndpointUrl,
 	mcpServersSchema,
+	normalizeEndpointUrl,
 	redactedMcpServers,
 	resolveImageGenerationConfig,
 	resolveMcpServers,
@@ -18,6 +20,120 @@ import {
 import type { SettingsValue } from "./settingsContracts";
 import { SettingsServiceError } from "./settingsService";
 
+export function redactedCustomProviders(value: unknown): string {
+	if (!Array.isArray(value)) return "[]";
+	const items = value
+		.filter((item): item is Record<string, unknown> => isConfigRecord(item))
+		.map((item) => {
+			const { api_key, ...rest } = item;
+			return {
+				...rest,
+				api_key_set: typeof api_key === "string" && api_key.trim().length > 0,
+			};
+		});
+	return JSON.stringify(items);
+}
+
+export function decodeCustomProvidersEdit(
+	raw: unknown,
+	existing: unknown,
+): Record<string, unknown>[] {
+	const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+	if (!Array.isArray(parsed)) {
+		throw new Error("Custom providers must be a JSON array.");
+	}
+	const existingEntries = new Map<string, { apiKey: string; baseUrl: string }>();
+	if (Array.isArray(existing)) {
+		for (const item of existing) {
+			if (
+				isConfigRecord(item) &&
+				typeof item.id === "string" &&
+				typeof item.api_key === "string" &&
+				item.api_key.trim()
+			) {
+				existingEntries.set(item.id, {
+					apiKey: item.api_key,
+					baseUrl:
+						typeof item.base_url === "string"
+							? normalizeEndpointUrl(item.base_url)
+							: "",
+				});
+			}
+		}
+	}
+	return parsed.map((item) => {
+		if (!isConfigRecord(item)) {
+			throw new Error("Each custom provider must be an object.");
+		}
+		const id = typeof item.id === "string" ? item.id.trim() : "";
+		if (!id) throw new Error("Custom provider id is required.");
+		const protocol =
+			item.protocol === "anthropic_messages"
+				? "anthropic_messages"
+				: "openai_responses";
+		const baseUrl = typeof item.base_url === "string" ? item.base_url.trim() : "";
+		if (!baseUrl) throw new Error(`Base URL is required for provider '${id}'.`);
+		if (!isSafeEndpointUrl(baseUrl)) {
+			throw new Error(
+				`Base URL for provider '${id}' must be a valid http(s) URL without embedded credentials or sensitive query parameters.`,
+			);
+		}
+		const normalizedBaseUrl = normalizeEndpointUrl(baseUrl);
+		const authSource = item.auth_source === "api_key" ? "api_key" : "api_key_env";
+		const out: Record<string, unknown> = {
+			id,
+			...(typeof item.label === "string" && item.label.trim()
+				? { label: item.label.trim() }
+				: {}),
+			protocol,
+			base_url: normalizedBaseUrl,
+			auth_source: authSource,
+		};
+		if (typeof item.api_key_env === "string" && item.api_key_env.trim()) {
+			out.api_key_env = item.api_key_env.trim();
+		}
+		if (typeof item.default_model_id === "string" && item.default_model_id.trim()) {
+			out.default_model_id = item.default_model_id.trim();
+		}
+		const clearKey = item.clear_api_key === true;
+		if (typeof item.api_key === "string" && item.api_key.trim()) {
+			if (/[\0\r\n]/u.test(item.api_key)) {
+				throw new Error(
+					`API key for provider '${id}' must not contain control characters or newlines.`,
+				);
+			}
+			out.api_key = item.api_key.trim();
+		} else if (!clearKey) {
+			const prior = existingEntries.get(id);
+			if (prior && prior.baseUrl === normalizedBaseUrl) {
+				out.api_key = prior.apiKey;
+			}
+		}
+		return out;
+	});
+}
+
+export function decodeModelAliasesEdit(raw: unknown): Record<string, unknown>[] {
+	const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+	if (!Array.isArray(parsed)) {
+		throw new Error("Model aliases must be a JSON array.");
+	}
+	return parsed.map((item) => {
+		if (!isConfigRecord(item)) throw new Error("Each alias must be an object.");
+		const name = typeof item.name === "string" ? item.name.trim() : "";
+		const providerId = typeof item.provider_id === "string" ? item.provider_id.trim() : "";
+		const modelId = typeof item.model_id === "string" ? item.model_id.trim() : "";
+		if (!name || !providerId || !modelId) {
+			throw new Error("Each alias requires name, provider_id, and model_id.");
+		}
+		return {
+			name,
+			provider_id: providerId,
+			model_id: modelId,
+		};
+	});
+}
+
 export function validateField(
 	field: SettingsFieldDefinition,
 	value: unknown,
@@ -27,6 +143,12 @@ export function validateField(
 	switch (field.type) {
 		case "mcp_servers":
 			valid = mcpServersSchema.safeParse(value).success;
+			break;
+		case "custom_providers":
+			valid = Array.isArray(value) || typeof value === "string";
+			break;
+		case "model_aliases":
+			valid = Array.isArray(value) || typeof value === "string";
 			break;
 		case "boolean":
 			valid = typeof value === "boolean";
@@ -51,18 +173,25 @@ export function validateField(
 				);
 			break;
 		case "select":
-			valid = field.options?.some((option) => option.value === value) ?? false;
+			valid =
+				(field.options?.some((option) => option.value === value) ?? false) ||
+				(field.key.endsWith("provider_id") &&
+					typeof value === "string" &&
+					/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value));
 			break;
 		default:
 			valid =
 				typeof value === "string" &&
 				value.trim() === value &&
 				value.length > 0 &&
-				value.length <= 2048;
+				value.length <= 2048 &&
+				!/[\0\r\n]/u.test(value);
 	}
 	if (valid && field.key.endsWith("api_key_env"))
 		valid =
 			typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value);
+	if (valid && field.key.endsWith(".base_url"))
+		valid = typeof value === "string" && isSafeEndpointUrl(value);
 	if (valid && field.key === "image_generation.api_base_url")
 		valid = validImageApiBaseUrl(value);
 	if (valid && field.key === "image_generation.model")
@@ -83,6 +212,9 @@ export function safeFieldValue(
 ): SettingsValue | undefined {
 	if (value === undefined || field.type === "secret") return undefined;
 	if (field.type === "mcp_servers") return redactedMcpServers(value);
+	if (field.type === "custom_providers") return redactedCustomProviders(value);
+	if (field.type === "model_aliases")
+		return Array.isArray(value) ? JSON.stringify(value) : "[]";
 	try {
 		validateField(field, value);
 		return value;
@@ -144,10 +276,12 @@ export function resolvedSettingsValues(
 		setField(result, "models.default_provider_id", models.defaultProviderId);
 		setField(result, "models.default_model_id", models.defaultModelId);
 		for (const [id, provider] of Object.entries(models.providers)) {
+			if (!provider) continue;
 			for (const [key, entry] of Object.entries({
 				model_id: provider.modelId,
+				base_url: provider.baseUrl,
 				auth_source: provider.authSource,
-				api_key_env: provider.apiKeyEnv,
+				...(provider.apiKeyEnv ? { api_key_env: provider.apiKeyEnv } : {}),
 				api_key: provider.apiKey,
 				reasoning_effort: provider.reasoningEffort,
 			}))
@@ -162,6 +296,15 @@ export function resolvedSettingsValues(
 				models.providers[selection.providerId]?.reasoningEffort;
 			if (effort !== undefined)
 				setField(result, `models.${slot}.reasoning_effort`, effort);
+		}
+		if (models.teammateDefault) {
+			const td = models.teammateDefault;
+			setField(result, "models.teammate_default.provider_id", td.providerId);
+			setField(result, "models.teammate_default.model_id", td.modelId);
+			const effort =
+				td.reasoningEffort ?? models.providers[td.providerId]?.reasoningEffort;
+			if (effort !== undefined)
+				setField(result, "models.teammate_default.reasoning_effort", effort);
 		}
 	}
 	return result;

@@ -43,8 +43,14 @@ export async function discoverCatalog(
 	const [toolsResponse, resourcesResponse, templatesResponse] =
 		await Promise.all([
 			entry.client?.listTools(),
-			entry.client?.listResources(),
-			entry.client?.listResourceTemplates(),
+			discoverOptional(
+				entry.client ? () => entry.client!.listResources() : undefined,
+				{ resources: [] },
+			),
+			discoverOptional(
+				entry.client ? () => entry.client!.listResourceTemplates() : undefined,
+				{ resourceTemplates: [] },
+			),
 		]);
 	const generatedAt = now();
 	const tools = (toolsResponse?.tools ?? []).map((tool) =>
@@ -67,6 +73,30 @@ export async function discoverCatalog(
 		resourceTemplates: resourceTemplates.sort(compareTemplates),
 		generated_at: generatedAt,
 	};
+}
+
+function isOptionalDiscoveryUnsupportedError(error: unknown): boolean {
+	if (error && typeof error === "object" && "code" in error) {
+		const code = (error as { code?: unknown }).code;
+		if (code === -32601 || code === -32600) return true;
+	}
+	const message = error instanceof Error ? error.message : String(error ?? "");
+	return /method not found|not implemented|not supported|unsupported|\b404\b|\b405\b/i.test(
+		message,
+	);
+}
+
+async function discoverOptional<T>(
+	work: (() => Promise<T>) | undefined,
+	fallback: T,
+): Promise<T> {
+	if (!work) return fallback;
+	try {
+		return await work();
+	} catch (error) {
+		if (isOptionalDiscoveryUnsupportedError(error)) return fallback;
+		throw error;
+	}
 }
 
 function normalizeTool(

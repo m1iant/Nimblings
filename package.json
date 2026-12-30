@@ -55,6 +55,7 @@
     "lucide-react": "^1.17.0",
     "marked": "17.0.6",
     "picomatch": "^4.0.0",
+    "prettier": "3.6.2",
     "re2js": "2.8.7",
     "react": "^19.0.0",
     "react-dom": "^19.2.4",

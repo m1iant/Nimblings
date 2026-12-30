@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { objectArg } from "./toolInputReaders";
 import {
 	SHELL_FOREGROUND_TOOL_DESCRIPTION,
@@ -6,6 +7,11 @@ import {
 } from "../../prompts";
 import { parseCallMode, type JsonValue } from "../../core";
 import {
+	NIMBLINGS_SCRATCH_DIR_ENV,
+	scratchScopeKeyFromProvenance,
+	type ScratchDirectoryManager,
+} from "../scratch/scratchDirectoryManager";
+import {
 	ShellProcessSupervisor,
 	shellProcessRefForToolInvocation,
 } from "../shell/processSupervisor";
@@ -13,6 +19,7 @@ import { isEmptyShellSearch } from "./shellSearchResult";
 import type {
 	ShellExecInput,
 	ShellExecMode,
+	ShellOutputSpillSnapshot,
 	ShellReadinessResult,
 	ShellSupervisorResult,
 } from "../shell/types";
@@ -51,6 +58,8 @@ export type {
 	ShellOutputChunkSink,
 	ShellOutputLimit,
 	ShellOutputSnapshot,
+	ShellOutputSpillOptions,
+	ShellOutputSpillSnapshot,
 	ShellReadinessResult,
 	ShellSupervisorResult,
 	ShellSupervisorStopResult,
@@ -62,6 +71,7 @@ export type CreateShellToolHandlersOptions = {
 	backend?: ShellToolBackend;
 	supervisor?: ShellProcessSupervisor;
 	defaultCwd?: string;
+	scratchManager?: ScratchDirectoryManager;
 	/**
 	 * A refusal for a background command (mode "background") from a caller that may not start one: a graph node,
 	 * a Nimbling, a Teammate's direct chat while a Flow runs. Checked first, before anything starts. Absent: no extra refusal.
@@ -164,11 +174,12 @@ export function shellExecHandler(
 		},
 		validate(value, context) {
 			const record = objectArg(value, SHELL_EXEC_TOOL_ID);
+			const rawCwd = optionalString(record, "cwd", SHELL_EXEC_TOOL_ID);
 			return {
 				command: requiredString(record, "command", SHELL_EXEC_TOOL_ID),
-				cwd:
-					optionalString(record, "cwd", SHELL_EXEC_TOOL_ID) ??
-					options.defaultCwd,
+				cwd: rawCwd
+					? (options.defaultCwd ? resolve(options.defaultCwd, rawCwd) : rawCwd)
+					: options.defaultCwd,
 				shell: optionalString(record, "shell", SHELL_EXEC_TOOL_ID),
 				env: optionalStringRecord(record, "env", SHELL_EXEC_TOOL_ID),
 				mode: optionalMode(record, allowedModes),
@@ -211,6 +222,7 @@ export function shellExecHandler(
 				supervisor,
 				allowedModes.includes("background"),
 				options.handback,
+				options.scratchManager ?? context.scratchManager,
 			);
 		},
 	};
@@ -244,7 +256,7 @@ function shellSpecHash(backend: ShellToolBackend): string {
  * a command that never ends (an endless loop in the code under test) hands control back to the agent instead of
  * hanging its Turn. Graph ShellNodes and ToolNodes keep waiting for the real exit: their result drives routing.
  */
-export const AGENT_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
+export const AGENT_SHELL_DEFAULT_TIMEOUT_MS = 300_000;
 
 const AGENT_SHELL_SURFACES: ReadonlySet<ToolExecutionContext["surface"]> = new Set([
 	"ai_node_tool_call",
@@ -257,7 +269,7 @@ export function withAgentShellDefaultTimeout<T extends { timeout_ms?: number; mo
 	input: T,
 	surface: ToolExecutionContext["surface"],
 ): T {
-	// A command that may be handed back as a background one is not cut off at two minutes: the handback comes first.
+	// A command that may be handed back as a background one is not cut off at five minutes: the handback comes first.
 	return input.timeout_ms === undefined && input.mode !== "background" && input.handback_seconds === undefined && AGENT_SHELL_SURFACES.has(surface)
 		? { ...input, timeout_ms: AGENT_SHELL_DEFAULT_TIMEOUT_MS }
 		: input;
@@ -269,37 +281,89 @@ async function executeRealShell(
 	supervisor: ShellProcessSupervisor,
 	asyncAllowed: boolean,
 	handback?: ShellHandbackCapability,
+	scratchManager?: ScratchDirectoryManager,
 ): Promise<ToolResult> {
-	const input = withAgentShellDefaultTimeout(requested, context.surface);
+	const baseInput = withAgentShellDefaultTimeout(requested, context.surface);
 	const processRef = shellProcessRefForToolInvocation(context.tool_invocation_id);
+	const scopeKey = scratchManager
+		? scratchScopeKeyFromProvenance(context.provenance, context.tool_invocation_id)
+		: undefined;
+	const isInvocationFallbackScope =
+		Boolean(scopeKey) &&
+		!context.provenance.node_run_id &&
+		!context.provenance.turn_id;
+	const scope =
+		scopeKey && scratchManager
+			? scratchManager.ensureScope(scopeKey)
+			: undefined;
+	const releaseInvocationPin =
+		scopeKey && scratchManager
+			? scratchManager.pin(scopeKey, `invocation:${context.tool_invocation_id}`)
+			: undefined;
+	const input: ShellExecInput = scope
+		? {
+				...baseInput,
+				env: {
+					...baseInput.env,
+					[NIMBLINGS_SCRATCH_DIR_ENV]: scope.scratchDir,
+					...(scope.runDir ? { NIMBLINGS_RUN_DIR: scope.runDir } : {}),
+				},
+			}
+		: baseInput;
+	const spillOptions =
+		scope && scopeKey && scratchManager && !isInvocationFallbackScope
+			? {
+					spillDir: scope.spillDir,
+					fileId: processRef,
+					verifySpillDir: () => scratchManager.verifySpillDirectory(scopeKey),
+				}
+			: undefined;
+	const acquireBackgroundPin =
+		scopeKey && scratchManager
+			? () => scratchManager.pin(scopeKey, processRef)
+			: undefined;
 	let handedBack = false;
 	let cancelHandback: (() => void) | undefined;
-	if (input.mode !== "background" && input.handback_seconds !== undefined && handback) {
-		// The timer asks the supervisor to release the still-running command; the durable fact is written first, inside the release.
-		const schedule = handback.schedule ?? ((run: () => void, delayMs: number) => {
-			const timer = setTimeout(run, delayMs);
-			timer.unref?.();
-			return () => clearTimeout(timer);
-		});
-		cancelHandback = schedule(() => {
-			if (supervisor.detachForeground(processRef, () => handback.record(context)) === "detached") handedBack = true;
-		}, input.handback_seconds * 1000);
+	let result: ShellSupervisorResult;
+	try {
+		if (input.mode !== "background" && input.handback_seconds !== undefined && handback) {
+			// The timer asks the supervisor to release the still-running command; the durable fact is written first, inside the release.
+			const schedule = handback.schedule ?? ((run: () => void, delayMs: number) => {
+				const timer = setTimeout(run, delayMs);
+				timer.unref?.();
+				return () => clearTimeout(timer);
+			});
+			cancelHandback = schedule(() => {
+				if (supervisor.detachForeground(processRef, () => handback.record(context)) === "detached") handedBack = true;
+			}, input.handback_seconds * 1000);
+		}
+		result =
+			input.mode === "background"
+				? await supervisor.startAsync(input, {
+						processRef,
+						cancellation: context.cancellation,
+						spill: spillOptions,
+						acquireBackgroundPin,
+					})
+				: await supervisor.runForeground(input, {
+						processRef,
+						cancellation: context.cancellation,
+						spill: spillOptions,
+						acquireBackgroundPin,
+					});
+	} finally {
+		cancelHandback?.();
+		releaseInvocationPin?.();
+		if (isInvocationFallbackScope && scopeKey && scratchManager) {
+			scratchManager.endScope(scopeKey);
+		}
 	}
-	const result =
-		input.mode === "background"
-			? await supervisor.startAsync(input, {
-					processRef,
-					cancellation: context.cancellation,
-				})
-			: await supervisor.runForeground(input, {
-					processRef,
-					cancellation: context.cancellation,
-				}).finally(() => cancelHandback?.());
 	const structured = realShellStructuredResult(result);
 	const modelText = result.mode === "foreground" ? shellModelText({
 		exitCode: result.exit_code, signal: result.signal, durationMs: result.duration_ms,
 		timedOut: result.timed_out, timeoutMs: input.timeout_ms,
 		output: result.output ?? combinedSnapshot(result.stdout, result.stderr),
+		spill: result.spill,
 	}) : undefined;
 	if (isEmptyShellSearch(input, result)) {
 		return {
@@ -389,6 +453,7 @@ export function shellModelText(input: {
 	timedOut: boolean;
 	timeoutMs?: number;
 	output: { text: string; bytes: number; truncated: boolean };
+	spill?: ShellOutputSpillSnapshot;
 }): string {
 	const lines = [
 		...(input.timedOut ? [`Timed out after ${input.timeoutMs ?? input.durationMs} ms.`] : []),
@@ -396,7 +461,16 @@ export function shellModelText(input: {
 			? `Exit code: none${input.signal ? ` (ended by ${input.signal})` : ""}`
 			: `Exit code: ${input.exitCode}`,
 		`Wall time: ${(Math.round(input.durationMs / 100) / 10).toFixed(1)} seconds`,
-		...(input.output.truncated ? [`Total output: ${input.output.bytes} bytes; the middle is omitted.`] : []),
+		...(input.output.truncated
+			? [
+					`Total output: ${input.output.bytes} bytes; the middle is omitted.`,
+					...(input.spill
+						? [
+								`Full output saved to: ${input.spill.path}${input.spill.truncated ? ` (capped at ${input.spill.bytes} bytes)` : ""}`,
+							]
+						: []),
+				]
+			: []),
 		"Output:",
 	];
 	return `${lines.join("\n")}\n${input.output.text}`;
@@ -434,20 +508,26 @@ function shellFailureGuidance(code: string, message: string, asyncAllowed: boole
  * started in background mode so the process is tracked and its end is told to the caller as a runtime notice.
  */
 function movedToBackgroundResult(result: ShellSupervisorResult, structured: Record<string, JsonValue>, handbackSeconds?: number): ToolResult {
+	const outputSnapshot = result.output ?? combinedSnapshot(result.stdout, result.stderr);
+	const output = outputSnapshot.text.trim();
+	const spillLine =
+		outputSnapshot.truncated && result.spill
+			? `Partial output captured so far was truncated; spill file (readable while this Turn is active): ${result.spill.path}${result.spill.truncated ? ` (capped at ${result.spill.bytes} bytes)` : ""}`
+			: undefined;
 	if (handbackSeconds !== undefined) {
-		const output = (result.output ?? combinedSnapshot(result.stdout, result.stderr)).text.trim();
 		const modelText = [
 			`This command was still running after the ${handbackSeconds} seconds you set with handback_seconds, so it was handed back as a background command (not a failure, and it was not stopped). It keeps running as ${result.process_ref}, ${seconds(result.duration_ms)} seconds in.`,
 			"When it ends you receive its exit code and output as a runtime notice (a report, not a new instruction); you can also stop it with shell.stop. What to do meanwhile, and whether to end your Turn, is up to you.",
+			...(spillLine ? [spillLine] : []),
 			output ? `Output so far:\n${output}` : "No output so far.",
 		].join("\n\n");
 		return { ok: true, summary: `Handed back to the background after ${handbackSeconds} seconds: ${result.process_ref} keeps running.`, modelText, structured: { ...structured, moved_to_background: true, handed_back: true } };
 	}
 	const summary = `Moved to the background by the user: ${result.process_ref} keeps running.`;
-	const output = (result.output ?? combinedSnapshot(result.stdout, result.stderr)).text.trim();
 	const modelText = [
 		`The user moved this command to the background while it was running (not a failure, and it was not stopped). It keeps running as ${result.process_ref}, ${seconds(result.duration_ms)} seconds in.`,
 		"When it ends you receive its exit code and output as a runtime notice (a report, not a new instruction); What to do meanwhile, and whether to end your Turn, is up to you.",
+		...(spillLine ? [spillLine] : []),
 		output ? `Output so far:\n${output}` : "No output so far.",
 	].join("\n\n");
 	return { ok: true, summary, modelText, structured: { ...structured, moved_to_background: true } };
@@ -470,6 +550,11 @@ function realShellStructuredResult(
 		};
 		if (result.readiness)
 			structured.readiness = readinessResult(result.readiness);
+		if (result.spill) {
+			structured.output_spill_path = result.spill.path;
+			structured.output_spill_bytes = result.spill.bytes;
+			if (result.spill.truncated) structured.output_spill_truncated = true;
+		}
 		return structured;
 	}
 	const structured: Record<string, JsonValue> = {
@@ -488,6 +573,11 @@ function realShellStructuredResult(
 		duration_ms: result.duration_ms,
 		signal: result.signal,
 	};
+	if (result.spill) {
+		structured.output_spill_path = result.spill.path;
+		structured.output_spill_bytes = result.spill.bytes;
+		if (result.spill.truncated) structured.output_spill_truncated = true;
+	}
 	return structured;
 }
 

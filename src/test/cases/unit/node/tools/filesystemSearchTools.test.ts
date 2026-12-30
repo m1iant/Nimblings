@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, symlinkSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -21,8 +21,8 @@ describe("tools invocation service: filesystem and search tools", () => {
 		const cwd = tempDir();
 		// a.txt must precede a/same.txt: sorting directory names without their slash gets this wrong.
 		const paths = large
-			? [".nimblings/work/same.txt", "B.txt", "a.txt", ...Array.from({ length: 1_002 }, (_, index) => `a/${String(index).padStart(4, "0")}.txt`)]
-			: [".nimblings/work/same.txt", "B.txt", "a-1.txt", "a.txt", "a/same.txt", "a0.txt", "z/same.txt", "é.txt"];
+			? ["B.txt", "a.txt", ...Array.from({ length: 1_002 }, (_, index) => `a/${String(index).padStart(4, "0")}.txt`)]
+			: ["B.txt", "a-1.txt", "a.txt", "a/same.txt", "a0.txt", "z/same.txt", "é.txt"];
 		for (const path of [...paths].reverse()) {
 			mkdirSync(dirname(join(cwd, path)), { recursive: true });
 			writeFileSync(join(cwd, path), "not a match\n  needle needle\nneedle\n", "utf8");
@@ -674,7 +674,7 @@ describe("tools invocation service: filesystem and search tools", () => {
 		expect(empty?.match_spans?.map((span) => span.text)).toEqual(["needle"]);
 	});
 
-	it("searches only the .nimblings/ files an include can match", async () => {
+	it("skips .nimblings even for explicit includes", async () => {
 		const cwd = tempDir();
 		for (const dir of [".nimblings/work/spec", ".nimblings/work/logs", "src"]) mkdirSync(join(cwd, dir), { recursive: true });
 		writeFileSync(join(cwd, ".nimblings/work/spec/spec.txt"), "7.17.1 General\n", "utf8");
@@ -693,13 +693,13 @@ describe("tools invocation service: filesystem and search tools", () => {
 			return (result.result.structured as { returned_matches: { path: string }[] }).returned_matches.map((match) => match.path);
 		};
 		try {
-			expect(await paths([".nimblings/work/spec/spec.txt"], "named")).toEqual([".nimblings/work/spec/spec.txt"]);
+			expect(await paths([".nimblings/work/spec/spec.txt"], "named")).toEqual([]);
 			expect(await paths(["src/**"], "elsewhere")).toEqual(["src/main.rs"]);
-			expect(await paths(["*.txt", "**/main.rs"], "by_name")).toEqual([".nimblings/work/spec/spec.txt", "src/main.rs"]);
+			expect(await paths(["*.txt", "**/main.rs"], "by_name")).toEqual(["src/main.rs"]);
 			// A leading ** may match no folder, so the segment after it can be .nimblings itself.
-			expect(await paths(["**/.nimblings/work/spec/**"], "any_depth")).toEqual([".nimblings/work/spec/spec.txt"]);
-			expect(await paths(["**/{.nimblings,src}/work/spec/*.txt"], "brace")).toEqual([".nimblings/work/spec/spec.txt"]);
-			expect(await paths(["./.nimblings/work/spec/spec.txt"], "dot_slash")).toEqual([".nimblings/work/spec/spec.txt"]);
+			expect(await paths(["**/.nimblings/work/spec/**"], "any_depth")).toEqual([]);
+			expect(await paths(["**/{.nimblings,src}/work/spec/*.txt"], "brace")).toEqual([]);
+			expect(await paths(["./.nimblings/work/spec/spec.txt"], "dot_slash")).toEqual([]);
 			expect(await paths(["**//spec.txt"], "empty_segment")).toEqual([]);
 		} finally {
 			chmodSync(locked, 0o644);
@@ -1035,7 +1035,7 @@ describe("tools invocation service: filesystem and search tools", () => {
 		},
 	);
 
-	it.each(["ripgrep", "native"] as const)("always searches the Workspace .nimblings/ folder with %s, its Session databases only when named", async (backend) => {
+	it.each(["ripgrep", "native"] as const)("skips the Workspace .nimblings/ folder with %s even when ignored files are requested", async (backend) => {
 		const cwd = tempDir();
 		writeFileSync(join(cwd, ".gitignore"), ".nimblings/\n", "utf8");
 		for (const dir of [".nimblings/work/review", ".nimblings/teammates", ".nimblings/sessions", "src"]) mkdirSync(join(cwd, dir), { recursive: true });
@@ -1048,40 +1048,27 @@ describe("tools invocation service: filesystem and search tools", () => {
 			registry: createToolRegistry(createFileSystemToolHandlers({ defaultCwd: cwd })),
 			persistence: createInMemoryToolInvocationPersistence(),
 		});
-		const run = (tool: string, input: Record<string, string | string[]>, id: string) =>
+		const run = (tool: string, input: Record<string, JsonValue>, id: string) =>
 			service.execute({ tool_id: tool, input, surface: "test", tool_invocation_id: id, operation_id: `operation_${id}`, provenance: {} });
 		const previousPath = process.env.PATH;
 		const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		if (backend === "native") process.env.PATH = "";
 		try {
 			const glob = await run("tool:search.glob", { pattern: "**/*.md" }, `glob_${backend}`);
-			expect(glob.result).toMatchObject({ ok: true, structured: { search_backend: backend, returned_paths: [".nimblings/teammates/writer.md", ".nimblings/work/review/plan.md"] } });
-			const grep = await run("tool:search.grep", { query: "needle" }, `grep_${backend}`);
-			// Both passes share byte path order; the settings file and Session databases stay out.
-			expect((grep.result.structured as { returned_matches: { path: string }[] }).returned_matches.map((match) => match.path))
-				.toEqual([".nimblings/teammates/writer.md", ".nimblings/work/review/plan.md", "src/app.ts"]);
-			const inside = await run("tool:search.glob", { cwd: join(cwd, ".nimblings/work") }, `inside_${backend}`);
-			expect(inside.result).toMatchObject({ ok: true, structured: { returned_paths: ["review/plan.md"] } });
-			const atRoot = await run("tool:search.grep", { query: "needle", cwd: join(cwd, ".nimblings") }, `nimblings_root_${backend}`);
-			expect((atRoot.result.structured as { returned_matches: { path: string }[] }).returned_matches.map((match) => match.path))
-				.toEqual(["teammates/writer.md", "work/review/plan.md"]);
-			// A glob that matches everything does not bring the settings file or Session databases back, nor list a file twice.
-			const everything = await run("tool:search.glob", { pattern: "*" }, `everything_${backend}`);
-			expect((everything.result.structured as { returned_paths: string[] }).returned_paths.filter((path) => path.startsWith(".nimblings/")))
-				.toEqual([".nimblings/.gitignore", ".nimblings/teammates/writer.md", ".nimblings/work/review/plan.md"].filter((path) => existsSync(join(cwd, path))));
-			const anyFile = await run("tool:search.grep", { query: "needle", include: ["**"] }, `any_file_${backend}`);
-			expect((anyFile.result.structured as { returned_matches: { path: string }[] }).returned_matches.map((match) => match.path))
-				.toEqual([".nimblings/teammates/writer.md", ".nimblings/work/review/plan.md", "src/app.ts"]);
-			const jsonAtRoot = await run("tool:search.grep", { query: "needle", include: ["*.json"], cwd: join(cwd, ".nimblings") }, `json_${backend}`);
-			expect((jsonAtRoot.result.structured as { returned_matches: unknown[] }).returned_matches).toEqual([]);
-			if (backend === "ripgrep") {
-				const named = await run("tool:search.glob", { pattern: ".nimblings/sessions/*" }, "named_sessions");
-				expect(named.result).toMatchObject({ ok: true, structured: { returned_paths: [".nimblings/sessions/session.sqlite"] } });
-				const config = await run("tool:search.glob", { pattern: ".nimblings/config.json" }, "named_config");
-				expect(config.result).toMatchObject({ ok: true, structured: { returned_paths: [".nimblings/config.json"] } });
+			expect(glob.result).toMatchObject({ ok: true, structured: { search_backend: backend, returned_paths: [] } });
+			symlinkSync(join(cwd, ".nimblings"), join(cwd, "alias"));
+			for (const pattern of ["**/*", ".nimblings/**", "alias/work/**/*.md"]) {
+				const result = await run("tool:search.glob", { pattern, hidden: true, no_ignore: true }, "glob_" + pattern);
+				expect(result.result).toMatchObject({ ok: true, structured: { returned_paths: pattern === "**/*" ? [".gitignore", "src/app.ts"] : [] } });
+			}
+			const grep = await run("tool:search.grep", { query: "needle", hidden: true, no_ignore: true }, "grep");
+			expect(grep.result).toMatchObject({ ok: true, structured: { returned_matches: [{ path: "src/app.ts" }] } });
+			for (const dir of [".nimblings", "alias/work"]) {
+				const inside = await run("tool:search.glob", { cwd: dir, pattern: "**/*" }, "inside_" + dir);
+				expect(inside.result.ok).toBe(false);
 			}
 			const empty = await run("tool:search.glob", { pattern: "**/*.missing" }, `empty_${backend}`);
-			expect(empty.result.summary).toBe("Found 0 path(s) for **/*.missing. Not searched: paths that .gitignore and similar files exclude and dot-files and dot-folders (the Workspace's .nimblings/ folder is always searched); set no_ignore and hidden to true to include them.");
+			expect(empty.result.summary).toBe("Found 0 path(s) for **/*.missing. Not searched: paths that .gitignore and similar files exclude and dot-files and dot-folders; set no_ignore and hidden to true to include them.");
 		} finally {
 			process.env.PATH = previousPath;
 			warning.mockRestore();
@@ -1165,4 +1152,27 @@ describe("tools invocation service: filesystem and search tools", () => {
 		expect(result.result.contentRefs).toBeUndefined();
 		expect(persistence.artifacts).toEqual([]);
 	});
+});
+
+it("blocks file mutations under .nimblings through normalized paths, aliases and dangling links", async () => {
+	const cwd = tempDir();
+	mkdirSync(join(cwd, ".nimblings"));
+	const target = join(cwd, ".nimblings/project.json");
+	writeFileSync(target, "original");
+	linkSync(target, join(cwd, "hardlink"));
+	symlinkSync(join(cwd, ".nimblings"), join(cwd, "alias"));
+	symlinkSync(join(cwd, ".nimblings/missing"), join(cwd, "dangling"));
+	const service = createToolInvocationService({
+		registry: createToolRegistry(createFileSystemToolHandlers({ defaultCwd: cwd })),
+		persistence: createInMemoryToolInvocationPersistence(),
+	});
+	let id = 0;
+	for (const path of [".nimblings", "src/../.nimblings/project.json", "alias/project.json", "alias/new/file", "dangling", "hardlink", ".NIMBLINGS/new"]) {
+		for (const tool of ["write", "update"]) {
+			const args: Record<string, JsonValue> = tool === "write" ? { content: "changed", create_dirs: true } : { replacements: [{ old_text: "original", new_text: "changed" }] };
+			const result = await service.execute({ tool_id: "tool:file." + tool, input: { path, ...args }, surface: "test", tool_invocation_id: "blocked_" + ++id, operation_id: "op_" + id, provenance: {} });
+			expect(result.result).toMatchObject({ ok: false, summary: expect.stringContaining("Settings") });
+		}
+	}
+	expect(readFileSync(target, "utf8")).toBe("original");
 });

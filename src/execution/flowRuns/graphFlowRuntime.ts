@@ -8,7 +8,7 @@ import { readFlowRunContinuationSourceSync, waitForSessionExecution, runSessionE
 import { isTerminalFlowRunStatus } from "../../storage";
 import { nodeExceptionValue } from "./nodes/nodeException";
 import { readCommandQueueStateSync } from "../../storage";
-import { applyIdleConversationQueuedSends, reconcileCompletedAINodeQueues } from "../../storage";
+import { applyIdleConversationQueuedSends } from "../../storage";
 import {
 	type JsonValue,
 } from "../../core";
@@ -17,6 +17,7 @@ import {
 	type GraphNode,
 	type GraphDefinition,
 	graphExecutionPlan,
+	visibleVariablesForNode,
 } from "../../graph";
 import {
 	createGuardRunner,
@@ -31,6 +32,7 @@ import {
 } from "../../abilityPolicy";
 import {
 	completeNodeWithoutResult,
+	publishNodeResult,
 	publishOutputNode,
 	rejectQueuedFlowRun,
 	startFlowRun,
@@ -59,7 +61,7 @@ import {
 import { DEFAULT_RUNTIME_LIMITS } from "../constants";
 import { flowRunClock } from "./flowClock";
 import { TERMINAL_TURN_STATUSES_SQL } from "../terminalStatusSets";
-import { readFlowRunVariableValues } from "./nodes/flowVariableValues";
+import { readScopedFlowRunVariableValues } from "./nodes/flowVariableValues";
 import {
 	FlowRunStoppedError,
 } from "./flowRunCancellation";
@@ -98,6 +100,9 @@ import { isExecutionIntentionalYieldError } from "../types";
 import type { RuntimeDeps, NodeExecutionInput } from "./nodes/nodeExecutionInput";
 import { configuredVariableNames, readFlowRun } from "./flowRunReaders";
 import { executeDecisionNode } from "./nodes/decisionNodeExecution";
+import { withNodeDirectories } from "../../typescriptExecution";
+import { prepareNodeArtifacts, reconcileQueuedNodeArtifacts } from "./nodes/nodeArtifactView";
+import { nodeRunScratchScopeKey } from "../../tools";
 import { executeTypeScriptNode } from "./nodes/typescriptNodeExecution";
 import { executeInputNode } from "./nodes/inputNodeExecution";
 
@@ -136,6 +141,7 @@ type PreparedNodeAdmission =
  */
 /** The non-running Flow statuses the top of the run loop waits on or returns for (terminal ones aside). */
 const LOOP_HANDLED_FLOW_STATUSES: ReadonlySet<string> = new Set(["queued", "pausing", "paused", "waiting_input", "waiting_agent", "waiting_tool"]);
+const TERMINAL_NODE_RUN_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
 
 export function createFlowRunRuntime(
 	deps: RuntimeDeps,
@@ -338,7 +344,7 @@ async function runFlowRunLoop(
 	if (!flowRun) throw new Error(`FlowRun not found: ${flowRunId}`);
 	for (;;) {
 		roundMark = progress.count;
-		reconcileCompletedAINodeQueues(deps.db, flowRunId, now());
+		reconcileQueuedNodeArtifacts(deps.db, flowRunId, now(), deps.scratchManager);
 		// A queued message to an idle AINode Conversation either continues a
 		// node waiting after a plain reply or becomes direct chat for the agent
 		// runtime to answer.
@@ -748,7 +754,19 @@ async function runFlowRunLoop(
 				} catch { /* The host may have closed the DB; fairness is best effort. */ }
 				try {
 					if (runFailure) throw runFailure;
-					await executeNode(execution);
+					const unbind = prepareNodeArtifacts(execution);
+					try {
+						const scope = deps.scratchManager?.lookupScope(
+							nodeRunScratchScopeKey(execution.nodeRunId),
+						);
+						if (scope?.runDir && execution.node.kind === "TypeScriptNode") {
+							await withNodeDirectories(scope.runDir, scope.scratchDir, () =>
+								executeNode(execution),
+							);
+						} else await executeNode(execution);
+					} finally {
+						unbind();
+					}
 				} catch (error) {
 					// A failure inside a parallel branch ends that branch; anything else stops every lane.
 					const inBranch = branchNodes.has(execution.node.graph_node_id) &&
@@ -776,6 +794,20 @@ async function runFlowRunLoop(
 						unchanged = beforeExecution !== undefined && readLatestEventSeqSync(deps.db) === beforeExecution;
 					} catch { /* Preserve the execution outcome and always release inFlight. */ }
 					if (unchanged) await yieldToEventLoop(0);
+					if (deps.scratchManager) {
+						try {
+							const row = deps.db.sqlite
+								.prepare("SELECT status FROM node_runs WHERE node_run_id=?")
+								.get(execution.nodeRunId) as { status: string } | undefined;
+							if (row && TERMINAL_NODE_RUN_STATUSES.has(row.status)) {
+								deps.scratchManager.endScope(
+									nodeRunScratchScopeKey(execution.nodeRunId),
+								);
+							}
+						} catch {
+							// Best effort: DB may be closing; Session close runs disposeAll().
+						}
+					}
 					inFlight.delete(execution.nodeRunId);
 					notifyAINodeLaneProgress(deps.db);
 					advanceFlowRunProgress(progress);
@@ -836,6 +868,14 @@ async function executeNode(input: NodeExecutionInput): Promise<void> {
 	if (node.kind === "OutputNode") {
 		const source = input.incoming.at(-1);
 		if (!source) throw new Error("OutputNode requires one producer result.");
+		if (node.config.subgraph_return) {
+			publishNodeResult(deps.db, {
+				node_run_id: input.nodeRunId,
+				value: source.value,
+				created_at: input.now(),
+			});
+			return;
+		}
 		publishOutputNode(deps.db, {
 			output_node_run_id: input.nodeRunId,
 			producer_node_run_id: readNodeResultOwner(
@@ -895,7 +935,7 @@ async function executeNode(input: NodeExecutionInput): Promise<void> {
 		await executeDirectToolNode({
 			...input,
 			...(node.kind === "ShellNode" && node.config.reads_variables?.length
-				? { shellVariables: readFlowRunVariableValues(input.deps.db, input.flowRunId, new Set(node.config.reads_variables)) }
+				? { shellVariables: readScopedFlowRunVariableValues(input.deps.db, input.flowRunId, node, new Set(node.config.reads_variables)) }
 				: {}),
 		}, node);
 		return;
@@ -926,22 +966,31 @@ function policyDecisionForNode(
 		);
 	}
 	if (node.kind === "TypeScriptNode") {
+		const visibleDecls = visibleVariablesForNode(node, graph.contract.variables).map(
+			({ localName, type }) => ({ name: localName, type }),
+		);
 		const readNames = configuredVariableNames(
 			node.config.reads_variables,
-			graph.contract.variables,
+			visibleDecls,
 		);
-		const writeNames = configuredVariableNames(
-			node.config.writes_variables,
-			graph.contract.variables,
-		);
+		const writeNames =
+			node.subgraph_boundary?.role === "enter"
+				? []
+				: node.subgraph_boundary?.role === "exit" && !node.subgraph_boundary.has_receive
+					? []
+					: configuredVariableNames(
+							node.config.writes_variables,
+							visibleDecls,
+						);
 		return combinedTypeScriptPolicyDecision(context, {
 			readNames,
 			writeNames,
 		});
 	}
 	if (node.kind === "DecisionNode") {
+		const visibleDecls = visibleVariablesForNode(node, graph.contract.variables);
 		return combinedTypeScriptPolicyDecision(context, {
-			readNames: graph.contract.variables.map((variable) => variable.name),
+			readNames: visibleDecls.map((variable) => variable.localName),
 			writeNames: [],
 		});
 	}
@@ -1034,6 +1083,9 @@ function resolvePolicy(
 	now: () => string,
 ) {
 	return (deps.policyResolver ?? resolveNodeAbilityPolicy)({
+		...(node.inherited_ability_requests?.length
+			? { inheritedGuardPolicies: node.inherited_ability_requests }
+			: {}),
 		nodeGuardPolicy: node.ability_request,
 		nodeKind: node.kind,
 		graphNodeId: node.graph_node_id,

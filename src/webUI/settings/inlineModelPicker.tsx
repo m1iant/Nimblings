@@ -21,7 +21,8 @@ import {
 	MODEL_REASONING_EFFORTS,
 	modelDisplayName,
 } from "../../core";
-import { ModelSelector } from "./modelSelector";
+import { ModelSelector, type ModelAliasOption } from "./modelSelector";
+import { useProviderCatalogState } from "./useProviderCatalog";
 import {
 	changeModelSelection,
 	ModelSelectionRequestError,
@@ -84,9 +85,70 @@ export function InlineModelPicker(props: {
 						control: undefined,
 					};
 	const control = selection.control;
-	const effortUnsupported = selection.provider_id === "anthropic";
-	const savedUnsupportedEffort = effortUnsupported && control?.reasoning_effort !== null && control?.reasoning_effort !== undefined;
 	const [open, setOpen] = useState(false);
+	const [draftProvider, setDraftProvider] = useState<string | null>(null);
+	const { catalog, providers, aliases } = useProviderCatalogState(open);
+	const activeProviderId = draftProvider ?? selection.provider_id;
+	const providerOptions = useMemo(() => {
+		const list = providers.filter(
+			(entry) =>
+				entry.auth_status !== "not_set" ||
+				entry.models.length > 0 ||
+				entry.id === selection.provider_id ||
+				entry.id === control?.inherited.provider_id,
+		);
+		const ids = new Set(list.map((entry) => entry.id));
+		const extras: { id: string; label: string }[] = [];
+		for (const fallbackId of [control?.inherited.provider_id, selection.provider_id]) {
+			if (fallbackId && !ids.has(fallbackId)) {
+				ids.add(fallbackId);
+				extras.push({ id: fallbackId, label: fallbackId });
+			}
+		}
+		return [
+			...list.map((entry) => ({
+				id: entry.id,
+				label: entry.label && entry.label !== entry.id ? `${entry.label} (${entry.id})` : entry.id,
+			})),
+			...extras,
+		];
+	}, [providers, selection.provider_id, control?.inherited.provider_id]);
+	const catalogModels = activeProviderId
+		? catalog[activeProviderId]?.models
+		: undefined;
+	const modelOptions =
+		catalogModels && catalogModels.length > 0
+			? catalogModels
+			: modelPresetsForProvider(activeProviderId);
+	const visibleAliases = useMemo(
+		() =>
+			activeProviderId
+				? aliases.filter((alias) => alias.provider_id === activeProviderId)
+				: aliases,
+		[aliases, activeProviderId],
+	);
+	const activeModelMeta = !draftProvider && selection.model_id
+		? catalogModels?.find((m) => m.value === selection.model_id)
+		: undefined;
+	const advertisedEfforts = draftProvider
+		? undefined
+		: (selection.supported_reasoning_efforts ??
+			activeModelMeta?.supported_reasoning_efforts);
+	const advertisedDefaultEffort = draftProvider
+		? undefined
+		: (selection.default_reasoning_effort ??
+			activeModelMeta?.default_reasoning_effort);
+	const effortOptions: readonly string[] =
+		advertisedEfforts ?? MODEL_REASONING_EFFORTS;
+	const effortUnsupported =
+		advertisedEfforts !== undefined && advertisedEfforts.length === 0;
+	const savedUnsupportedEffort = Boolean(
+		!draftProvider &&
+			control?.reasoning_effort &&
+			(effortUnsupported ||
+				(advertisedEfforts !== undefined &&
+					!advertisedEfforts.includes(control.reasoning_effort))),
+	);
 	const [error, setError] = useState<string | null>(null);
 	const [custom, setCustom] = useState<string | null>(null);
 	const [position, setPosition] = useState({ top: 12, left: 12, width: 330 });
@@ -104,6 +166,7 @@ export function InlineModelPicker(props: {
 		onSuccess: (confirmed) => {
 			client.setQueryData(key, confirmed);
 			setCustom(null);
+			setDraftProvider(null);
 			void refresh();
 		},
 		onError: (caught) => {
@@ -115,6 +178,8 @@ export function InlineModelPicker(props: {
 	});
 	const close = (restoreFocus = false) => {
 		setOpen(false);
+		setDraftProvider(null);
+		setCustom(null);
 		if (restoreFocus) trigger.current?.focus();
 	};
 	useLayoutEffect(() => {
@@ -123,7 +188,7 @@ export function InlineModelPicker(props: {
 			const anchor = trigger.current?.getBoundingClientRect();
 			if (!anchor) return;
 			const width = Math.min(330, window.innerWidth - 24);
-			const height = panel.current?.offsetHeight ?? 320;
+			const height = panel.current?.offsetHeight ?? 360;
 			setPosition({
 				width,
 				left: Math.max(
@@ -150,6 +215,7 @@ export function InlineModelPicker(props: {
 	useEffect(() => {
 		if (!open) {
 			focused.current = false;
+			setDraftProvider(null);
 			return;
 		}
 		if (!focused.current) {
@@ -163,15 +229,22 @@ export function InlineModelPicker(props: {
 			if (
 				event.target instanceof Node &&
 				!panel.current?.contains(event.target) &&
-				!trigger.current?.contains(event.target)
-			)
+				!trigger.current?.contains(event.target) &&
+				!(
+					event.target instanceof Element &&
+					event.target.closest("[data-model-combobox-menu]")
+				)
+			) {
 				setOpen(false);
+				setDraftProvider(null);
+			}
 		};
 		const dismissOnEscape = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
+			if (event.key === "Escape" && !event.defaultPrevented) {
 				event.preventDefault();
 				event.stopPropagation();
 				setOpen(false);
+				setDraftProvider(null);
 				trigger.current?.focus();
 			}
 		};
@@ -196,15 +269,58 @@ export function InlineModelPicker(props: {
 				?.focus();
 	}, [open, disabled]);
 	const commit = (
-		patch: Partial<Pick<ModelSelectionChange, "model_id" | "reasoning_effort">>,
+		patch: Partial<
+			Pick<ModelSelectionChange, "provider_id" | "model_id" | "reasoning_effort">
+		>,
 	) => {
 		if (disabled || !control) return;
 		setError(null);
+		const currentProviderOverride = control.provider_id ?? null;
+		const nextProviderOverride =
+			patch.provider_id !== undefined ? patch.provider_id : currentProviderOverride;
 		mutation.mutate({
 			expected_revision: control.revision,
+			...(nextProviderOverride !== null || patch.provider_id !== undefined
+				? { provider_id: nextProviderOverride }
+				: {}),
 			model_id: control.model_id,
 			reasoning_effort: control.reasoning_effort,
 			...patch,
+		});
+	};
+	const commitModelForActiveProvider = (
+		nextModelId: string | null,
+		explicitProvider?: string | null,
+	) => {
+		if (!control) return;
+		const providerOverride =
+			explicitProvider !== undefined
+				? explicitProvider
+				: draftProvider !== null
+					? draftProvider === control.inherited.provider_id
+						? null
+						: draftProvider
+					: (control.provider_id ?? null);
+		const targetProviderId = providerOverride ?? control.inherited.provider_id;
+		const effectiveModelId = nextModelId ?? control.inherited.model_id;
+		const targetCatalog = targetProviderId
+			? catalog[targetProviderId]?.models
+			: undefined;
+		const nextSupported = effectiveModelId
+			? targetCatalog?.find((m) => m.value === effectiveModelId)
+					?.supported_reasoning_efforts
+			: undefined;
+		const clearEffort = Boolean(
+			control.reasoning_effort &&
+				nextSupported !== undefined &&
+				!nextSupported.includes(control.reasoning_effort),
+		);
+		commit({
+			...(providerOverride !== (control.provider_id ?? null)
+				? { provider_id: providerOverride }
+				: {}),
+			model_id: nextModelId,
+			...(clearEffort ? { reasoning_effort: null } : {}),
 		});
 	};
 	const commitCustom = () => {
@@ -213,19 +329,58 @@ export function InlineModelPicker(props: {
 			setError("Enter a model ID or select Inherit.");
 			return;
 		}
-		commit({ model_id: value });
+		commitModelForActiveProvider(value);
 	};
+	const handleProviderChange = (value: string) => {
+		if (!control) return;
+		setError(null);
+		setCustom(null);
+		if (value === "inherit") {
+			setDraftProvider(null);
+			commit({
+				provider_id: null,
+				model_id: null,
+				reasoning_effort: null,
+			});
+			return;
+		}
+		if (value === control.inherited.provider_id) {
+			setDraftProvider(null);
+			if (control.provider_id) {
+				commit({
+					provider_id: null,
+					model_id: null,
+					reasoning_effort: null,
+				});
+			}
+			return;
+		}
+		setDraftProvider(value);
+	};
+	const handleSelectAlias = (alias: ModelAliasOption) => {
+		if (!control) return;
+		setCustom(null);
+		const providerOverride =
+			alias.provider_id === control.inherited.provider_id
+				? null
+				: alias.provider_id;
+		commitModelForActiveProvider(alias.model_id, providerOverride);
+	};
+	const providerSelectValue =
+		draftProvider ?? control?.provider_id ?? "inherit";
+	const needsModelForDraftProvider =
+		draftProvider !== null && draftProvider !== selection.provider_id;
 	return (
 		<>
 			<button
 				ref={trigger}
 				type="button"
 				className={`agent-model-badge agent-model-trigger${props.compact ? " is-compact" : ""}`}
-				aria-label="Change model and reasoning effort for this conversation"
+				aria-label="Change provider, model and reasoning effort for this conversation"
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				aria-controls={open ? dialogId : undefined}
-				title={`${selection.provider_id ?? "Provider unavailable"} / ${selection.model_id ?? "Model unavailable"} · Effort: ${selection.effort_source === "unavailable" ? "Unavailable" : selection.reasoning_effort ? effortDisplayName(selection.reasoning_effort) : "Provider default"}. Changes apply to this conversation's next model request.`}
+				title={`${selection.provider_id ?? "Provider unavailable"} / ${selection.model_id ?? "Model unavailable"} · Effort: ${selection.effort_source === "unavailable" ? "Unavailable" : selection.reasoning_effort ? effortDisplayName(selection.reasoning_effort) : selection.supported_reasoning_efforts?.length === 0 ? "Unsupported" : selection.default_reasoning_effort ? `Default (${effortDisplayName(selection.default_reasoning_effort)})` : "Provider default"}. Changes apply to this conversation's next model request.`}
 				onClick={(event) => {
 					event.stopPropagation();
 					setOpen(!open);
@@ -240,7 +395,7 @@ export function InlineModelPicker(props: {
 							ref={panel}
 							id={dialogId}
 							role="dialog"
-							aria-label="Model and reasoning effort"
+							aria-label="Provider, model and reasoning effort"
 							tabIndex={-1}
 							className="inline-model-picker"
 							style={position}
@@ -255,7 +410,7 @@ export function InlineModelPicker(props: {
 							}}
 						>
 							<header>
-								<strong>Model and reasoning effort</strong>
+								<strong>Provider, model &amp; effort</strong>
 								<button
 									type="button"
 									className="text-button"
@@ -269,23 +424,66 @@ export function InlineModelPicker(props: {
 								This conversation only. Changes apply to the next request,
 								including this task's next step. The current response continues.
 							</p>
+							<label htmlFor={`${dialogId}-provider`}>Provider</label>
+							<select
+								id={`${dialogId}-provider`}
+								aria-label="Conversation provider"
+								value={providerSelectValue}
+								disabled={disabled}
+								onChange={(event) => handleProviderChange(event.target.value)}
+							>
+								<option value="inherit">
+									Inherit ({control?.inherited.provider_id ?? "Unavailable"})
+								</option>
+								{providerOptions.map((provider) => (
+									<option key={provider.id} value={provider.id}>
+										{provider.label}
+									</option>
+								))}
+							</select>
 							<label htmlFor={`${dialogId}-model`}>Model</label>
 							<ModelSelector
+								key={activeProviderId ?? "none"}
 								id={`${dialogId}-model`}
 								label="Conversation model"
-								value={custom ?? control?.model_id ?? "inherit"}
-								options={modelPresetsForProvider(selection.provider_id)}
-								emptyValue="inherit"
-								emptyLabel={`Inherit (${control?.inherited.model_id ? modelDisplayName(control.inherited.model_id) : "Unavailable"})`}
+								value={
+									custom ??
+									(needsModelForDraftProvider
+										? ""
+										: (control?.model_id ?? "inherit"))
+								}
+								options={modelOptions}
+								aliases={visibleAliases}
+								onSelectAlias={handleSelectAlias}
+								emptyValue={needsModelForDraftProvider ? undefined : "inherit"}
+								emptyLabel={
+									needsModelForDraftProvider
+										? undefined
+										: `Inherit (${control?.inherited.model_id ? modelDisplayName(control.inherited.model_id) : "Unavailable"})`
+								}
+								placeholder={
+									needsModelForDraftProvider
+										? `Select a model for ${draftProvider}…`
+										: undefined
+								}
 								disabled={disabled || savedUnsupportedEffort}
 								onChange={(value) => setCustom(value)}
 								onPresetChange={(value) => {
 									setCustom(null);
-									commit({ model_id: value === "inherit" ? null : value });
+									const nextModelId = value === "inherit" ? null : value;
+									commitModelForActiveProvider(nextModelId);
 								}}
-								onCustomStart={() => setCustom(control?.model_id ?? "")}
+								onCustomStart={() =>
+									setCustom(needsModelForDraftProvider ? "" : (control?.model_id ?? ""))
+								}
 								resetCustom={custom === null}
 							/>
+							{needsModelForDraftProvider ? (
+								<p className="muted">
+									Choose a model from <strong>{draftProvider}</strong> to apply
+									the provider change.
+								</p>
+							) : null}
 							{custom !== null ? (
 								<button
 									type="button"
@@ -301,7 +499,11 @@ export function InlineModelPicker(props: {
 								id={`${dialogId}-effort`}
 								aria-label="Conversation reasoning effort"
 								value={control?.reasoning_effort ?? "inherit"}
-								disabled={disabled || (effortUnsupported && !savedUnsupportedEffort)}
+								disabled={
+									disabled ||
+									needsModelForDraftProvider ||
+									(effortUnsupported && !savedUnsupportedEffort)
+								}
 								onChange={(event) =>
 									commit({
 										reasoning_effort:
@@ -318,11 +520,13 @@ export function InlineModelPicker(props: {
 										? "Unavailable"
 										: control.inherited.reasoning_effort
 											? effortDisplayName(control.inherited.reasoning_effort)
-											: "Provider default"}
+											: advertisedDefaultEffort
+												? `Provider default: ${effortDisplayName(advertisedDefaultEffort)}`
+												: "Provider default"}
 									)
 								</option>
 								{savedUnsupportedEffort ? <option value={control?.reasoning_effort ?? ""} disabled>Saved override: {effortDisplayName(control?.reasoning_effort ?? "")} (unused)</option> : null}
-								{!effortUnsupported ? MODEL_REASONING_EFFORTS.map((effort) => (
+								{!effortUnsupported ? effortOptions.map((effort) => (
 									<option key={effort} value={effort}>
 										{effortDisplayName(effort)}
 									</option>
@@ -330,14 +534,10 @@ export function InlineModelPicker(props: {
 							</select>
 							{effortUnsupported ? (
 								<p className="muted">
-									This provider does not support reasoning effort overrides.
-									{savedUnsupportedEffort ? " Select Inherit to clear the previous provider's saved effort before changing the model." : ""}
+									This model does not support reasoning effort overrides.
+									{savedUnsupportedEffort ? " Select Inherit to clear the previous model's saved effort before changing the model." : ""}
 								</p>
 							) : null}
-							<p className="muted">
-								Provider: {selection.provider_id ?? "Unavailable"}. Custom IDs
-								must be supported by this provider.
-							</p>
 							{pending ? <p role="status">Saving selection…</p> : null}
 							{query.isFetching && !pending ? (
 								<p role="status">Loading current selection…</p>

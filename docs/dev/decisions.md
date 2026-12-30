@@ -31,6 +31,11 @@ new decision. For the code paths that implement them, see the
 - **Node roles.** ShellNode runs an existing command. Ad-hoc logic goes into
   a TypeScriptNode. A Decision stays simple.
 - **Variables hold small state.** Detailed material goes into files.
+- **Storage boundaries.**
+  - User deliverables belong in the project's normal directories, never under `.nimblings/`.
+  - Project `.nimblings/` holds only project-level definitions (`project.json`, `graphTemplates/`, `teammates/`, `skills/`) and gitignored local overrides (`project.local.json`, `graphTemplates.local/`, `teammates.local/`, `skills.local/`). Ordinary file tools do not write `.nimblings/`, ordinary project search skips it, and project files never store plaintext secrets.
+  - User runtime state (`config.json`, `0600` `credentials.json`, global `skills/`, `workspaces/index.json`, and `workspaces/<workspace-id>/{sessions,artifacts/<session-id>,input-uploads,playwright.json}`) lives under `NIMBLINGS_HOME` (default `~/.nimblings/`).
+  - Disposable scratch (`@scratch/`), pre-truncation shell output (`spill/`), and per-node execution views (`@run/in/`, `@run/out/`) live in host-managed temporary directories; cross-node durable evidence lives only in immutable Artifacts.
 - **Queued messages do not change behaviour.** A message waiting in a queue
   does not release, background or interrupt anything.
 - **Foreground and background** are the only names for the two modes, in

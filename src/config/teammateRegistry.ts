@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { ensureNimblingsGitignore } from "./nimblingsGitignore";
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { sortedJson } from "../core";
@@ -146,40 +147,10 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 	async load(projectRoot: string): Promise<TeammateRegistrySnapshot> {
 		const root = this.teammateRoot(projectRoot);
 		const diagnostics: ConfigDiagnostic[] = [];
-		const teammates: TeammateDefinition[] = [];
-		let entries: string[] = [];
-		try {
-			entries = (await readdir(root, { withFileTypes: true }))
-				.filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-				.map((entry) => entry.name)
-				.sort((left, right) => left.localeCompare(right));
-		} catch {
-			entries = [];
-		}
-
-		for (const entry of entries) {
-			const filePath = join(root, entry);
-			const parsed = parseTeammateDefinitionFile({
-				projectRoot,
-				filePath,
-				text: await readFile(filePath, "utf8"),
-			});
-			diagnostics.push(...parsed.diagnostics);
-			if (parsed.ok) teammates.push(parsed.definition);
-		}
-
-		const byId = new Map<string, TeammateDefinition>();
-		for (const teammate of teammates) {
-			if (byId.has(teammate.id)) {
-				diagnostics.push({
-					code: "teammate.id.duplicate",
-					message: `Duplicate Teammate id: ${teammate.id}`,
-					path: teammate.sourcePath,
-					teammate_id: teammate.id,
-				});
-				continue;
-			}
-			byId.set(teammate.id, teammate);
+		const byId = await this.loadLayer(projectRoot, root, diagnostics);
+		if (!this.input.teammateRoot) {
+			const local = await this.loadLayer(projectRoot, `${root}.local`, diagnostics);
+			for (const [id, definition] of local) byId.set(id, definition);
 		}
 		const activeTeammates = [...byId.values()].sort((left, right) =>
 			left.id.localeCompare(right.id),
@@ -206,6 +177,47 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 			snapshotHash: snapshotHash(activeTeammates, diagnostics),
 			loadedAt: this.input.now?.() ?? new Date().toISOString(),
 		};
+	}
+
+	private async loadLayer(projectRoot: string, root: string, diagnostics: ConfigDiagnostic[]) {
+		const teammates: TeammateDefinition[] = [];
+		let entries: string[];
+		try {
+			if (!(await lstat(root)).isDirectory()) throw new Error("Unsafe teammate directory.");
+			entries = (await readdir(root, { withFileTypes: true }))
+				.filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+				.map((entry) => entry.name)
+				.sort((left, right) => left.localeCompare(right));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			return new Map<string, TeammateDefinition>();
+		}
+
+		for (const entry of entries) {
+			const filePath = join(root, entry);
+			const parsed = parseTeammateDefinitionFile({
+				projectRoot,
+				filePath,
+				text: await readFile(filePath, "utf8"),
+			});
+			diagnostics.push(...parsed.diagnostics);
+			if (parsed.ok) teammates.push(parsed.definition);
+		}
+
+		const byId = new Map<string, TeammateDefinition>();
+		for (const teammate of teammates) {
+			if (byId.has(teammate.id)) {
+				diagnostics.push({
+					code: "teammate.id.duplicate",
+					message: `Duplicate Teammate id: ${teammate.id}`,
+					path: teammate.sourcePath,
+					teammate_id: teammate.id,
+				});
+				continue;
+			}
+			byId.set(teammate.id, teammate);
+		}
+		return byId;
 	}
 
 	async list(projectRoot: string): Promise<TeammateDefinition[]> {
@@ -265,7 +277,7 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 		}
 		assertWritableTeammateAbilityRequest(validated.definition);
 		assertUniqueTeammateName(before, validated.definition);
-		await writeTeammateFile(
+		await this.writeTeammateFile(
 			filePath,
 			formatTeammateDefinitionFile({ definition: validated.definition }),
 			true,
@@ -284,7 +296,7 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 
 	private async updateUnlocked(
 		input: TeammateUpdateInput,
-		ctx: TeammateMutationContext,
+		_ctx: TeammateMutationContext,
 	): Promise<TeammateDefinition> {
 		assertIconMeaning(input.patch.iconMeaning);
 		const before = await this.load(input.projectRoot);
@@ -310,7 +322,7 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 			throw registryErrorFromDiagnostics(validated.diagnostics);
 		assertWritableTeammateAbilityRequest(validated.definition);
 		assertUniqueTeammateName(before, validated.definition);
-		await writeTeammateFile(
+		await this.writeTeammateFile(
 			existing.sourcePath,
 			formatTeammateDefinitionFile({ definition: validated.definition }),
 		);
@@ -330,17 +342,18 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 
 	private async deleteUnlocked(
 		input: { projectRoot: string; id: string },
-		ctx: TeammateMutationContext,
+		_ctx: TeammateMutationContext,
 	): Promise<void> {
 		const before = await this.load(input.projectRoot);
 		const existing = before.byId.get(input.id);
 		if (!existing) throw registryError("teammate.not_found", input.id);
+		await this.checkExistingFile(existing.sourcePath);
 		await unlink(existing.sourcePath);
 	}
 
 	async refresh(
 		input: { projectRoot: string; mode: "read_only_diagnostics" | "mutating" },
-		ctx: TeammateMutationContext,
+		_ctx: TeammateMutationContext,
 	): Promise<TeammateRegistrySnapshot> {
 		return this.load(input.projectRoot);
 	}
@@ -376,6 +389,24 @@ class FileBackedTeammateRegistry implements TeammateRegistry {
 		return hasErrors
 			? { ok: false, diagnostics }
 			: { ok: true, refs, diagnostics };
+	}
+
+	private async writeTeammateFile(path: string, text: string, creating = false): Promise<void> {
+		if (!this.input.teammateRoot) ensureNimblingsGitignore(dirname(dirname(path)));
+		await mkdir(dirname(path), { recursive: true });
+		if (!(await lstat(dirname(path))).isDirectory()) throw new Error("Unsafe teammate directory.");
+		if (!creating) await this.checkExistingFile(path);
+		await writeFile(path, text, { encoding: "utf8", flag: creating ? "wx" : "w" });
+	}
+
+	private async checkExistingFile(path: string) {
+		if (!this.input.teammateRoot && !(await lstat(dirname(dirname(path)))).isDirectory()) {
+			throw new Error("Unsafe .nimblings directory.");
+		}
+		const info = await lstat(path);
+		if (!(await lstat(dirname(path))).isDirectory() || !info.isFile() || info.nlink !== 1) {
+			throw new Error("Unsafe teammate file.");
+		}
 	}
 
 	private teammateRoot(projectRoot: string): string {
@@ -418,16 +449,6 @@ function nextTeammateUi(
 		(teammateIconMeaning(current) === patch.iconMeaning && !used.has(current)));
 	ui.icon = keep ? current : pickTeammateIcon({ teammateId: existing.id, meaning: patch.iconMeaning, used });
 	return ui;
-}
-
-async function writeTeammateFile(
-	path: string,
-	text: string,
-	creating = false,
-): Promise<void> {
-	await mkdir(dirname(path), { recursive: true });
-	// A malformed authored definition must never be silently replaced by Create.
-	await writeFile(path, text, { encoding: "utf8", flag: creating ? "wx" : "w" });
 }
 
 function generatedTeammateId(

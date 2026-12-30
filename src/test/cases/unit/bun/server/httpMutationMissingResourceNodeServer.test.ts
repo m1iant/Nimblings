@@ -1,3 +1,4 @@
+import { resolveSessionDbRef } from "../../../../../storage";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -106,7 +107,7 @@ function createContext(): AppServerContext {
 			session: {
 				session_id: "session_app_server",
 				project_root: "/tmp/nimblings-project",
-				db_path: "/tmp/nimblings-project/.nimblings/sessions/session.sqlite",
+				db_path: resolveSessionDbRef({ project_root: "/tmp/nimblings-project", session_id: "session_app_server" }).db_path,
 			},
 		},
 	} as AppServerContext;
@@ -135,7 +136,7 @@ function expectMissingMutationRedacted(serialized: string): void {
 		"project_root",
 		"db_path",
 		"/tmp/nimblings-project",
-		".nimblings/sessions/session.sqlite",
+		"sessions/session_app_server.sqlite",
 	]) {
 		expect(serialized).not.toContain(forbidden);
 	}

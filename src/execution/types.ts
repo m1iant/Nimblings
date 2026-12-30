@@ -15,6 +15,7 @@ import { DurableModelCallIntentionalYieldError } from "../model";
 import type { TeammateIdleRuntime, SessionDbHandle } from "../storage";
 import type {
 	ManagedShellProcessSnapshot,
+	ScratchDirectoryManager,
 	ShellSupervisorStopResult,
 	ToolInvocationService,
 	ToolTerminalPersistenceCleanupFailureCode,
@@ -84,6 +85,7 @@ export type ExecutionServicesDeps = {
 	teammateGraphRefValidator?: TeammateGraphRefValidator;
 	teammateRegistry?: TeammateRegistry;
 	shellProcessController?: FlowRunShellProcessController;
+	scratchManager?: ScratchDirectoryManager;
 	/**
 	 * What only the host's memory knows (the processes it still holds), read fresh by every FlowRun-creating entry for its
 	 * Teammate idle check. Left out, no process counts as held.
@@ -219,6 +221,11 @@ export type TeammateGraphRefAdmissionResult =
 			code: "teammate_refs_missing";
 			message: string;
 			issues: TeammateGraphRefAdmissionIssue[];
+	  }
+	| {
+			ok: false;
+			code: "graph_capability_unsupported";
+			message: string;
 	  };
 
 export type GraphVersionRunAdmissionRejection =

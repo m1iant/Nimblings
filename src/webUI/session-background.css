@@ -1,11 +1,17 @@
-.tree-row.background-work-row { align-items: flex-start; gap: 6px; padding: 7px 4px 7px 16px; }
-.background-work-row > .tree-kind-icon { flex: none; margin-top: 3px; }
+.tree-row.background-work-row { align-items: flex-start; gap: 6px; padding: 6px 6px 6px 14px; }
+.tree-row.background-work-row.background-work-history { padding: 4px 6px 4px 14px; opacity: 0.88; }
+.tree-row.background-work-row.background-work-history:hover { opacity: 1; }
+.background-work-row > .tree-kind-icon { flex: none; margin-top: 3px; color: var(--color-muted); }
 .background-work-copy { flex: 1; min-width: 0; }
 .background-work-row .background-work-title { display: block; width: 100%; min-width: 0; padding: 0; text-align: left; font: inherit; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.background-work-state { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
-.background-work-detail { display: block; margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.background-work-meta { display: flex; flex-wrap: wrap; gap: 0 8px; }
-.background-work-owner { margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.background-work-row.background-work-history .background-work-title { font-size: 12px; color: var(--color-ink-soft); }
+.background-work-state { display: block; margin-top: 1px; color: var(--color-muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+.background-work-detail { display: block; margin-top: 1px; color: var(--color-muted); font-size: 11px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.background-work-meta { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.background-work-row.background-work-history .background-work-meta { flex-wrap: nowrap; overflow: hidden; }
+.background-work-row.background-work-history .background-work-state,
+.background-work-row.background-work-history .background-work-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.background-work-owner { margin-top: 1px; color: var(--color-muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .background-row-action, .background-work-row > .tree-row-stop, .background-work-row > .tree-flow-stop-control { flex: none; margin-top: 1px; max-width: 76px; }
 .background-work-row .background-row-action { white-space: normal; text-align: left; }
 .background-work-row > button.background-row-action { max-width: none; white-space: nowrap; }
@@ -25,7 +31,7 @@
 .background-summary-parts > button { text-align: left; white-space: normal; }
 .background-summary-choices { margin-top: 6px; }
 .background-summary-choices ul { margin: 4px 0; padding-left: 16px; }
-.session-tree-content { position: relative; padding-left: 12px; isolation: isolate; }
+.session-tree-content { position: relative; padding-left: 4px; isolation: isolate; }
 .session-background-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; fill: none; stroke: var(--accent); stroke-width: 1; }
 .session-background-links path { vector-effect: non-scaling-stroke; }
 .conversation-tool-focus-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; font-size: 12px; color: var(--color-muted); }

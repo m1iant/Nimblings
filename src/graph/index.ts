@@ -11,6 +11,24 @@ export {
 	compileGraph,
 } from "./compile";
 export {
+	allocateDeterministicNodeId,
+	allocateScopedVariableName,
+	expandGraphCalls,
+	MAX_EXPANDED_GRAPH_NODES,
+	MAX_GRAPH_CALL_DEPTH,
+	type ExpandSubgraphsResult,
+	type ResolvedSubgraphTarget,
+	type SubgraphResolutionCapability,
+} from "./subgraph/expand";
+export {
+	isScopedSubgraphStorageVariable,
+	projectVariableSnapshotForNode,
+	resolveStorageVariableName,
+	SCOPED_SUBGRAPH_VARIABLE_PREFIX,
+	type ScopedVariableDecl,
+	visibleVariablesForNode,
+} from "./subgraph/variableScope";
+export {
 	GRAPH_FORCE_HINT_CODES,
 	type GraphDiagnostic,
 	type GraphDiagnosticCode,
@@ -32,12 +50,18 @@ export {
 	type EdgeCondition,
 	type GraphIdentity,
 	type GraphContract,
+	type GraphCallNode,
+	type GraphCallNodeConfig,
 	type GraphEdge,
 	type GraphExecutionProfile,
 	type GraphNode,
+	type GraphNodeSubgraphBoundary,
+	type GraphNodeSubgraphOrigin,
+	type GraphNodeSubgraphTargetVariable,
 	type GraphDefinition,
 	type GraphRevisionRequester,
 	type GraphSnapshotDocument,
+	type GraphSubgraphCallRecord,
 	type GraphTemplateSnapshot,
 	type GraphVariableDecl,
 	type GraphVariableType,

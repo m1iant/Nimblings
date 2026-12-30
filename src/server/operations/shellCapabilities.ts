@@ -1,4 +1,4 @@
-import type { ShellBackgroundWhat, ShellHandbackCapability } from "../../tools";
+import type { ScratchDirectoryManager, ShellBackgroundWhat, ShellHandbackCapability } from "../../tools";
 
 import {
 	createRealShellToolHandlers,
@@ -13,6 +13,7 @@ export function defaultManagedAsyncRealShellCapability(
 	defaultCwd?: string,
 	backgroundDenial?: (context: ToolExecutionContext, what?: ShellBackgroundWhat) => { code: string; message: string } | undefined,
 	handback?: ShellHandbackCapability,
+	scratchManager?: ScratchDirectoryManager,
 ): ToolRuntimeCapabilityInput {
 	return {
 		capability_id: "runtime.shell.default_real",
@@ -23,6 +24,7 @@ export function defaultManagedAsyncRealShellCapability(
 			defaultCwd,
 			...(backgroundDenial ? { backgroundDenial } : {}),
 			...(handback ? { handback } : {}),
+			...(scratchManager ? { scratchManager } : {}),
 		}),
 	};
 }

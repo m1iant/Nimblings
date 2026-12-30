@@ -4,10 +4,11 @@ import { dirname } from "node:path";
 import { z } from "zod";
 import { MODEL_REASONING_EFFORTS } from "../core";
 
-const modelId = z.string().trim().min(1).max(256).refine(value => Array.from(value).every(char => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127));
+const nonControlString = z.string().trim().min(1).max(256).refine(value => Array.from(value).every(char => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127));
 export const conversationModelSelectionPatchSchema = z.object({
 	expected_revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
-	model_id: modelId.nullable(),
+	provider_id: nonControlString.nullable().optional(),
+	model_id: nonControlString.nullable(),
 	reasoning_effort: z.enum(MODEL_REASONING_EFFORTS).nullable(),
 }).strict();
 export type ConversationModelSelectionPatch = z.infer<typeof conversationModelSelectionPatchSchema>;
@@ -34,11 +35,23 @@ export function writeConversationModelOverride(dbPath: string, conversationId: s
 	const file = readFile(dbPath);
 	const previous = (Object.hasOwn(file.conversations, conversationId) ? file.conversations[conversationId] : undefined)
 		?? { revision: 0, model_id: null, reasoning_effort: null };
+	const nextProviderId = validated.provider_id === undefined
+		? (previous.provider_id ?? null)
+		: validated.provider_id;
 	// Repeating an uncertain receipt is safe even if its original revision is stale.
-	if (previous.model_id === validated.model_id && previous.reasoning_effort === validated.reasoning_effort)
+	if (
+		(previous.provider_id ?? null) === nextProviderId &&
+		previous.model_id === validated.model_id &&
+		previous.reasoning_effort === validated.reasoning_effort
+	)
 		return { status: "ok", selection: previous };
 	if (previous.revision !== validated.expected_revision) return { status: "conflict", selection: previous };
-	const selection = { revision: previous.revision + 1, model_id: validated.model_id, reasoning_effort: validated.reasoning_effort };
+	const selection: ConversationModelOverride = {
+		revision: previous.revision + 1,
+		...(nextProviderId !== null ? { provider_id: nextProviderId } : {}),
+		model_id: validated.model_id,
+		reasoning_effort: validated.reasoning_effort,
+	};
 	Object.defineProperty(file.conversations, conversationId, { value: selection, enumerable: true, writable: true, configurable: true });
 	const path = conversationModelOverridePath(dbPath);
 	mkdirSync(dirname(path), { recursive: true });

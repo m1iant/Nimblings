@@ -79,7 +79,9 @@ function nodeFields(node: GraphNode): { ok: true; fields: Record<string, unknown
 	const fields: Record<string, unknown> = { kind };
 	for (const field of ["label", "description", "loop_label"] as const) if (rest[field] !== undefined) fields[field] = rest[field];
 	if (rest.teammate_ref) fields.teammate = rest.teammate_ref.teammateId;
-	const entries = Object.entries(config ?? {});
+	const entries = Object.entries(config ?? {}).filter(
+		([field]) => !(kind === "OutputNode" && field === "subgraph_return"),
+	);
 	for (const [field] of entries) if (!CONFIG_ORDER.includes(field)) return { ok: false, reason: `Node ${graphNodeId} sets config.${field}, which the source format does not hold.` };
 	for (const field of CONFIG_ORDER) {
 		const value = (config as Record<string, unknown> | undefined)?.[field];

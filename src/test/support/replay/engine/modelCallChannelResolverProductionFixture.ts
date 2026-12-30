@@ -2482,7 +2482,6 @@ async function openFixtureDb(root: string): Promise<SessionDbHandle> {
 	const opened = await openSessionDb({
 		session_id: SESSION_ID,
 		project_root: root,
-		state_dir: join(root, ".nimblings", "sessions"),
 	});
 	return opened.db;
 }

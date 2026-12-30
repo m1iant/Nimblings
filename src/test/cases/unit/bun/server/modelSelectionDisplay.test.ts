@@ -13,6 +13,7 @@ import {
 	resolveModelRuntimeConfig,
 	type AuthoredModelRuntimeConfig,
 } from "../../../../../config";
+import { clearRemoteModelLimits, mergeRemoteModelLimits } from "../../../../../core";
 import {
 	currentModelSelection,
 	readActorModelSelection,
@@ -373,7 +374,7 @@ describe("Current model selection read projections", () => {
 		},
 	);
 
-	it("uses each runtime's provider fallback and does not display unsupported Anthropic Teammate effort", async () => {
+	it("uses each runtime's provider fallback and displays Anthropic Teammate effort overrides", async () => {
 		const { db, registry } = await fixture();
 		const context = createProviderBackedCaptainGraphGeneratorAppServerContext({
 			sessionId: db.session.session_id,
@@ -399,8 +400,8 @@ describe("Current model selection read projections", () => {
 		).toMatchObject({
 			provider_id: "anthropic",
 			model_id: "custom-review-model",
-			reasoning_effort: null,
-			effort_source: "provider_default",
+			reasoning_effort: "xhigh",
+			effort_source: "teammate",
 		});
 	});
 
@@ -461,5 +462,95 @@ describe("Current model selection read projections", () => {
 			reasoning_effort: "high",
 			effort_source: "provider_configuration",
 		});
+	});
+
+	it("projects provider_default and role effort for custom openai_responses providers", async () => {
+		const { db } = await fixture();
+		const customDefault = createProviderBackedCaptainGraphGeneratorAppServerContext({
+			sessionId: db.session.session_id,
+			db,
+			shellRuntime: "disabled",
+			liveProviderCalls: false,
+			modelRuntimeConfig: runtimeConfig({
+				default_provider_id: "sample-gateway",
+				default_model_id: "sample/catalog/demo-gemini-pro",
+				custom_providers: [
+					{
+						id: "sample-gateway",
+						label: "Sample Gateway",
+						protocol: "openai_responses",
+						base_url: "https://gateway.example.com/v1",
+						auth_source: "api_key_env",
+						api_key_env: "SAMPLE_GATEWAY_API_KEY",
+					},
+				],
+				captain_graph_generator: {
+					provider_id: "sample-gateway",
+					model_id: "sample/catalog/demo-gemini-pro",
+				},
+				flow_runtime: {
+					provider_id: "sample-gateway",
+					model_id: "sample/catalog/demo-gemini-pro",
+					reasoning_effort: "high",
+				},
+			}),
+		});
+		expect(currentModelSelection(customDefault, "captain")).toMatchObject({
+			status: "available",
+			provider_id: "sample-gateway",
+			model_id: "sample/catalog/demo-gemini-pro",
+			reasoning_effort: null,
+			effort_source: "provider_default",
+		});
+		expect(currentModelSelection(customDefault, "captain").unavailable_reason).toBeUndefined();
+		expect(currentModelSelection(customDefault, "flow")).toMatchObject({
+			status: "available",
+			provider_id: "sample-gateway",
+			model_id: "sample/catalog/demo-gemini-pro",
+			reasoning_effort: "high",
+			effort_source: "role_configuration",
+		});
+
+		try {
+			mergeRemoteModelLimits([
+				{
+					model_id: "sample/catalog/demo-gemini-pro",
+					supports_reasoning_effort: true,
+					supported_reasoning_efforts: ["none", "low", "medium", "high", "xhigh"],
+					default_reasoning_effort: "medium",
+				},
+			]);
+			const withCatalog = createProviderBackedCaptainGraphGeneratorAppServerContext({
+				sessionId: db.session.session_id,
+				db,
+				shellRuntime: "disabled",
+				liveProviderCalls: false,
+				modelRuntimeConfig: runtimeConfig({
+					default_provider_id: "sample-gateway",
+					default_model_id: "sample/catalog/demo-gemini-pro",
+					custom_providers: [
+						{
+							id: "sample-gateway",
+							label: "Sample Gateway",
+							protocol: "openai_responses",
+							base_url: "https://gateway.example.com/v1",
+							auth_source: "api_key_env",
+							api_key_env: "SAMPLE_GATEWAY_API_KEY",
+						},
+					],
+					captain_graph_generator: {
+						provider_id: "sample-gateway",
+						model_id: "sample/catalog/demo-gemini-pro",
+					},
+				}),
+			});
+			expect(currentModelSelection(withCatalog, "captain")).toMatchObject({
+				effort_source: "provider_default",
+				supported_reasoning_efforts: ["none", "low", "medium", "high", "xhigh"],
+				default_reasoning_effort: "medium",
+			});
+		} finally {
+			clearRemoteModelLimits();
+		}
 	});
 });

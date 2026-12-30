@@ -16,6 +16,7 @@ import {
 } from "../../../core";
 import { createClientCommandId } from "../../data/commandClient";
 import type { InputImageUploadDTO } from "./conversationInputImageClient";
+import { conversationTransportFailure } from "./conversationInputTransport";
 
 type UploadOutcome =
 	| { ok: true; value: InputImageUploadDTO }
@@ -27,6 +28,13 @@ export type DraftImagePart = {
 	detail: InputImageDetail;
 } & (
 	| { source: "retained"; image: QueueEditImageDTO }
+	| {
+			source: "staged";
+			filename: string;
+			uploaded: InputImageUploadDTO;
+			status: "ready";
+			thumbnailUrl?: string;
+	  }
 	| ({ source: "upload"; file: File } & (
 			| { status: "uploading"; request: Promise<UploadOutcome> }
 			| { status: "ready"; uploaded: InputImageUploadDTO }
@@ -51,6 +59,9 @@ function textPart(text = ""): DraftTextPart {
 }
 export function createInputDraft(text = ""): InputDraft {
 	return { id: createClientCommandId(), parts: [textPart(text)] };
+}
+export function createInputDraftFromParts(parts: InputDraftPart[]): InputDraft {
+	return withTextSlots({ id: createClientCommandId(), parts });
 }
 function withTextSlots(draft: InputDraft): InputDraft {
 	const parts: InputDraftPart[] = [];
@@ -114,7 +125,11 @@ export function inputDraftSummary(
 		images.reduce(
 			(n, part) =>
 				n +
-				(part.source === "retained" ? part.image.size_bytes : part.file.size),
+				(part.source === "retained"
+					? part.image.size_bytes
+					: part.source === "staged"
+						? part.uploaded.size_bytes
+						: part.file.size),
 			0,
 		) > limits.maxInputImageBytes
 	)
@@ -125,6 +140,11 @@ export function inputDraftSummary(
 		error = "Input text must be no larger than 256 KiB.";
 	for (const part of images) {
 		if (error || part.source === "retained") continue;
+		if (part.source === "staged") {
+			if (Date.parse(part.uploaded.expires_at) <= now)
+				error = "An image upload expired. Remove it and select it again.";
+			continue;
+		}
 		if (part.status === "error") error = part.error;
 		else if (
 			part.status === "ready" &&
@@ -241,13 +261,52 @@ export function insertDraftImages(
 		],
 	});
 }
-export function removeDraftImage(draft: InputDraft, id: string): InputDraft {
-	return withTextSlots({
+export type DraftFocusTarget = { partId: string; offset: number };
+
+export function removeDraftImageWithCursor(
+	draft: InputDraft,
+	id: string,
+): { draft: InputDraft; focus?: DraftFocusTarget } {
+	const index = draft.parts.findIndex(
+		(part) => part.id === id && part.type === "image",
+	);
+	if (index < 0) return { draft };
+	const before = draft.parts[index - 1];
+	const after = draft.parts[index + 1];
+	if (before?.type === "text" && after?.type === "text") {
+		const merged: DraftTextPart = {
+			...before,
+			text: before.text + after.text,
+		};
+		return {
+			draft: withTextSlots({
+				...draft,
+				parts: [
+					...draft.parts.slice(0, index - 1),
+					merged,
+					...draft.parts.slice(index + 2),
+				],
+			}),
+			focus: { partId: merged.id, offset: before.text.length },
+		};
+	}
+	const next = withTextSlots({
 		...draft,
 		parts: draft.parts.filter(
 			(part) => part.id !== id || part.type !== "image",
 		),
 	});
+	const fallback =
+		before?.type === "text"
+			? { partId: before.id, offset: before.text.length }
+			: after?.type === "text"
+				? { partId: after.id, offset: 0 }
+				: undefined;
+	return { draft: next, focus: fallback };
+}
+
+export function removeDraftImage(draft: InputDraft, id: string): InputDraft {
+	return removeDraftImageWithCursor(draft, id).draft;
 }
 export function moveDraftImage(
 	draft: InputDraft,
@@ -309,10 +368,16 @@ export function beginDraftImageUpload(
 		.then(() => upload(file))
 		.then(
 			(value) => ({ ok: true as const, value }),
-			() => ({
-				ok: false as const,
-				error: "Image upload failed. Retry or select the image again.",
-			}),
+			(caught) => {
+				const failure = conversationTransportFailure(caught);
+				return {
+					ok: false as const,
+					error:
+						failure && failure.code !== "invalid_response"
+							? failure.message
+							: "Image upload failed. Retry or select the image again.",
+				};
+			},
 		);
 	return { ...base, status: "uploading", request };
 }

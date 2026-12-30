@@ -1,8 +1,35 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
 import {
+	closeSync,
+	constants,
+	existsSync,
+	fchmodSync,
+	fsyncSync,
+	lstatSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	renameSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fetchCodexModelCatalog, inspectCodexChatGptAuth, readCodexModelCatalogCache } from "../../codexAccount";
+import {
+	applyScopedCredentials,
 	decodeMcpServersEdit,
+	diskScopeRevisionsSync,
+	ensureNimblingsGitignore,
+	ensureWorkspaceId,
+	extractSecretsFromConfig,
+	filesShareIdentity,
+	findPlaintextSecrets,
+	hasUnsafeConfigSymlinkAncestor,
+	isScopedCredentialsEmpty,
+	mergeHydratedConfigLayers,
+	mergeUpdatedScopedCredentials,
+	readCredentialsFileSync,
 	resolveMcpServers,
 	loadProjectConfig,
 	type LoadProjectConfigResult,
@@ -10,11 +37,33 @@ import {
 	isConfigRecord,
 	mergeConfigRecords,
 	readLayeredConfig,
+	scopedCredentialsDigest,
+	stageCredentialsTempFile,
 	type ConfigFileInput,
 	SETTINGS_FIELDS,
 	resolveDefaultSkillPaths,
+	resolveProductModelRuntimeConfig,
+	type AuthoredModelRuntimeConfig,
+	validateCredentialsStoreRecord,
+	withCredentialsLock,
 } from "../../config";
+import { validateModelAndReasoningEffort } from "./modelSelection";
 import {
+	ANTHROPIC_MODEL_PRESETS,
+	OPENAI_MODEL_PRESETS,
+	mergeRemoteModelLimits,
+	replaceRemoteProviderModels,
+} from "../../core";
+import {
+	attachCapabilitiesToModelOption,
+	fetchLiteLlmCapabilities,
+	parseAnthropicModelsResponse,
+	toRemoteLimitsEntry,
+	type DiscoveredModelCapabilities,
+} from "./providerModelDiscovery";
+import {
+	type ProviderCatalogEntryDTO,
+	type ProviderCatalogModelDTO,
 	type SettingsFieldDTO,
 	type SettingsReadDTO,
 	type SettingsScope,
@@ -22,7 +71,8 @@ import {
 	type SettingsSaveDTO,
 } from "./settingsContracts";
 import {
-	diskRevision,
+	decodeCustomProvidersEdit,
+	decodeModelAliasesEdit,
 	getField,
 	resolvedSettingsValues,
 	safeFieldValue,
@@ -102,12 +152,16 @@ export type SettingsService = {
 	save(scope: SettingsScope, input: unknown): Promise<SettingsReadDTO>;
 	apply(input: unknown): Promise<SettingsReadDTO>;
 	reconnectMcp?(input: unknown): Promise<SettingsReadDTO>;
+	refreshProviders?(): Promise<SettingsReadDTO>;
+	warmupProviderCatalog?(): Promise<void>;
 };
 
 export async function createSettingsService(
 	input: ConfigFileInput & {
 		userHome?: string;
 		readEnv?: (name: string) => string | undefined;
+		fetchImpl?: typeof fetch;
+		commitRename?: (source: string, target: string) => void;
 		activeRevisions?: SettingsRevisions;
 		readMcpRuntime?: () => NonNullable<SettingsReadDTO["mcp_runtime"]>;
 		reconnectMcpRuntime?: (serverId: string, assertCurrent: () => void) => Promise<void>;
@@ -119,47 +173,519 @@ export async function createSettingsService(
 ): Promise<SettingsService> {
 	const projectRoot = resolve(input.projectRoot);
 	const paths = configFilePaths(input);
-	const readInput = {
+	const readInput: ConfigFileInput = {
 		...input,
-		globalConfigPath: paths.global,
-		configPath: paths.project,
+		...(input.globalConfigPath ? { globalConfigPath: paths.global } : {}),
+		...(input.configPath ? { configPath: paths.project } : {}),
+		...(input.projectLocalConfigPath
+			? { projectLocalConfigPath: paths.projectLocal }
+			: {}),
+		...(input.credentialsPath ? { credentialsPath: paths.credentials } : {}),
 	};
 	const initial = await readLayeredConfig(readInput);
 	let activeRevisions = input.activeRevisions ?? {
-		global: initial.global.revision,
-		project: initial.project.revision,
+		global: initial.revisions.global,
+		project: initial.revisions.project,
 	};
 	let applying = false;
 	const readEnv = input.readEnv ?? ((name: string) => process.env[name]);
 	let writeQueue = Promise.resolve();
-	async function read(): Promise<SettingsReadDTO> {
+	const providerModelsCache = new Map<
+		string,
+		{ cacheKey: string; fetchedAt: number; models: ProviderCatalogModelDTO[]; error?: string }
+	>();
+
+	// Keep credentials out of the cache. A changed identity also invalidates any
+	// in-flight result for the previous endpoint or account.
+	const catalogIdentities = new Map<string, string>();
+	const catalogTtlMs = 5 * 60_000;
+	function forgetCatalog(id: string) {
+		catalogIdentities.delete(id);
+		providerModelsCache.delete(id);
+		replaceRemoteProviderModels(id, []);
+	}
+	function catalogFor(id: string, key: string) {
+		const previous = catalogIdentities.get(id);
+		if (previous !== undefined && previous !== key) forgetCatalog(id);
+		catalogIdentities.set(id, key);
+		const cached = providerModelsCache.get(id);
+		return cached?.cacheKey === key ? cached : undefined;
+	}
+	function credentialKey(value: string | Buffer) {
+		return createHash("sha256").update(value).digest("hex");
+	}
+
+	function isTestEnv(): boolean {
+		return (
+			process.env.NODE_ENV === "test" ||
+			process.env.VITEST === "true" ||
+			process.argv.some((arg) => arg.includes("vitest"))
+		);
+	}
+
+	function mergeModelOptions(
+		primary: readonly ProviderCatalogModelDTO[],
+		fallback: readonly ProviderCatalogModelDTO[],
+	): ProviderCatalogModelDTO[] {
+		const seen = new Set<string>();
+		const out: ProviderCatalogModelDTO[] = [];
+		for (const item of [...primary, ...fallback]) {
+			if (!item.value || seen.has(item.value)) continue;
+			seen.add(item.value);
+			out.push(item);
+		}
+		return out;
+	}
+
+	async function fetchCodexModels(
+		forceRefresh = false,
+	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
+		if (isTestEnv()) return { models: [...OPENAI_MODEL_PRESETS] };
+		let cacheKey = "codex_oauth:unavailable";
+		try {
+			const status = inspectCodexChatGptAuth();
+			if (status.status === "ready") cacheKey = credentialKey(readFileSync(status.auth_file_path));
+		} catch {
+			// The catalog client handles missing or unreadable login state.
+		}
+		const cached = catalogFor("openai", cacheKey);
+		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return { models: cached.models };
+		}
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 15_000);
+		try {
+			const live = await fetchCodexModelCatalog({ signal: controller.signal });
+			const res = live.ok ? live : readCodexModelCatalogCache();
+			if (!res.ok) {
+				return { models: cached?.models ?? [...OPENAI_MODEL_PRESETS], error: live.ok ? res.message : live.message };
+			}
+			if (catalogIdentities.get("openai") !== cacheKey) return { models: [] };
+			replaceRemoteProviderModels("openai", res.models);
+			const remote = res.models.map((m) =>
+				attachCapabilitiesToModelOption({ value: m.model_id, label: m.model_id }, m),
+			);
+			const models = mergeModelOptions(remote, OPENAI_MODEL_PRESETS);
+			providerModelsCache.set("openai", { cacheKey, fetchedAt: Date.now(), models });
+			return { models };
+		} catch (error) {
+			const local = readCodexModelCatalogCache();
+			if (local.ok) {
+				if (catalogIdentities.get("openai") !== cacheKey) return { models: [] };
+				replaceRemoteProviderModels("openai", local.models);
+				const remote = local.models.map((m) =>
+					attachCapabilitiesToModelOption({ value: m.model_id, label: m.model_id }, m),
+				);
+				const models = mergeModelOptions(remote, OPENAI_MODEL_PRESETS);
+				providerModelsCache.set("openai", { cacheKey, fetchedAt: Date.now(), models });
+				return { models };
+			}
+			return {
+				models: cached?.models ?? [...OPENAI_MODEL_PRESETS],
+				error: error instanceof Error ? error.message : "Failed to fetch Codex models",
+			};
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	async function fetchAnthropicModels(
+		config: Record<string, unknown>,
+		forceRefresh = false,
+	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
+		if (!input.fetchImpl && isTestEnv()) return { models: [...ANTHROPIC_MODEL_PRESETS] };
+		const fetchFn = input.fetchImpl ?? fetch;
+		const authSource = getField(config, "models.providers.anthropic.auth_source");
+		let headers: Record<string, string> | undefined;
+		let cacheKey = "";
+		if (authSource === "claude_oauth") {
+			const credPath = join(input.userHome ?? homedir(), ".claude", ".credentials.json");
+			if (existsSync(credPath)) {
+				try {
+					const parsed = JSON.parse(readFileSync(credPath, "utf8")) as {
+						claudeAiOauth?: { accessToken?: string };
+					};
+					const token = parsed.claudeAiOauth?.accessToken?.trim() ?? "";
+					if (token) {
+						headers = {
+							authorization: `Bearer ${token}`,
+							"anthropic-version": "2023-06-01",
+							"anthropic-beta": "oauth-2025-04-20",
+						};
+						cacheKey = `claude_oauth|${credentialKey(token)}`;
+					}
+				} catch {
+					// Invalid Claude OAuth credentials; return presets without falling back.
+				}
+			}
+		} else if (authSource === "api_key") {
+			const keyDirect = getField(config, "models.providers.anthropic.api_key");
+			const apiKey = typeof keyDirect === "string" ? keyDirect.trim() : "";
+			if (apiKey) {
+				headers = {
+					"x-api-key": apiKey,
+					"anthropic-version": "2023-06-01",
+				};
+				cacheKey = `anthropic_key|${credentialKey(apiKey)}`;
+			}
+		} else {
+			const keyDirect = getField(config, "models.providers.anthropic.api_key");
+			const keyEnv = getField(config, "models.providers.anthropic.api_key_env");
+			const envName = typeof keyEnv === "string" ? keyEnv.trim() : "";
+			const apiKey =
+				(typeof keyDirect === "string" && keyDirect.trim()) ||
+				(envName ? readEnv(envName)?.trim() : "") ||
+				"";
+			if (apiKey) {
+				headers = {
+					"x-api-key": apiKey,
+					"anthropic-version": "2023-06-01",
+				};
+				cacheKey = `anthropic_key|${credentialKey(apiKey)}`;
+			}
+		}
+		if (!headers) {
+			forgetCatalog("anthropic");
+			return { models: [...ANTHROPIC_MODEL_PRESETS] };
+		}
+		const cached = catalogFor("anthropic", cacheKey);
+		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return { models: cached.models };
+		}
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 15_000);
+		try {
+			const res = await fetchFn("https://api.anthropic.com/v1/models", {
+				headers,
+				signal: controller.signal,
+			});
+			if (!res.ok) {
+				return { models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS], error: `HTTP ${res.status}` };
+			}
+			const body = (await res.json()) as unknown;
+			const parsed = parseAnthropicModelsResponse(body);
+			if (catalogIdentities.get("anthropic") !== cacheKey) return { models: [] };
+			if (!isConfigRecord(body) || !Array.isArray(body.data)) throw new Error("Invalid model catalog");
+			const entries = parsed.capabilities.map(toRemoteLimitsEntry);
+			if (body.has_more === true) mergeRemoteModelLimits(entries, "anthropic");
+			else replaceRemoteProviderModels("anthropic", entries);
+			const models = mergeModelOptions(parsed.models, ANTHROPIC_MODEL_PRESETS);
+			providerModelsCache.set("anthropic", { cacheKey, fetchedAt: Date.now(), models });
+			return { models };
+		} catch (error) {
+			return {
+				models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS],
+				error: error instanceof Error ? error.message : "Failed to fetch Anthropic models",
+			};
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	async function fetchRemoteModels(
+		id: string,
+		baseUrl: string,
+		apiKey: string,
+		protocol: "openai_responses" | "anthropic_messages",
+		forceRefresh = false,
+	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
+		if (!input.fetchImpl && isTestEnv()) {
+			return { models: [] };
+		}
+		const fetchFn = input.fetchImpl ?? fetch;
+		const normalizedUrl = baseUrl.trim().replace(/\/+$/g, "");
+		if (!/^https?:\/\//i.test(normalizedUrl) || !apiKey) {
+			forgetCatalog(id);
+			return { models: [], error: !apiKey ? "API key not configured" : "Invalid base URL" };
+		}
+		const cacheKey = `${normalizedUrl}|${credentialKey(apiKey)}|${protocol}`;
+		const cached = catalogFor(id, cacheKey);
+		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return { models: cached.models, ...(cached.error ? { error: cached.error } : {}) };
+		}
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 20_000);
+		try {
+			const headers: Record<string, string> =
+				protocol === "anthropic_messages"
+					? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+					: { authorization: `Bearer ${apiKey}` };
+			const [res, liteLlmCaps] = await Promise.all([
+				fetchFn(`${normalizedUrl}/models`, {
+					headers,
+					signal: controller.signal,
+				}),
+				input.fetchImpl
+					? Promise.resolve(new Map<string, DiscoveredModelCapabilities>())
+					: fetchLiteLlmCapabilities({
+							baseUrl: normalizedUrl,
+							headers,
+							signal: controller.signal,
+						}),
+			]);
+			if (!res.ok) {
+				const err = `HTTP ${res.status}`;
+				return { models: cached?.models ?? [], error: err };
+			}
+			const body = (await res.json()) as {
+				data?: {
+					id?: unknown;
+					max_input_tokens?: unknown;
+					max_output_tokens?: unknown;
+					context_window?: unknown;
+				}[];
+			};
+			const mergedCaps = new Map<string, DiscoveredModelCapabilities>();
+			for (const [mid, cap] of liteLlmCaps) mergedCaps.set(mid, { ...cap });
+			for (const item of body.data ?? []) {
+				const mid = typeof item?.id === "string" ? item.id.trim() : "";
+				if (!mid) continue;
+				const rawCtx =
+					typeof item.max_input_tokens === "number" && Number.isFinite(item.max_input_tokens) && item.max_input_tokens >= 1024
+						? Math.floor(item.max_input_tokens)
+						: typeof item.context_window === "number" && Number.isFinite(item.context_window) && item.context_window >= 1024
+							? Math.floor(item.context_window)
+							: undefined;
+				const rawOut =
+					typeof item.max_output_tokens === "number" && Number.isFinite(item.max_output_tokens) && item.max_output_tokens >= 1
+						? Math.floor(item.max_output_tokens)
+						: undefined;
+				const existing = mergedCaps.get(mid) ?? { model_id: mid };
+				if (rawCtx !== undefined && existing.context_window === undefined) existing.context_window = rawCtx;
+				if (rawOut !== undefined && existing.max_output_tokens === undefined) existing.max_output_tokens = rawOut;
+				if (existing.context_window !== undefined || existing.max_output_tokens !== undefined || existing.supported_reasoning_efforts !== undefined || existing.default_reasoning_effort !== undefined || existing.supports_reasoning_effort !== undefined || existing.image_input !== undefined) {
+					if (existing.max_output_tokens === undefined) existing.max_output_tokens = 1_048_576;
+					mergedCaps.set(mid, existing);
+				}
+			}
+			const ids = Array.from(
+				new Set(
+					(body.data ?? [])
+						.map((item) => (typeof item?.id === "string" ? item.id.trim() : ""))
+						.filter(Boolean),
+				),
+			).sort();
+			if (!Array.isArray(body.data)) throw new Error("Invalid model catalog");
+			if (catalogIdentities.get(id) !== cacheKey) return { models: [] };
+			const entries = ids.map((mid) => toRemoteLimitsEntry(mergedCaps.get(mid) ?? { model_id: mid }));
+			if ("has_more" in body && body.has_more === true) mergeRemoteModelLimits(entries, id);
+			else replaceRemoteProviderModels(id, entries);
+			const models = ids.map((mid) =>
+				attachCapabilitiesToModelOption({ value: mid, label: mid }, mergedCaps.get(mid)),
+			);
+			providerModelsCache.set(id, { cacheKey, fetchedAt: Date.now(), models });
+			return { models };
+		} catch (error) {
+			const err = error instanceof Error ? error.message : "Failed to fetch /models";
+			return { models: cached?.models ?? [], error: err };
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	async function buildProviderCatalog(
+		config: Record<string, unknown>,
+		forceRefresh = false,
+	): Promise<Record<string, ProviderCatalogEntryDTO>> {
+		const catalog: Record<string, ProviderCatalogEntryDTO> = {};
+		const customRaw = getField(config, "models.custom_providers");
+		const gwBaseUrl = getField(config, "models.providers.gateway.base_url");
+		const configured = new Set(["openai", "anthropic"]);
+		if (typeof gwBaseUrl === "string" && gwBaseUrl.trim()) configured.add("gateway");
+		if (Array.isArray(customRaw)) {
+			for (const item of customRaw) {
+				if (isConfigRecord(item) && typeof item.id === "string" && typeof item.base_url === "string" && item.base_url.trim()) {
+					configured.add(item.id.trim());
+				}
+			}
+		}
+		for (const id of catalogIdentities.keys()) {
+			if (!configured.has(id)) forgetCatalog(id);
+		}
+		const providerStatus = (provider: string) => {
+			const prefix = `models.providers.${provider}`;
+			const authSource = getField(config, `${prefix}.auth_source`);
+			if (authSource === "codex_chatgpt") return "codex_login" as const;
+			if (authSource === "claude_oauth") return "claude_oauth" as const;
+			const key = getField(config, `${prefix}.api_key`);
+			const env = getField(config, `${prefix}.api_key_env`);
+			if (authSource === "api_key") {
+				return typeof key === "string" && key.trim()
+					? ("configured" as const)
+					: ("not_set" as const);
+			}
+			return (typeof key === "string" && key.trim()) ||
+				(typeof env === "string" && env.trim() && readEnv(env.trim())?.trim())
+				? ("configured" as const)
+				: ("not_set" as const);
+		};
+		const builtins = Promise.all([
+			fetchCodexModels(forceRefresh),
+			fetchAnthropicModels(config, forceRefresh),
+		]);
+		const gateway = async () => {
+			if (typeof gwBaseUrl === "string" && gwBaseUrl.trim()) {
+				const gwAuthSource = getField(config, "models.providers.gateway.auth_source");
+				const keyDirect = getField(config, "models.providers.gateway.api_key");
+				const keyEnv = getField(config, "models.providers.gateway.api_key_env");
+				const apiKey =
+					gwAuthSource === "api_key"
+						? typeof keyDirect === "string"
+							? keyDirect.trim()
+							: ""
+						: (typeof keyDirect === "string" && keyDirect.trim()) ||
+							(typeof keyEnv === "string" && keyEnv.trim() && readEnv(keyEnv.trim())?.trim()) ||
+							"";
+				const fetched = await fetchRemoteModels("gateway", gwBaseUrl, apiKey, "openai_responses", forceRefresh);
+				catalog.gateway = {
+					id: "gateway",
+					label: "Custom Gateway",
+					kind: "builtin",
+					protocol: "openai_responses",
+					auth_status: apiKey ? "configured" : "not_set",
+					base_url: gwBaseUrl.trim(),
+					models: fetched.models,
+					...(fetched.error ? { error: fetched.error } : {}),
+				};
+			}
+		};
+		const custom = async () => {
+			if (Array.isArray(customRaw)) {
+				await Promise.all(
+					customRaw.map(async (item) => {
+						if (!isConfigRecord(item) || typeof item.id !== "string" || !item.id.trim()) return;
+						const id = item.id.trim();
+						const label = typeof item.label === "string" && item.label.trim() ? item.label.trim() : id;
+						const protocol =
+							item.protocol === "anthropic_messages" ? "anthropic_messages" : "openai_responses";
+						const baseUrl = typeof item.base_url === "string" ? item.base_url.trim() : "";
+						const authSource = item.auth_source === "api_key" ? "api_key" : "api_key_env";
+						const keyDirect = typeof item.api_key === "string" ? item.api_key.trim() : "";
+						const keyEnv = typeof item.api_key_env === "string" ? item.api_key_env.trim() : "";
+						const apiKey =
+							authSource === "api_key"
+								? keyDirect
+								: keyDirect || (keyEnv ? readEnv(keyEnv)?.trim() ?? "" : "");
+						const fetched = baseUrl
+							? await fetchRemoteModels(id, baseUrl, apiKey, protocol, forceRefresh)
+							: { models: [] };
+						catalog[id] = {
+							id,
+							label,
+							kind: "custom",
+							protocol,
+							auth_status: apiKey ? "configured" : "not_set",
+							...(baseUrl ? { base_url: baseUrl } : {}),
+							models: fetched.models,
+							...(fetched.error ? { error: fetched.error } : {}),
+						};
+					}),
+				);
+			}
+		};
+		const [[openaiFetched, anthropicFetched]] = await Promise.all([builtins, gateway(), custom()]);
+		catalog.openai = {
+			id: "openai",
+			label: "OpenAI",
+			kind: "builtin",
+			protocol: "openai_responses",
+			auth_status: providerStatus("openai"),
+			models: openaiFetched.models,
+		};
+		catalog.anthropic = {
+			id: "anthropic",
+			label: "Anthropic",
+			kind: "builtin",
+			protocol: "anthropic_messages",
+			auth_status: providerStatus("anthropic"),
+			models: anthropicFetched.models,
+		};
+		return catalog;
+	}
+
+	async function read(forceRefresh = false): Promise<SettingsReadDTO> {
 		const layers = await readLayeredConfig(readInput);
 		const effective = resolvedSettingsValues(layers.value);
-		const globalEffective = resolvedSettingsValues(layers.global.value ?? {});
+		const globalEffective = resolvedSettingsValues(layers.globalValue);
 		const defaults = resolvedSettingsValues({});
+		const providerCatalog = await buildProviderCatalog(effective, forceRefresh);
+		const dynamicProviderOptions = [
+			{ value: "openai", label: "OpenAI" },
+			{ value: "anthropic", label: "Anthropic" },
+			...Object.values(providerCatalog)
+				.filter((entry) => entry.kind === "custom")
+				.map((entry) => ({ value: entry.id, label: entry.label })),
+			...(providerCatalog.gateway ? [{ value: "gateway", label: "Custom Gateway" }] : []),
+		];
+		const allCustomModels = Object.values(providerCatalog)
+			.filter((entry) => entry.kind === "custom" || entry.id === "gateway")
+			.flatMap((entry) => entry.models);
+		const mergeOptions = (
+			base: { value: string; label: string }[] | undefined,
+		) => {
+			if (!allCustomModels.length) return base;
+			const seen = new Set<string>();
+			const merged: { value: string; label: string }[] = [];
+			for (const opt of [...allCustomModels, ...(base ?? [])]) {
+				if (seen.has(opt.value)) continue;
+				seen.add(opt.value);
+				merged.push(opt);
+			}
+			return merged;
+		};
 		const fields = SETTINGS_FIELDS.map((field): SettingsFieldDTO => {
 			const globalValue = safeFieldValue(
 				field,
-				getField(layers.global.value, field.key),
+				getField(layers.globalValue, field.key),
 			);
 			const projectValue = safeFieldValue(
 				field,
-				getField(layers.project.value, field.key),
+				getField(layers.projectValue, field.key),
 			);
+			const projectLocalRaw = getField(layers.projectLocal.value, field.key);
+			const projectLocalOverride = projectLocalRaw !== undefined;
+			const projectLocalValue = safeFieldValue(field, projectLocalRaw);
 			const effectiveValue = safeFieldValue(
 				field,
 				getField(effective, field.key),
 			);
-			const withoutGlobal = structuredClone(layers.global.value ?? {});
+			const withoutGlobal = structuredClone(layers.globalValue);
 			setField(withoutGlobal, field.key, undefined);
-			const withoutProject = structuredClone(layers.project.value ?? {});
+			const withoutProject = structuredClone(layers.projectValue);
 			setField(withoutProject, field.key, undefined);
+			const withoutProjectExtracted = extractSecretsFromConfig(withoutProject);
+			const withoutProjectMergedFiles = mergeConfigRecords(
+				withoutProjectExtracted.cleanConfig,
+				layers.projectLocal.value ?? {},
+			);
+			const withoutProjectEffective = applyScopedCredentials(
+				withoutProjectMergedFiles,
+				withoutProjectExtracted.credentials,
+			);
+			const projectInheritedConfig = mergeHydratedConfigLayers({
+				globalValue: layers.globalValue,
+				projectEffectiveValue: withoutProjectEffective,
+				projectMergedFiles: withoutProjectMergedFiles,
+				workspaceCredentials: withoutProjectExtracted.credentials,
+			});
 			const result: SettingsFieldDTO = {
 				...field,
-				source:
-					getField(layers.project.value, field.key) !== undefined
+				...(field.key.endsWith("provider_id")
+					? { options: dynamicProviderOptions }
+					: allCustomModels.length &&
+							(field.key === "models.providers.gateway.model_id" ||
+								field.key === "models.default_model_id" ||
+								field.key === "models.captain_graph_generator.model_id" ||
+								field.key === "models.teammate_default.model_id" ||
+								field.key === "models.flow_runtime.model_id" ||
+								field.key === "models.nimbling_agent.model_id")
+						? { options: mergeOptions(field.options) }
+						: {}),
+				source: projectLocalOverride
+					? "project_local"
+					: getField(layers.projectValue, field.key) !== undefined
 						? "project"
-						: getField(layers.global.value, field.key) !== undefined
+						: getField(layers.globalValue, field.key) !== undefined
 							? "global"
 							: "default",
 				default_value: safeFieldValue(field, getField(defaults, field.key)),
@@ -173,42 +699,51 @@ export async function createSettingsService(
 				project_inherited_value:
 					safeFieldValue(
 						field,
-						getField(
-							resolvedSettingsValues(
-								mergeConfigRecords(layers.global.value ?? {}, withoutProject),
-							),
-							field.key,
-						),
+						getField(resolvedSettingsValues(projectInheritedConfig), field.key),
 					) ?? null,
 				...(globalValue === undefined ? {} : { global_value: globalValue }),
 				...(projectValue === undefined ? {} : { project_value: projectValue }),
+				...(projectLocalOverride
+					? {
+							project_local_override: true,
+							...(projectLocalValue === undefined
+								? {}
+								: { project_local_value: projectLocalValue }),
+						}
+					: {}),
 				effective_value: effectiveValue ?? null,
 			};
 			if (field.type === "secret") {
 				result.global_secret_set =
-					typeof getField(layers.global.value, field.key) === "string";
+					typeof getField(layers.globalValue, field.key) === "string";
 				result.project_secret_set =
-					typeof getField(layers.project.value, field.key) === "string";
+					typeof getField(layers.projectValue, field.key) === "string";
 			}
 			if (field.key.endsWith("api_key_env") || field.type === "secret") {
 				const provider = field.key.split(".")[2];
 				const status = (config: Record<string, unknown>) => {
 					const prefix = `models.providers.${provider}`;
-					if (getField(config, `${prefix}.auth_source`) === "codex_chatgpt")
+					const authSource = getField(config, `${prefix}.auth_source`);
+					if (authSource === "codex_chatgpt")
 						return "codex_login" as const;
+					if (authSource === "claude_oauth")
+						return "claude_oauth" as const;
 					const key = getField(config, `${prefix}.api_key`);
 					const env = getField(config, `${prefix}.api_key_env`);
+					if (authSource === "api_key") {
+						return typeof key === "string" && key.trim()
+							? ("configured" as const)
+							: ("not_set" as const);
+					}
 					return (typeof key === "string" && key.trim()) ||
-						(typeof env === "string" && readEnv(env)?.trim())
+						(typeof env === "string" && env.trim() && readEnv(env.trim())?.trim())
 						? ("configured" as const)
 						: ("not_set" as const);
 				};
 				result.global_credential_status = status(globalEffective);
 				result.credential_status = status(effective);
 				result.project_inherited_credential_status = status(
-					resolvedSettingsValues(
-						mergeConfigRecords(layers.global.value ?? {}, withoutProject),
-					),
+					resolvedSettingsValues(projectInheritedConfig),
 				);
 			}
 			return result;
@@ -218,21 +753,31 @@ export async function createSettingsService(
 			skill_paths: resolveDefaultSkillPaths({
 				projectRoot,
 				userHome: input.userHome,
+				nimblingsHome: input.nimblingsHome,
 			}),
 			scopes: {
-				global: scopeInfo(layers.global),
-				project: scopeInfo(layers.project),
+				global: scopeInfo({
+					path: layers.global.path,
+					exists: layers.global.exists,
+					revision: layers.revisions.global,
+				}),
+				project: scopeInfo({
+					path: layers.project.path,
+					exists: layers.project.exists,
+					revision: layers.revisions.project,
+				}),
 			},
 			fields,
+			provider_catalog: providerCatalog,
 			...(input.readMcpRuntime ? {mcp_runtime: input.readMcpRuntime()} : {}),
 			restart_required:
-				activeRevisions.global !== layers.global.revision ||
-				activeRevisions.project !== layers.project.revision,
+				activeRevisions.global !== layers.revisions.global ||
+				activeRevisions.project !== layers.revisions.project,
 			runtime: {
 				state: applying
 					? "applying"
-					: activeRevisions.global === layers.global.revision &&
-							activeRevisions.project === layers.project.revision
+					: activeRevisions.global === layers.revisions.global &&
+							activeRevisions.project === layers.revisions.project
 						? "applied"
 						: "pending",
 				active_revisions: { ...activeRevisions },
@@ -247,28 +792,166 @@ export async function createSettingsService(
 			],
 		};
 	}
+	function stageConfigTempFile(
+		targetPath: string,
+		cleanConfig: Record<string, unknown>,
+		mode: number,
+	): string {
+		const parent = dirname(targetPath);
+		mkdirSync(parent, { recursive: true });
+		const parentStat = lstatSync(parent);
+		if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+			throw new Error(`Unsafe config parent directory: ${parent}`);
+		}
+		try {
+			const existing = lstatSync(targetPath);
+			if (existing.isSymbolicLink() || !existing.isFile()) {
+				throw new Error(`Refusing to overwrite non-regular config file: ${targetPath}`);
+			}
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		}
+		const temporary = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
+		let fd: number | undefined;
+		try {
+			fd = openSync(
+				temporary,
+				constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+				mode,
+			);
+			writeFileSync(fd, `${JSON.stringify(cleanConfig, null, 2)}\n`, "utf8");
+			fchmodSync(fd, mode);
+			fsyncSync(fd);
+			closeSync(fd);
+			fd = undefined;
+			return temporary;
+		} catch (error) {
+			if (fd !== undefined) {
+				try {
+					closeSync(fd);
+				} catch {
+					// Best-effort close.
+				}
+			}
+			try {
+				unlinkSync(temporary);
+			} catch {
+				// Best-effort cleanup.
+			}
+			throw error;
+		}
+	}
+
+	function restoreConfigSnapshot(
+		targetPath: string,
+		previous: { exists: boolean; content?: Buffer; mode: number },
+	): void {
+		if (!previous.exists) {
+			try {
+				unlinkSync(targetPath);
+			} catch {
+				// Best-effort rollback.
+			}
+			return;
+		}
+		if (previous.content === undefined) return;
+		const rollbackTmp = `${targetPath}.${process.pid}.${randomUUID()}.rollback.tmp`;
+		let fd: number | undefined;
+		try {
+			fd = openSync(
+				rollbackTmp,
+				constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+				previous.mode,
+			);
+			writeFileSync(fd, previous.content);
+			fchmodSync(fd, previous.mode);
+			fsyncSync(fd);
+			closeSync(fd);
+			fd = undefined;
+			renameSync(rollbackTmp, targetPath);
+		} catch {
+			if (fd !== undefined) {
+				try {
+					closeSync(fd);
+				} catch {
+					// Best-effort close.
+				}
+			}
+			try {
+				unlinkSync(rollbackTmp);
+			} catch {
+				// Best-effort cleanup.
+			}
+		}
+	}
+
 	async function save(
 		scope: SettingsScope,
 		raw: unknown,
 	): Promise<SettingsReadDTO> {
 		const request = validateSave(raw);
-		const layers = await readLayeredConfig(readInput);
-		if (paths.global === paths.project)
+		const workspaceIndexHome = paths.workspaceIndexHome;
+		if (paths.homeOverlapError || !workspaceIndexHome) {
 			throw new SettingsServiceError(
 				400,
-				"Global and Project settings must use different files.",
+				paths.homeOverlapError ??
+					"Global configuration home must not overlap the project directory.",
 			);
-		if (layers.global.diagnostics.length || layers.project.diagnostics.length)
+		}
+		const layers = await readLayeredConfig(readInput);
+		if (
+			filesShareIdentity(paths.global, paths.project) ||
+			filesShareIdentity(paths.global, paths.projectLocal) ||
+			filesShareIdentity(paths.project, paths.projectLocal) ||
+			filesShareIdentity(paths.credentials, paths.global) ||
+			filesShareIdentity(paths.credentials, paths.project) ||
+			filesShareIdentity(paths.credentials, paths.projectLocal)
+		)
+			throw new SettingsServiceError(
+				400,
+				"Global, Project, and Credentials settings must use different files.",
+			);
+		if (
+			hasUnsafeConfigSymlinkAncestor(
+				paths[scope],
+				scope === "project" ? projectRoot : undefined,
+			)
+		)
+			throw new SettingsServiceError(
+				400,
+				"Configuration file path must not traverse symlinks.",
+			);
+		try {
+			const stat = lstatSync(paths[scope]);
+			if (stat.isSymbolicLink() || !stat.isFile()) {
+				throw new SettingsServiceError(
+					400,
+					"Configuration file must be a regular file, not a symlink.",
+				);
+			}
+		} catch (error) {
+			if (error instanceof SettingsServiceError) throw error;
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				throw new SettingsServiceError(
+					400,
+					"Configuration file could not be inspected.",
+				);
+			}
+		}
+		if (layers.diagnostics.length)
 			throw new SettingsServiceError(
 				400,
 				"Repair the malformed or unreadable configuration file before saving settings.",
 			);
-		if (request.revision !== layers[scope].revision)
+		if (request.revision !== layers.revisions[scope])
 			throw new SettingsServiceError(
 				409,
 				"Settings changed on disk. Reload before saving.",
 			);
-		const updated = structuredClone(layers[scope].value ?? {});
+		const updated = structuredClone(
+			scope === "global" ? layers.globalValue : layers.projectValue,
+		);
+		const changedKeys = new Set(request.changes.map((c) => c.key));
 		for (const change of request.changes) {
 			const field = SETTINGS_FIELDS.find(
 				(candidate) => candidate.key === change.key,
@@ -278,39 +961,295 @@ export async function createSettingsService(
 			if (change.reset !== true && field.type === "mcp_servers") {
 				try { value = decodeMcpServersEdit(change.value, getField(updated, field.key)); }
 				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid MCP server configuration."); }
+			} else if (change.reset !== true && field.type === "custom_providers") {
+				try { value = decodeCustomProvidersEdit(change.value, getField(updated, field.key)); }
+				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid custom provider configuration."); }
+			} else if (change.reset !== true && field.type === "model_aliases") {
+				try { value = decodeModelAliasesEdit(change.value); }
+				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid model alias configuration."); }
 			} else if (change.reset !== true) validateField(field, change.value, projectRoot);
+			const previousValue = getField(updated, field.key);
 			setField(
 				updated,
 				field.key,
 				change.reset === true ? undefined : value,
 			);
+			// If a provider base_url changed without an explicit api_key update in the same save,
+			// drop the previously bound key so it is never rebound to a different endpoint.
+			if (
+				field.key.startsWith("models.providers.") &&
+				field.key.endsWith(".base_url")
+			) {
+				const providerId = field.key.split(".")[2];
+				const apiKeyField = `models.providers.${providerId}.api_key`;
+				if (!changedKeys.has(apiKeyField) && previousValue !== (change.reset === true ? undefined : value)) {
+					setField(updated, apiKeyField, undefined);
+				}
+			}
 		}
-		const merged =
+		const { cleanConfig, credentials: extractedCredentials } =
+			extractSecretsFromConfig(updated);
+		const previousCredentials =
 			scope === "global"
-				? mergeConfigRecords(updated, layers.project.value ?? {})
-				: mergeConfigRecords(layers.global.value ?? {}, updated);
+				? layers.credentials.global
+				: layers.credentials.workspace;
+		const nextScopedCredentials = mergeUpdatedScopedCredentials({
+			existing: previousCredentials,
+			extracted: extractedCredentials,
+			changedKeys,
+		});
+		if (findPlaintextSecrets(cleanConfig).length > 0) {
+			throw new SettingsServiceError(
+				400,
+				"Plaintext secrets cannot be written to configuration files.",
+			);
+		}
+		if (
+			!isScopedCredentialsEmpty(nextScopedCredentials) &&
+			!validateCredentialsStoreRecord({
+				version: 1,
+				global: nextScopedCredentials,
+			})
+		) {
+			throw new SettingsServiceError(
+				400,
+				"One or more credentials contain invalid characters or structure.",
+			);
+		}
+		const effectiveGlobal =
+			scope === "global" ? updated : layers.globalValue;
+		const projectMergedFiles =
+			scope === "project"
+				? mergeConfigRecords(cleanConfig, layers.projectLocal.value ?? {})
+				: mergeConfigRecords(
+						layers.project.value ?? {},
+						layers.projectLocal.value ?? {},
+					);
+		const effectiveWorkspaceCredentials =
+			scope === "project"
+				? nextScopedCredentials
+				: layers.credentials.workspace;
+		const effectiveProject =
+			scope === "project"
+				? applyScopedCredentials(projectMergedFiles, nextScopedCredentials)
+				: layers.projectEffectiveValue;
+		const merged = mergeHydratedConfigLayers({
+			globalValue: effectiveGlobal,
+			projectEffectiveValue: effectiveProject,
+			projectMergedFiles,
+			workspaceCredentials: effectiveWorkspaceCredentials,
+		});
 		if (scope === "global") validateEffective(updated, projectRoot);
 		validateEffective(merged, projectRoot);
-		// Validation and revision checks are complete before any target-file mutation.
-		// The final checks and atomic rename run in one synchronous JS critical section.
-		if (
-			diskRevision(paths.global) !== layers.global.revision ||
-			diskRevision(paths.project) !== layers.project.revision
-		)
-			throw new SettingsServiceError(
-				409,
-				"Settings changed on disk. Reload before saving.",
+		const touchedModelSelection = request.changes.some(
+			(change) =>
+				change.reset !== true &&
+				change.key.startsWith("models.") &&
+				(change.key.endsWith("model_id") ||
+					change.key.endsWith("reasoning_effort") ||
+					change.key.endsWith("provider_id") ||
+					change.key === "models.aliases"),
+		);
+		if (touchedModelSelection) {
+			const resolvedModels = resolveProductModelRuntimeConfig(
+				merged.models as AuthoredModelRuntimeConfig | undefined,
 			);
+			if (resolvedModels.ok) {
+				const cfg = resolvedModels.config;
+				const checks: Array<{
+					providerId: string;
+					modelId: string;
+					reasoningEffort?: string;
+				}> = [
+					{
+						providerId: cfg.defaultProviderId,
+						modelId: cfg.defaultModelId,
+						reasoningEffort: cfg.providers[cfg.defaultProviderId]?.reasoningEffort,
+					},
+					...Object.values(cfg.selections).map((slot) => ({
+						providerId: slot.providerId,
+						modelId: slot.modelId,
+						reasoningEffort:
+							slot.reasoningEffort ??
+							cfg.providers[slot.providerId]?.reasoningEffort,
+					})),
+					...(cfg.teammateDefault
+						? [
+								{
+									providerId: cfg.teammateDefault.providerId,
+									modelId: cfg.teammateDefault.modelId,
+									reasoningEffort:
+										cfg.teammateDefault.reasoningEffort ??
+										cfg.providers[cfg.teammateDefault.providerId]?.reasoningEffort,
+								},
+							]
+						: []),
+					...(cfg.aliases ?? []).map((alias) => ({
+						providerId: alias.providerId,
+						modelId: alias.modelId,
+					})),
+				];
+				for (const item of checks) {
+					const check = validateModelAndReasoningEffort({
+						providerId: item.providerId,
+						modelId: item.modelId,
+						explicitModelId: item.modelId,
+						explicitReasoningEffort: item.reasoningEffort,
+					});
+					if (!check.ok) {
+						throw new SettingsServiceError(400, check.message);
+					}
+				}
+			}
+		}
+		// Acquire cross-process lock around credentials + target config commit so
+		// concurrent writers for different workspaces merge cleanly and two-file
+		// commits can roll back without clobbering sibling updates.
+		const credentialsChanged =
+			scopedCredentialsDigest(nextScopedCredentials) !==
+			scopedCredentialsDigest(previousCredentials);
+		const existingCleanConfig = layers[scope].value ?? {};
+		const configBodyChanged =
+			JSON.stringify(cleanConfig) !== JSON.stringify(existingCleanConfig);
+		const shouldWriteConfig =
+			(!layers[scope].exists && Object.keys(cleanConfig).length > 0) ||
+			(layers[scope].exists && (configBodyChanged || !credentialsChanged));
+		const renameFn = input.commitRename ?? renameSync;
+		const targetMode = scope === "global" ? 0o600 : 0o644;
+
 		try {
-			mkdirSync(dirname(paths[scope]), { recursive: true });
-			const temporary = `${paths[scope]}.${randomUUID()}.tmp`;
-			writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`, {
-				encoding: "utf8",
-				flag: "wx",
-				mode: 0o600,
+			withCredentialsLock(paths.credentials, () => {
+				if (
+					filesShareIdentity(paths.global, paths.project) ||
+					filesShareIdentity(paths.project, paths.credentials) ||
+					filesShareIdentity(paths.projectLocal, paths.credentials) ||
+					filesShareIdentity(paths.global, paths.credentials) ||
+					hasUnsafeConfigSymlinkAncestor(
+						paths[scope],
+						scope === "project" ? projectRoot : undefined,
+					)
+				) {
+					throw new SettingsServiceError(
+						400,
+						"Configuration file path is unsafe or aliases the credentials store.",
+					);
+				}
+
+				const latestCreds = readCredentialsFileSync(paths.credentials);
+				if (latestCreds.diagnostics.length > 0) {
+					throw new SettingsServiceError(
+						400,
+						"Repair the malformed or unreadable configuration file before saving settings.",
+					);
+				}
+				const currentRevisions = diskScopeRevisionsSync(readInput);
+				if (
+					currentRevisions.global !== layers.revisions.global ||
+					currentRevisions.project !== layers.revisions.project
+				) {
+					throw new SettingsServiceError(
+						409,
+						"Settings changed on disk. Reload before saving.",
+					);
+				}
+
+				let configSnapshot: {
+					exists: boolean;
+					content?: Buffer;
+					mode: number;
+				} = { exists: false, mode: targetMode };
+				if (shouldWriteConfig && existsSync(paths[scope])) {
+					const st = lstatSync(paths[scope]);
+					if (st.isSymbolicLink() || !st.isFile()) {
+						throw new SettingsServiceError(
+							400,
+							"Configuration file must be a regular file, not a symlink.",
+						);
+					}
+					configSnapshot = {
+						exists: true,
+						content: readFileSync(paths[scope]),
+						mode: st.mode & 0o777,
+					};
+				}
+
+				let credsTmp: string | undefined;
+				let configTmp: string | undefined;
+				let configCommitted = false;
+				try {
+					if (credentialsChanged) {
+						const nextRecord = structuredClone(
+							latestCreds.value ?? { version: 1 as const },
+						);
+						if (scope === "global") {
+							if (isScopedCredentialsEmpty(nextScopedCredentials)) {
+								delete nextRecord.global;
+							} else {
+								nextRecord.global = nextScopedCredentials;
+							}
+						} else if (isScopedCredentialsEmpty(nextScopedCredentials)) {
+							if (layers.credentials.workspaceId && nextRecord.workspaces) {
+								delete nextRecord.workspaces[layers.credentials.workspaceId];
+							}
+						} else {
+							const workspaceId =
+								layers.credentials.workspaceId ??
+								ensureWorkspaceId({
+									projectRoot,
+									nimblingsHome: workspaceIndexHome,
+								});
+							nextRecord.workspaces = {
+								...(nextRecord.workspaces ?? {}),
+								[workspaceId]: nextScopedCredentials,
+							};
+						}
+						credsTmp = stageCredentialsTempFile(paths.credentials, nextRecord);
+					}
+					if (shouldWriteConfig) {
+						if (
+							scope === "project" &&
+							resolve(dirname(paths.project)) === resolve(projectRoot, ".nimblings")
+						) {
+							ensureNimblingsGitignore(dirname(paths.project));
+						}
+						configTmp = stageConfigTempFile(
+							paths[scope],
+							cleanConfig,
+							targetMode,
+						);
+					}
+					if (configTmp) {
+						renameFn(configTmp, paths[scope]);
+						configCommitted = true;
+						configTmp = undefined;
+					}
+					if (credsTmp) {
+						renameFn(credsTmp, paths.credentials);
+						credsTmp = undefined;
+					}
+				} catch (error) {
+					if (configTmp) {
+						try {
+							unlinkSync(configTmp);
+						} catch {
+							// Best-effort cleanup.
+						}
+					}
+					if (credsTmp) {
+						try {
+							unlinkSync(credsTmp);
+						} catch {
+							// Best-effort cleanup.
+						}
+					}
+					if (configCommitted) {
+						restoreConfigSnapshot(paths[scope], configSnapshot);
+					}
+					throw error;
+				}
 			});
-			renameSync(temporary, paths[scope]);
-		} catch {
+		} catch (error) {
+			if (error instanceof SettingsServiceError) throw error;
 			throw new SettingsServiceError(
 				400,
 				"Settings could not be saved. Check configuration file permissions.",
@@ -318,8 +1257,25 @@ export async function createSettingsService(
 		}
 		return read();
 	}
-	return {
-		read,
+		return {
+		read: () => read(false),
+		refreshProviders: () => read(true),
+		async warmupProviderCatalog(): Promise<void> {
+			if (isTestEnv()) return;
+			try {
+				const layers = await readLayeredConfig(readInput);
+				const effective = resolvedSettingsValues(layers.value);
+				const catalog = await buildProviderCatalog(effective, true);
+				const summary = Object.values(catalog)
+					.map((entry) => `${entry.id}:${entry.models.length}`)
+					.join(", ");
+				console.log(`[nimblings] Model catalog warmed up (${summary})`);
+			} catch (error) {
+				console.warn(
+					`[nimblings] Model catalog warmup failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+		},
 		save(scope, raw) {
 			if (applying)
 				return Promise.reject(
@@ -341,12 +1297,20 @@ export async function createSettingsService(
 			if (!isConfigRecord(raw) || Object.keys(raw).some((key) => !["revisions", "server_id"].includes(key)) || typeof raw.server_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(raw.server_id)) throw new SettingsServiceError(400, "Provide a valid MCP server ID and current settings revisions.");
 			const revisions = validateApply({revisions: raw.revisions});
 			const assertCurrent = () => {
-				if (diskRevision(paths.global) !== revisions.global || diskRevision(paths.project) !== revisions.project || activeRevisions.global !== revisions.global || activeRevisions.project !== revisions.project) throw new SettingsServiceError(409, "Reload and apply saved settings before reconnecting MCP.");
+				const current = diskScopeRevisionsSync(readInput);
+				if (current.global !== revisions.global || current.project !== revisions.project || activeRevisions.global !== revisions.global || activeRevisions.project !== revisions.project) throw new SettingsServiceError(409, "Reload and apply saved settings before reconnecting MCP.");
 			};
 			applying = true;
 			try {
 				await writeQueue;
 				assertCurrent();
+				const layers = await readLayeredConfig(readInput);
+				if (layers.diagnostics.length > 0) {
+					throw new SettingsServiceError(
+						400,
+						"Repair the malformed or unreadable configuration file before reconnecting MCP.",
+					);
+				}
 				if (!input.readMcpRuntime?.().servers.some((server) => server.server_id === raw.server_id)) throw new SettingsServiceError(400, "MCP server is not configured in this runtime.");
 				await input.reconnectMcpRuntime(raw.server_id, assertCurrent);
 			} catch (error) {
@@ -368,9 +1332,10 @@ export async function createSettingsService(
 			try {
 				await writeQueue;
 				const assertCurrent = () => {
+					const current = diskScopeRevisionsSync(readInput);
 					if (
-						diskRevision(paths.global) !== revisions.global ||
-						diskRevision(paths.project) !== revisions.project
+						current.global !== revisions.global ||
+						current.project !== revisions.project
 					)
 						throw new SettingsServiceError(
 							409,

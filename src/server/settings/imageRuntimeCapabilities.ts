@@ -95,6 +95,12 @@ function resolveImageGenerationCapability(
 				"Image generation is unavailable because no selected ModelCall uses OpenAI.",
 		};
 	}
+	if (input.imageGenerationConfig?.authBlocked) {
+		return {
+			reason:
+				"Image generation endpoint was overridden in project config without matching project-scoped OpenAI credentials.",
+		};
+	}
 	if (
 		provider.authSource === "codex_chatgpt" &&
 		input.imageGenerationConfig?.apiBaseUrl &&
@@ -108,6 +114,7 @@ function resolveImageGenerationCapability(
 		backend: createConfiguredOpenAiImageBackend({
 			provider,
 			apiBaseUrl: input.imageGenerationConfig?.apiBaseUrl,
+			authBlocked: input.imageGenerationConfig?.authBlocked,
 		}),
 		capabilityId: "runtime.image.openai_images",
 	};

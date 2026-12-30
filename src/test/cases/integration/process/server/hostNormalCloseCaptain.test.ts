@@ -1,3 +1,4 @@
+import { ensureWorkspaceStoragePaths } from "../../../../../config";
 import { existsSync, readFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
@@ -102,7 +103,7 @@ describe("K13 normal close of a Captain model boundary", () => {
 			try { await waitUntil(() => close !== undefined, "the committed compaction response"); await close; await pending; }
 			finally { seam.mockRestore(); }
 			const turnId = run.model!.requests.at(-1)!.turnId!;
-			const closedDb = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+			const closedDb = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 			let compactCallId: string;
 			try { compactCallId = (closedDb.prepare("SELECT call.model_call_id FROM model_calls call JOIN operations operation ON operation.operation_id=call.model_call_id WHERE call.turn_id=? AND operation.outcome='success' ORDER BY call.call_ordinal DESC LIMIT 1").get(turnId) as { model_call_id: string }).model_call_id; }
 			finally { closedDb.close(); }
@@ -278,7 +279,7 @@ describe("K13 normal close of a Captain model boundary", () => {
 				run.signalChild("SIGTERM");
 				expect(await run.waitForChildExit(), run.childLog()).toEqual({ code: 0, signal: null });
 				expect(run.events().map((event) => event.kind)).toContain("close_succeeded");
-				const closedDb = new Database(join(run.workspaceRoot, ".nimblings", "sessions", `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
+				const closedDb = new Database(join(ensureWorkspaceStoragePaths(run.workspaceRoot).sessionsDir, `${RESTART_SESSION_ID}.sqlite`), { readonly: true });
 				try {
 					expect(closedDb.prepare("SELECT status FROM turns WHERE turn_id=?").get(String(before.turn_id))).toEqual({ status: "running" });
 					expect(closedDb.prepare(`SELECT operation.outcome FROM model_calls call JOIN operations operation ON operation.operation_id=call.model_call_id WHERE call.turn_id=? AND operation.operation_status NOT IN ('finished','crashed')`).all(String(before.turn_id))).toEqual([{ outcome: null }]);

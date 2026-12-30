@@ -4,12 +4,14 @@ import { readFlowRunOperationSummaries } from "../graphs/flowRunOperationSummary
 import { type TypeScriptNodeConfig } from "../../graph";
 import {
 	OperationDetailFactError,
+	readActor,
 	readGraphSnapshotPayload,
 	readOperationDetailFacts,
 	readOperationDetailSnapshot,
 	shellProcessByToolOperationSync,
 	type OperationDetailFacts,
 } from "../../storage";
+import { readActorModelSelection, readConversationModelSelection } from "../settings/modelSelection";
 import { type AppServerContext } from "../bootstrap/contextTypes";
 import {
 	inputOperationDetailDTO,
@@ -158,6 +160,19 @@ async function materializeOperationDetail(
 	if (detail.view.kind === "input" && detail.view.request_state === "not_created") return detail;
 	if (detail.view.kind === "agent" && detail.view_boundary.kind === "current_latest") {
 		detail.view.background = await readBackgroundAgent(context, operationId);
+	}
+	if (detail.view.kind === "agent" && detail.view.spawn_state === "created") {
+		const childSelection = detail.view.child_conversation_id
+			? await readConversationModelSelection(context, detail.view.child_conversation_id)
+			: undefined;
+		if (childSelection) {
+			detail.view.child_model_selection = childSelection;
+		} else if (detail.view.child_actor_id) {
+			const childActor = await readActor(context.db, detail.view.child_actor_id);
+			if (childActor) {
+				detail.view.child_model_selection = await readActorModelSelection(context, childActor);
+			}
+		}
 	}
 	const launchedBy = await operationLaunchedByDTO(context, operationId, facts.operation.operation_kind);
 	const toolInvocation = facts.toolInvocation;

@@ -10,6 +10,9 @@ export {
 export {
   type TypeScriptCompileBindings,
   type TypeScriptDiagnostic,
+  type TypeScriptExecutionKind,
   type TypeScriptExecutionService,
   type TypeScriptInputValue,
 } from './types'
+
+export { withNodeDirectories } from "./nodeChildProcess";

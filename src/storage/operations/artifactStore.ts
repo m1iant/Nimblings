@@ -11,7 +11,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
 
 import { ARTIFACT_FILE_THRESHOLD_BYTES } from "../storagePolicy";
@@ -255,7 +255,7 @@ function resolveArtifactPath(
 	artifactId: string,
 ): string {
 	const session = getStorageTransactionAuthority(tx)?.session ?? tx.session;
-	return resolveNormalizedArtifactStoragePath(session.project_root, artifactId);
+	return resolveNormalizedArtifactStoragePath(session.project_root, session.session_id, artifactId);
 }
 
 function stageArtifactFile(
@@ -291,12 +291,8 @@ function stageArtifactFile(
 		return;
 	}
 
-	const artifactRoot = join(
-		authority.session.project_root,
-		".nimblings",
-		"artifacts",
-	);
 	const storageDirectory = dirname(storagePath);
+	const artifactRoot = dirname(storageDirectory);
 	const rootExisted = existsSync(artifactRoot);
 	const directoryExisted = existsSync(storageDirectory);
 	mkdirSync(storageDirectory, { recursive: true });

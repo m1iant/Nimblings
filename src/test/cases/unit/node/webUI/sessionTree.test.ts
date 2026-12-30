@@ -12,6 +12,8 @@ import type {
 import {
 	buildSessionRuntimeIndex,
 	buildSessionTree,
+	graphTreeItemId,
+	runningGraphIdsToAutoExpand,
 } from "../../../../../webUI/sessions/sessionTree";
 
 import { mergeWebTab } from "../../../../../webUI/app";
@@ -227,6 +229,139 @@ describe("Teammate navigation", () => {
 			pageRef: definition.page_ref,
 		});
 		expect(reviewerRow?.children).toBeUndefined();
+	});
+
+	it("nests spawned Nimblings under their spawning Teammate and Captain and opens their conversations", () => {
+		const captainNimbling = node({
+			element_id: "actor:nimbling_cap",
+			parent_element_id: "captain",
+			kind: "actor",
+			label: "Audit dependencies",
+			status: "running",
+			badge: { label: "Nimbling" },
+			page_ref: {
+				element_id: "conversation:conv_cap_nimbling",
+				page_kind: "conversation",
+				target_ref: {
+					kind: "conversation",
+					session_id: "session_test",
+					conversation_id: "conv_cap_nimbling",
+				},
+			},
+		});
+		const teammateNimbling = node({
+			element_id: "actor:nimbling_tm",
+			parent_element_id: "actor:researcher",
+			kind: "actor",
+			label: "Check test results",
+			status: "running",
+			badge: { label: "Nimbling" },
+			page_ref: {
+				element_id: "conversation:conv_tm_nimbling",
+				page_kind: "conversation",
+				target_ref: {
+					kind: "conversation",
+					session_id: "session_test",
+					conversation_id: "conv_tm_nimbling",
+				},
+			},
+		});
+		const finishedTeammateNimbling = node({
+			element_id: "actor:nimbling_tm_done",
+			parent_element_id: "actor:researcher",
+			kind: "actor",
+			label: "Old finished check",
+			status: "completed",
+			badge: { label: "Nimbling" },
+			page_ref: {
+				element_id: "conversation:conv_tm_nimbling_done",
+				page_kind: "conversation",
+				target_ref: {
+					kind: "conversation",
+					session_id: "session_test",
+					conversation_id: "conv_tm_nimbling_done",
+				},
+			},
+		});
+		const researcherActor = node({
+			element_id: "actor:researcher",
+			parent_element_id: "captain",
+			kind: "actor",
+			label: "Researcher",
+			status: "waiting_agent",
+			badge: { label: "Teammate" },
+			model_selection: {
+				status: "available",
+				source: "current_configuration",
+				scope: "agent",
+				provider_id: "openai",
+				model_id: "gpt-6.3-astra",
+				reasoning_effort: "medium",
+				effort_source: "role_configuration",
+				teammate_id: "project_researcher",
+			},
+			children: [teammateNimbling, finishedTeammateNimbling],
+		});
+		const researcherDef = node({
+			element_id: "teammate:project_researcher",
+			kind: "teammate",
+			label: "Researcher",
+			status: "waiting_agent",
+			target_ref: {
+				kind: "teammate",
+				session_id: "session_test",
+				teammate_id: "project_researcher",
+			},
+			page_ref: {
+				element_id: "teammate:project_researcher",
+				page_kind: "teammate",
+				target_ref: {
+					kind: "teammate",
+					session_id: "session_test",
+					teammate_id: "project_researcher",
+				},
+			},
+		});
+		const entries = buildSessionTree(
+			sessionPage([]),
+			elementTree([
+				node({
+					element_id: "captain",
+					kind: "captain_agent",
+					label: "Captain agent",
+					children: [captainNimbling, researcherActor],
+				}),
+				researcherDef,
+			]),
+		);
+		const captainRow = entries.find((entry) => entry.kind === "captain");
+		expect(captainRow?.children).toHaveLength(1);
+		expect(captainRow?.children?.[0]).toMatchObject({
+			id: "actor:nimbling_cap",
+			kind: "nimbling",
+			label: "Audit dependencies",
+			status: "running",
+		});
+		const teammates = entries.find((entry) => entry.id === "section:teammates")?.children ?? [];
+		const researcherRow = teammates.find((entry) => entry.id === "teammate:project_researcher");
+		expect(researcherRow?.children).toHaveLength(1);
+		const childRow = researcherRow?.children?.[0];
+		expect(childRow).toMatchObject({
+			id: "actor:nimbling_tm",
+			kind: "nimbling",
+			label: "Check test results",
+			status: "running",
+			conversationId: "conv_tm_nimbling",
+		});
+		const opened: WebTab[] = [];
+		openTreeItem(childRow!, (tab) => { opened.push(tab); }, () => undefined);
+		expect(opened).toHaveLength(1);
+		expect(opened[0]).toMatchObject({
+			kind: "agent",
+			conversationId: "conv_tm_nimbling",
+			nimblingConversationId: "conv_tm_nimbling",
+			title: "Check test results",
+		});
 	});
 
 	it("names the node a Teammate is in, and nothing for a Teammate outside any room", () => {
@@ -783,4 +918,252 @@ describe("precise Run navigation state", () => {
   expect(row?.badge).toBeUndefined();
   expect(items.find(item => item.id === "processes")?.count).toBe("1");
  });
+});
+
+describe("spawned Nimbling sidebar visibility and naming", () => {
+	it("shows only working spawned Nimblings, numbers untitled active ones, preserves duplicate custom titles, and keeps direct sidebar Nimblings", () => {
+		const teammateDef = node({
+			element_id: "teammate:researcher",
+			kind: "teammate",
+			label: "Data Collector",
+			status: "running",
+			target_ref: { kind: "teammate", session_id: "session_test", teammate_id: "researcher" },
+			page_ref: { element_id: "teammate:researcher", page_kind: "teammate", target_ref: { kind: "teammate", session_id: "session_test", teammate_id: "researcher" } },
+		});
+		const spawnChild = (id: string, label: string, status: string) =>
+			node({
+				element_id: `actor:${id}`,
+				kind: "actor",
+				label,
+				status,
+				badge: { label: "Nimbling", tone: "neutral" },
+				target_ref: { kind: "actor", session_id: "session_test", actor_id: `actor_${id}` },
+				page_ref: { element_id: `conversation:${id}`, page_kind: "conversation", target_ref: { kind: "conversation", session_id: "session_test", conversation_id: `conversation_${id}` } },
+			});
+		const parentActor = node({
+			element_id: "actor:researcher",
+			kind: "actor",
+			label: "Data Collector",
+			status: "running",
+			badge: { label: "Teammate", tone: "neutral" },
+			target_ref: { kind: "actor", session_id: "session_test", actor_id: "actor_researcher" },
+			page_ref: { element_id: "conversation:researcher", page_kind: "conversation", target_ref: { kind: "conversation", session_id: "session_test", conversation_id: "conversation_researcher" } },
+			children: [
+				spawnChild("done", "Finished task", "completed"),
+				spawnChild("failed", "Failed task", "failed"),
+				spawnChild("cancelled", "Cancelled task", "cancelled"),
+				spawnChild("idle", "Idle task", "idle"),
+				spawnChild("closed", "Closed task", "closed"),
+				spawnChild("u1", "Agent", "running"),
+				spawnChild("named1", "Review test results", "waiting_tool"),
+				spawnChild("named2", "Review test results", "queued"),
+				spawnChild("u2", "Nimbling", "paused"),
+			],
+		});
+		const directNimbling = node({
+			element_id: "actor:direct_1",
+			kind: "nimbling",
+			label: "My scratch chat",
+			status: "completed",
+			target_ref: { kind: "actor", session_id: "session_test", actor_id: "actor_direct_1" },
+			page_ref: { element_id: "conversation:direct_1", page_kind: "conversation", target_ref: { kind: "conversation", session_id: "session_test", conversation_id: "conversation_direct_1" } },
+		});
+		const items = buildSessionTree(sessionPage([]), elementTree([teammateDef, parentActor, directNimbling]));
+		const teammates = items.find(item => item.id === "section:teammates");
+		const researcher = teammates?.children?.find(item => item.id === "teammate:researcher");
+		expect(researcher?.children?.map(child => child.label)).toEqual([
+			"Nimbling 1",
+			"Review test results",
+			"Review test results",
+			"Nimbling 2",
+		]);
+		expect(teammates?.children?.some(item => item.id === "actor:direct_1")).toBe(true);
+	});
+
+	it("auto-expands only graphs with active running flow runs and does not re-expand them on subsequent polls", () => {
+		const seen = new Set<string>();
+		expect(runningGraphIdsToAutoExpand([], seen)).toEqual([]);
+		expect(
+			runningGraphIdsToAutoExpand(
+				[
+					{ flow_run_id: "flow_running", graph_id: "graph_running", status: "running" },
+					{ flow_run_id: "flow_done", graph_id: "graph_done", status: "succeeded" },
+				],
+				seen,
+			),
+		).toEqual([graphTreeItemId("graph_running")]);
+		expect(
+			runningGraphIdsToAutoExpand(
+				[
+					{ flow_run_id: "flow_running", graph_id: "graph_running", status: "running" },
+				],
+				seen,
+			),
+		).toEqual([]);
+		expect(
+			runningGraphIdsToAutoExpand(
+				[
+					{ flow_run_id: "flow_next", graph_id: "graph_running", status: "waiting_input" },
+				],
+				seen,
+			),
+		).toEqual([graphTreeItemId("graph_running")]);
+	});
+
+	it("highlights a first-level subgraph in Subgraph state and restores its live scoped variables while hiding sg__ from parent", () => {
+		const watch = (text: string, state: "current" | "initial" = "current") => ({
+			state,
+			preview: { text, truncated: false, total_chars: text.length, total_lines: 1, omitted_chars: 0, max_chars: 100 },
+		});
+		const session = sessionPage([
+			{
+				...graphSummary({ graph_id: "graph_parent", name: "ReleasePipeline", selected_graph_version_id: "snap_parent" }),
+				variables: [
+					{ name: "round", type: "number", watch_value: watch("2") },
+					{ name: "sg__be_audit_1__sg__run_check_1__attempt", type: "number", watch_value: watch("2") },
+					{ name: "sg__be_audit_1__sg__run_check_1__service", type: "string", watch_value: watch("\"backend\"") },
+					{ name: "sg__fe_audit_1__sg__run_check_1__attempt", type: "number", watch_value: watch("1") },
+				],
+			},
+			{
+				...graphSummary({ graph_id: "graph_flaky", name: "FlakyCheck", selected_graph_version_id: "snap_flaky" }),
+				variables: [
+					{ name: "attempt", type: "number", watch_value: watch("0", "initial") },
+					{ name: "service", type: "string" },
+				],
+			},
+		]);
+		const tree = elementTree([]);
+		const graphsSection = buildSessionTree(session, tree, undefined, undefined, {
+			parentGraphId: "graph_parent",
+			targetGraphId: "graph_flaky",
+			targetGraphName: "FlakyCheck",
+			callPath: ["be_audit_1", "run_check_1"],
+			callPathKey: "be_audit_1/run_check_1",
+			mode: "drilled",
+		}).find((item) => item.id === "graphs");
+		const parentItem = graphsSection?.children?.find((item) => item.id === "graph:graph_parent");
+		const flakyItem = graphsSection?.children?.find((item) => item.id === "graph:graph_flaky");
+
+		// Parent graph never leaks sg__* internal variables
+		expect(parentItem?.children?.map((c) => c.label)).toEqual(["round"]);
+		// Subgraph stays at first level, marked Subgraph with call path subtitle & restored live scoped values!
+		expect(flakyItem).toMatchObject({
+			id: "graph:graph_flaky",
+			subgraphActive: true,
+			badge: "Subgraph",
+			subtitle: "via be_audit_1 › run_check_1",
+		});
+		expect(flakyItem?.children?.map((c) => [c.label, c.variableWatchValue?.preview?.text])).toEqual([
+			["attempt", "2"],
+			["service", "\"backend\""],
+		]);
+
+		// Without activeSubgraph, FlakyCheck reverts cleanly to its own static graph definition
+		const plain = buildSessionTree(session, tree).find((item) => item.id === "graphs");
+		const plainFlaky = plain?.children?.find((item) => item.id === "graph:graph_flaky");
+		expect(plainFlaky?.subgraphActive).toBeUndefined();
+		expect(plainFlaky?.badge).not.toBe("Subgraph");
+		expect(plainFlaky?.children?.map((c) => [c.label, c.variableWatchValue?.preview?.text])).toEqual([
+			["attempt", "0"],
+			["service", undefined],
+		]);
+	});
+
+	it("uses authoritative compiler variableBindings and exact open FlowRun liveVariables without prefix collisions or stale fallback", () => {
+		const watch = (text: string, state: "current" | "initial" = "current") => ({
+			state,
+			preview: { text, truncated: false, total_chars: text.length, total_lines: 1, omitted_chars: 0, max_chars: 100 },
+		});
+		const preview = (text: string) => ({
+			text,
+			truncated: false,
+			total_chars: text.length,
+			total_lines: 1,
+			omitted_chars: 0,
+			max_chars: 100,
+		});
+		const session = sessionPage([
+			{
+				...graphSummary({ graph_id: "graph_parent", name: "Parent", selected_graph_version_id: "snap_v2" }),
+				variables: [
+					{ name: "sg__audit_backend__h8f2a1c0b__token", type: "string", watch_value: watch("\"LATEST_V2_VALUE\"") },
+					{ name: "sg__audit_backend__other", type: "string", watch_value: watch("\"UNDERSCORE_SIBLING\"") },
+				],
+			},
+			{
+				...graphSummary({ graph_id: "graph_target", name: "Target", selected_graph_version_id: "snap_t1" }),
+				variables: [
+					{ name: "token", type: "string", watch_value: watch("\"UNRELATED_STANDALONE_RUN\"") },
+				],
+			},
+		]);
+		const tree = elementTree([]);
+
+		// 1. Hashed >120-char storage name + historical V1 FlowRun liveVariables (must NOT read V2 latest or sibling underscore call!)
+		const withBindings = buildSessionTree(session, tree, undefined, undefined, {
+			parentGraphId: "graph_parent",
+			parentGraphVersionId: "snap_v1",
+			parentFlowRunId: "flow_v1_old",
+			targetGraphId: "graph_target",
+			targetGraphName: "Target",
+			callPath: ["audit-backend"],
+			callPathKey: "audit-backend",
+			mode: "selected",
+			variableBindings: [
+				{ local_name: "token", storage_name: "sg__audit_backend__h8f2a1c0b__token", type: "string" },
+			],
+			liveVariables: [
+				{
+					flow_run_id: "flow_v1_old",
+					graph_version_id: "snap_v1",
+					variable_name: "sg__audit_backend__h8f2a1c0b__token",
+					variable_type: "string",
+					has_initial: false,
+					is_set: true,
+					has_value: true,
+					value_kind: "string",
+					value_preview: preview("\"HISTORICAL_V1_VALUE\""),
+				},
+			],
+		}).find((item) => item.id === "graphs");
+		const target = withBindings?.children?.find((item) => item.id === "graph:graph_target");
+		expect(target?.children?.map((c) => [c.label, c.variableName, c.flowRunId, c.subgraphScoped, c.variableWatchValue?.preview?.text])).toEqual([
+			["token", "sg__audit_backend__h8f2a1c0b__token", "flow_v1_old", true, "\"HISTORICAL_V1_VALUE\""],
+		]);
+
+		// 2. Historical FlowRun on the SAME version with liveVariables=[] fails closed (never leaks latest-run session values!)
+		const withHistoricalEmptyLive = buildSessionTree(session, tree, undefined, undefined, {
+			parentGraphId: "graph_parent",
+			parentGraphVersionId: "snap_v2",
+			parentFlowRunId: "flow_v2_older",
+			targetGraphId: "graph_target",
+			targetGraphName: "Target",
+			callPath: ["audit-backend"],
+			callPathKey: "audit-backend",
+			mode: "selected",
+			variableBindings: [
+				{ local_name: "token", storage_name: "sg__audit_backend__h8f2a1c0b__token", type: "string" },
+			],
+			liveVariables: [],
+		}).find((item) => item.id === "graphs");
+		const histTarget = withHistoricalEmptyLive?.children?.find((item) => item.id === "graph:graph_target");
+		expect(histTarget?.children?.map((c) => [c.label, c.variableWatchValue])).toEqual([
+			["token", { state: "unset" }],
+		]);
+
+		// 3. Authoritative empty bindings must NOT leak target graph's unrelated standalone run variables
+		const withEmptyBindings = buildSessionTree(session, tree, undefined, undefined, {
+			parentGraphId: "graph_parent",
+			parentGraphVersionId: "snap_v2",
+			targetGraphId: "graph_target",
+			targetGraphName: "Target",
+			callPath: ["empty_call"],
+			callPathKey: "empty_call",
+			mode: "selected",
+			variableBindings: [],
+		}).find((item) => item.id === "graphs");
+		const emptyTarget = withEmptyBindings?.children?.find((item) => item.id === "graph:graph_target");
+		expect(emptyTarget?.children?.filter((c) => c.kind === "graph_variable")).toEqual([]);
+	});
 });

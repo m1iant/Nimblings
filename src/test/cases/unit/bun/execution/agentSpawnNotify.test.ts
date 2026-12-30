@@ -199,4 +199,60 @@ describe("agent.spawn mode background from an AINode", () => {
 		}
 		assertIntegrity(db);
 	});
+
+	it("persists optional short titles on newly spawned Nimbling conversations even when duplicated", async () => {
+		const db = await freshDb("spawn_nimbling_titles");
+		ensureCaptainActorConversation(db);
+		let parentRound = 0;
+		const adapter = new RoutingAdapter(async (request) => {
+			if (requestText(request).includes("SPAWN-TITLES-PARENT")) {
+				parentRound += 1;
+				if (parentRound === 1) {
+					return {
+						toolCalls: [
+							{
+								tool_call_id: "spawn_titled_1",
+								tool_id: "tool:agent.spawn",
+								arguments_json: { prompt: "CHILD-A", title: "Review test results" },
+							},
+							{
+								tool_call_id: "spawn_titled_2",
+								tool_id: "tool:agent.spawn",
+								arguments_json: { prompt: "CHILD-B", title: "Review test results" },
+							},
+						],
+					};
+				}
+				return { text: "All test results reviewed" };
+			}
+			return { text: "Test results reviewed" };
+		});
+		const services = createAINodeExecutionServices({
+			teammateIdleRuntime: noHostProcesses,
+			db,
+			adapter,
+			model: { provider_id: adapter.id, model_id: "spawn-titles" },
+			ids: createDeterministicIdSource("spawn-titles"),
+			teammateRegistry: teammateRegistryFor(teammateDefinition("researcher", "Researcher")),
+		});
+		try {
+			const { conversation_id: conversationId } = ensureTeammateConversation(db, { teammate_id: "researcher" });
+			expect(submitAgentDirectMessage({ db, conversationId, clientCommandId: "chat_titles", text: "SPAWN-TITLES-PARENT" })).toMatchObject({ queued: false });
+			await services.agentRuntime.drainReadyTurns();
+			await services.agentRuntime.waitForIdle();
+		} finally {
+			await services.agentRuntime.stop();
+		}
+		const titles = db.sqlite
+			.prepare(`
+				SELECT c.title
+				FROM conversations c
+				JOIN actors a ON a.actor_id = c.owner_actor_id
+				WHERE a.actor_kind = 'nimbling'
+				ORDER BY c.created_at, c.conversation_id
+			`)
+			.all() as Array<{ title: string }>;
+		expect(titles.map((row) => row.title)).toEqual(["Review test results", "Review test results"]);
+		assertIntegrity(db);
+	});
 });

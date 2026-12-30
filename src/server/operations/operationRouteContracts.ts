@@ -11,6 +11,7 @@ import type {
 	ShellOutputSnapshotDTO,
 } from "../bootstrap/contextTypes";
 import type { SessionBackgroundAgentDTO, ShellProcessRuntimeDTO } from "./processRouteContracts";
+import type { ModelSelectionDTO } from "../settings/modelSelectionContracts";
 import type {
 	CommandRouteResponse,
 	ContentRefDTO,
@@ -789,6 +790,7 @@ export type AgentOperationDetailView = ToolInvocationEvidenceFieldsDTO & {
 	child_teammate_id?: string;
 	child_conversation_id?: string;
 	child_turn_id?: string;
+	child_model_selection?: ModelSelectionDTO;
 	child_turn_status?: string;
 	child_turn_ordinal?: number;
 	child_created_at?: string;

@@ -4,9 +4,9 @@
   "responses": [
     {
       "entry_id": "model-captain-1-1",
-      "sha256": "e038f324e0bed14790029bfc7c319b5cc9086ed09f6e0b1ea33d00d301986c26",
-      "classification": "migrated",
-      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+      "sha256": "c81955bb4f433a67b9b19ae65e12a0ef7ebead848002202db0f2886834424309",
+      "classification": "modified",
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
     },
     {
       "entry_id": "model-captain-1-2",
@@ -22,9 +22,9 @@
     },
     {
       "entry_id": "model-captain-1-4",
-      "sha256": "dc83d6b130a866210d46f7b228cb492129805f7e42fc8fa6b27b0a75754f7b3c",
+      "sha256": "3dd79c0cb72330ee7ce6b430017c35b333bca82214ce6c137fd934eba894284d",
       "classification": "modified",
-      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
     },
     {
       "entry_id": "model-captain-1-5",
@@ -46,15 +46,15 @@
     },
     {
       "entry_id": "model-captain-2-3",
-      "sha256": "e636fdfbaf9f70294fafec6527065caff2ba4bbd7197e1d8ce8badb562d211f0",
+      "sha256": "ca121986e02ec18324bbe7e011bd31d8f80d769ec6f520550b405d7c289ca193",
       "classification": "modified",
-      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
     },
     {
       "entry_id": "model-captain-2-4",
-      "sha256": "c4cdd87d46fbedb855fb6a6e12f074b603f7d9cc46b2ba34d1e6ba82fd958158",
+      "sha256": "f47d219f5d5c037a7fbc6baa758b5b9d73559243fd76e8315cc7ce57c3b679c5",
       "classification": "modified",
-      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
     },
     {
       "entry_id": "model-captain-2-5",
@@ -64,9 +64,9 @@
     },
     {
       "entry_id": "model-captain-3-1",
-      "sha256": "c97d22a04a0bca6814707a2189b3da55d9df2f371f3ffe90a2471b1944b998ba",
+      "sha256": "bdbd1861705314858772fbced3a6d584b6ebfb08ecb8cd2c952b8c7404a966a7",
       "classification": "modified",
-      "reason": "Imported from the converter recording. Matched the documented review paths to the report files the reviewer writes."
+      "reason": "Use managed scratch paths and node outputs in place of project-local temporary files."
     },
     {
       "entry_id": "preview-ack-3-2",
@@ -76,9 +76,9 @@
     },
     {
       "entry_id": "v4-research_1-1-1",
-      "sha256": "0cde560bceef006ac76a96507b53e98015c5f432a7f17bb00cf5e39be4e880f6",
-      "classification": "migrated",
-      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+      "sha256": "73ad93baa032d3794ca58e6f587ced40cc27112d64b4833ae71a190b3c9d2a7b",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response. Updated the example text while removing locale-specific samples."
     },
     {
       "entry_id": "v4-research_1-1-2",
@@ -226,9 +226,9 @@
     },
     {
       "entry_id": "v4-cases_1-1-2",
-      "sha256": "8580292cc94f5da99c4d8f3ad0745602fcec19d30b6cbc0f5483279a14089913",
-      "classification": "migrated",
-      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response."
+      "sha256": "07cf0c5bf1508cc99f55fb347d14632c8a98fd133e75907315c1b51e9baec9c3",
+      "classification": "modified",
+      "reason": "Imported from the converter recording. Updated the recording format and product names while retaining the recorded response. Updated the example text while removing locale-specific samples."
     },
     {
       "entry_id": "v4-cases_1-1-3",

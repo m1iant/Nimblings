@@ -1,7 +1,16 @@
 import { resolveMcpServers } from "./mcpServers";
+import {
+	mergeProjectMcpServers,
+	readProjectMcpJsonFile,
+} from "./projectMcpFile";
 import type { McpServerConfig } from "../mcp";
 import { configFilePaths, isConfigRecord, readLayeredConfig } from "./configFiles";
 import {
+	normalizeEndpointUrl,
+	type ScopedCredentials,
+} from "./credentialsStore";
+import {
+	DEFAULT_IMAGE_API_BASE_URL,
 	resolveImageGenerationConfig,
 	type ResolvedImageGenerationConfig,
 } from "./imageGeneration";
@@ -39,7 +48,10 @@ export type LoadProjectConfigInput = {
 	projectRoot: string;
 	cwd?: string;
 	configPath?: string;
+	projectLocalConfigPath?: string;
 	globalConfigPath?: string;
+	credentialsPath?: string;
+	nimblingsHome?: string;
 	userHome?: string;
 };
 
@@ -79,12 +91,18 @@ export async function loadProjectConfig(
 	const diagnostics: ConfigDiagnostic[] = [];
 	const layered = await readLayeredConfig(input);
 	diagnostics.push(...layered.diagnostics);
-	const read = { found: layered.project.exists, value: layered.value };
+	const read = {
+		found: layered.project.exists || layered.projectLocal.exists,
+		value: layered.value,
+	};
 	const source = {
 		projectRoot,
 		configPath,
 		found: read.found,
-		revisions: { global: layered.global.revision, project: layered.project.revision },
+		revisions: {
+			global: layered.revisions.global,
+			project: layered.revisions.project,
+		},
 	};
 	const authored = checkConfigSections(read.value, diagnostics, {
 		reportUnknownSections: true,
@@ -100,6 +118,7 @@ export async function loadProjectConfig(
 		cwd: input.cwd,
 		config: authoredSkills,
 		userHome: input.userHome,
+		nimblingsHome: input.nimblingsHome,
 	});
 	skillDiagnostics.push(...resolvedSkills.diagnostics);
 	diagnostics.push(...skillDiagnostics);
@@ -121,8 +140,36 @@ export async function loadProjectConfig(
 		authored.image_generation,
 	);
 	diagnostics.push(...imageGeneration.diagnostics);
+	if (
+		isProjectImageEndpointAuthBlocked({
+			effectiveImageApiBaseUrl: imageGeneration.config.apiBaseUrl,
+			globalValue: layered.globalValue,
+			projectMergedFiles: layered.projectMergedFiles,
+			projectEffectiveValue: layered.projectEffectiveValue,
+			workspaceCredentials: layered.credentials.workspace,
+		})
+	) {
+		imageGeneration.config = {
+			...imageGeneration.config,
+			authBlocked: true,
+		};
+	}
 	const mcp = resolveMcpServers(authored.mcp, projectRoot);
 	diagnostics.push(...mcp.diagnostics);
+	const projectConfigExplicitlySetMcpServers =
+		(isConfigRecord(layered.project.value?.mcp) &&
+			layered.project.value.mcp.servers !== undefined) ||
+		(isConfigRecord(layered.projectLocal.value?.mcp) &&
+			layered.projectLocal.value.mcp.servers !== undefined);
+	const projectMcpFile = projectConfigExplicitlySetMcpServers
+		? { found: false, path: "", servers: [], diagnostics: [] }
+		: await readProjectMcpJsonFile(projectRoot);
+	diagnostics.push(...projectMcpFile.diagnostics);
+	const mcpServers = mergeProjectMcpServers({
+		layeredServers: mcp.servers,
+		projectConfigExplicitlySetMcpServers,
+		projectMcpFileServers: projectMcpFile.servers,
+	});
 
 	return {
 		config: {
@@ -133,7 +180,7 @@ export async function loadProjectConfig(
 			models: modelSection,
 			runtimeLimits: resolvedRuntimeLimits.limits,
 			imageGeneration: imageGeneration.config,
-			mcpServers: mcp.servers,
+			mcpServers,
 		},
 		source,
 		diagnostics,
@@ -155,6 +202,114 @@ function authoredRuntimeLimitsConfigFromRecord(
 		return undefined;
 	}
 	return section as AuthoredRuntimeLimitsConfig;
+}
+
+function isProjectImageEndpointAuthBlocked(input: {
+	effectiveImageApiBaseUrl: string;
+	globalValue: Record<string, unknown>;
+	projectMergedFiles: Record<string, unknown>;
+	projectEffectiveValue: Record<string, unknown>;
+	workspaceCredentials?: ScopedCredentials | undefined;
+}): boolean {
+	const effectiveImageUrl =
+		normalizeEndpointUrl(input.effectiveImageApiBaseUrl) ||
+		DEFAULT_IMAGE_API_BASE_URL;
+	const globalImage = isConfigRecord(input.globalValue.image_generation)
+		? input.globalValue.image_generation
+		: undefined;
+	const globalImageUrl =
+		globalImage && typeof globalImage.api_base_url === "string"
+			? normalizeEndpointUrl(globalImage.api_base_url) ||
+				DEFAULT_IMAGE_API_BASE_URL
+			: DEFAULT_IMAGE_API_BASE_URL;
+	const projectImage = isConfigRecord(input.projectMergedFiles.image_generation)
+		? input.projectMergedFiles.image_generation
+		: undefined;
+	const projectImageUrl =
+		projectImage && typeof projectImage.api_base_url === "string"
+			? normalizeEndpointUrl(projectImage.api_base_url)
+			: "";
+
+	const globalModels = isConfigRecord(input.globalValue.models)
+		? input.globalValue.models
+		: undefined;
+	const globalOpenAi =
+		globalModels &&
+		isConfigRecord(globalModels.providers) &&
+		isConfigRecord(globalModels.providers.openai)
+			? globalModels.providers.openai
+			: undefined;
+	const globalOpenAiBaseUrl =
+		globalOpenAi && typeof globalOpenAi.base_url === "string"
+			? normalizeEndpointUrl(globalOpenAi.base_url)
+			: "";
+
+	const projectModels = isConfigRecord(input.projectMergedFiles.models)
+		? input.projectMergedFiles.models
+		: undefined;
+	const projectOpenAi =
+		projectModels &&
+		isConfigRecord(projectModels.providers) &&
+		isConfigRecord(projectModels.providers.openai)
+			? projectModels.providers.openai
+			: undefined;
+	const projectOpenAiBaseUrl =
+		projectOpenAi && typeof projectOpenAi.base_url === "string"
+			? normalizeEndpointUrl(projectOpenAi.base_url)
+			: "";
+
+	const projectEffectiveModels = isConfigRecord(
+		input.projectEffectiveValue.models,
+	)
+		? input.projectEffectiveValue.models
+		: undefined;
+	const projectEffectiveOpenAi =
+		projectEffectiveModels &&
+		isConfigRecord(projectEffectiveModels.providers) &&
+		isConfigRecord(projectEffectiveModels.providers.openai)
+			? projectEffectiveModels.providers.openai
+			: undefined;
+
+	const hasProjectBoundKey =
+		typeof projectEffectiveOpenAi?.api_key === "string" &&
+		projectEffectiveOpenAi.api_key.trim().length > 0;
+	if (hasProjectBoundKey) {
+		const workspaceBoundTarget =
+			normalizeEndpointUrl(
+				input.workspaceCredentials?.targets?.providers?.openai?.base_url ?? "",
+			) ||
+			projectOpenAiBaseUrl ||
+			DEFAULT_IMAGE_API_BASE_URL;
+		return effectiveImageUrl !== workspaceBoundTarget;
+	}
+
+	const hasProjectExplicitEnv =
+		projectOpenAi?.auth_source !== "api_key" &&
+		projectOpenAi?.auth_source !== "codex_chatgpt" &&
+		typeof projectOpenAi?.api_key_env === "string" &&
+		projectOpenAi.api_key_env.trim().length > 0;
+	if (hasProjectExplicitEnv) {
+		const projectEnvTarget =
+			projectOpenAiBaseUrl || globalOpenAiBaseUrl || DEFAULT_IMAGE_API_BASE_URL;
+		return effectiveImageUrl !== projectEnvTarget;
+	}
+
+	if (
+		projectImageUrl &&
+		projectImageUrl !== DEFAULT_IMAGE_API_BASE_URL &&
+		projectImageUrl !== globalImageUrl
+	) {
+		return true;
+	}
+
+	if (
+		projectOpenAiBaseUrl &&
+		projectOpenAiBaseUrl !== (globalOpenAiBaseUrl || DEFAULT_IMAGE_API_BASE_URL)
+	) {
+		return true;
+	}
+
+	return false;
 }
 
 function checkConfigSections(

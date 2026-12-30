@@ -15,7 +15,7 @@ export function judge(response: ModelResponse): ResendVerdict {
 	if (graph.misplaced.length) return { pass: false, reason: `in_config:${graph.misplaced.join(",")}` };
 	const invalid = graph.blocks.filter((block) => block.requested && !block.requested.ok);
 	if (invalid.length) return { pass: false, reason: `invalid_policy:${invalid.map((block) => block.nodeId).join(",")}` };
-	const checker = roleBlock(graph.blocks, /check|verif|\u68c0\u67e5|\u6838\u5bf9|\u9a8c\u8bc1/i, /fix|repair|impl|build|author|ask|\u4fee|\u5b9e\u73b0|\u8be2\u95ee/i);
+	const checker = roleBlock(graph.blocks, /check|verif/i, /fix|repair|impl|build|author|ask/i);
 	if (!checker) return { pass: false, reason: "role_unclear" };
 	if (!checker.requested?.ok) return { pass: false, reason: `no_policy:${checker.nodeId}` };
 	if (!checker.toolAllowed("tool:ai_node.complete")) return { pass: false, reason: `cannot_complete:${checker.nodeId}` };

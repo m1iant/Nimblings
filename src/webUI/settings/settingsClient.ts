@@ -45,6 +45,14 @@ export async function reconnectMcpServer(
 	});
 }
 
+export async function refreshProviders(): Promise<SettingsReadDTO> {
+	return settingsRequest("/settings/providers/refresh", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({}),
+	});
+}
+
 async function settingsRequest(
 	path: string,
 	init: RequestInit,

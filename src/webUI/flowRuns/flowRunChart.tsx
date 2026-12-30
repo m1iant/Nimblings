@@ -1,9 +1,37 @@
 import { isTerminalFlowRunStatus } from "../components/statusText";
-import { CircleHelp, LocateFixed, Maximize2, Minus, Plus, Radio } from "lucide-react";
+import {
+	AlertTriangle,
+	ChevronDown,
+	ChevronRight,
+	ChevronsDownUp,
+	ChevronsUpDown,
+	CircleHelp,
+	LocateFixed,
+	Maximize2,
+	Minus,
+	Plus,
+	Radio,
+} from "lucide-react";
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FlowRunPageDTO } from "../../server";
-import { type ChartNodeRow, type ChartSegment, type ChartSegmentKind, type ChartSelection, type FlowRunChartModel as FlowRunChartData, chartDuration, chartRulerLabel, chartScale, currentSegments, moveChartSelection } from "./flowRunChartModel";
+import {
+	type ChartGroupRow,
+	type ChartNodeRow,
+	type ChartRollupSegment,
+	type ChartSegment,
+	type ChartSegmentKind,
+	type ChartSelection,
+	type FlowRunChartModel as FlowRunChartData,
+	chartDuration,
+	chartRulerLabel,
+	chartScale,
+	currentSegments,
+	defaultCollapsedGroupIds,
+	errorAndWaitCollapsedGroupIds,
+	moveChartSelection,
+	visibleChartRows,
+} from "./flowRunChartModel";
 import { IdentityAvatar } from "../identityAvatar";
 import { NodeKindIcon } from "../graphs/nodeKindVisual";
 import { formatRelativeTime, fullTimeText } from "../components/relativeTime";
@@ -26,7 +54,9 @@ const MAX_ZOOM = 40;
 const RULER_STEP_PX = 110;
 
 /** Which bar the tip is for; its data is looked up on every render so live durations keep counting. */
-type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
+type Tip =
+	| { kind: "node"; segmentKey: string; rowKey: string; x: number; y: number }
+	| { kind: "rollup"; rollupKey: string; groupId: string; x: number; y: number };
 
 /**
  * FlowRun time bars (docs/webui-layout-and-interaction.md, FlowRun): what ran when, what ran in
@@ -54,6 +84,50 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 	const [trackWidth, setTrackWidth] = useState(0);
 	const [view, setView] = useState({ zoom: 1, offset: 0 });
 	const [tip, setTip] = useState<Tip>();
+	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() =>
+		defaultCollapsedGroupIds(chart),
+	);
+	const lastFlowRunIdRef = useRef(props.flow.flow_run_id);
+	useEffect(() => {
+		if (lastFlowRunIdRef.current === props.flow.flow_run_id) return;
+		lastFlowRunIdRef.current = props.flow.flow_run_id;
+		setCollapsedGroups(defaultCollapsedGroupIds(chart));
+	}, [props.flow.flow_run_id, chart]);
+	const allGroupRows = useMemo(
+		() => chart.rows.filter((row): row is ChartGroupRow => row.type === "group"),
+		[chart.rows],
+	);
+	const hasGroups = allGroupRows.length > 0;
+	const hasIssueGroups = allGroupRows.some((group) => group.hasIssue);
+	const allGroupsCollapsed =
+		hasGroups && allGroupRows.every((group) => collapsedGroups.has(group.groupId));
+	const toggleGroupCollapse = useCallback((groupId: string) => {
+		setTip(undefined);
+		setCollapsedGroups((current) => {
+			const next = new Set(current);
+			if (next.has(groupId)) next.delete(groupId);
+			else next.add(groupId);
+			return next;
+		});
+	}, []);
+	const toggleCollapseAll = useCallback(() => {
+		setTip(undefined);
+		setCollapsedGroups(
+			allGroupsCollapsed ? new Set() : new Set(allGroupRows.map((group) => group.groupId)),
+		);
+	}, [allGroupsCollapsed, allGroupRows]);
+	const focusErrorsAndWaits = useCallback(() => {
+		setTip(undefined);
+		setCollapsedGroups(errorAndWaitCollapsedGroupIds(chart));
+	}, [chart]);
+	const displayedRows = useMemo(
+		() => visibleChartRows(chart, collapsedGroups),
+		[chart, collapsedGroups],
+	);
+	const visibleChart = useMemo<FlowRunChartData>(
+		() => ({ ...chart, rows: displayedRows }),
+		[chart, displayedRows],
+	);
 	useLayoutEffect(() => {
 		const element = frame.current?.querySelector<HTMLElement>(".flow-chart-ruler");
 		if (!element) return;
@@ -109,7 +183,11 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 	const trackLeft = () => frame.current?.querySelector<HTMLElement>(".flow-chart-ruler")?.getBoundingClientRect().left ?? 0;
 	const drag = useRef<{ x: number; offset: number } | undefined>(undefined);
 	const onPointerDown = (event: ReactPointerEvent) => {
-		if (event.button !== 0 || (event.target as HTMLElement).closest(".flow-chart-seg")) return;
+		if (
+			event.button !== 0 ||
+			(event.target as HTMLElement).closest(".flow-chart-seg, .flow-chart-rollup, .flow-chart-group-toggle")
+		)
+			return;
 		drag.current = { x: event.clientX, offset };
 		stopFollowing();
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -122,7 +200,7 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 	const onPointerUp = () => { drag.current = undefined; };
 	const onKeyDown = (event: React.KeyboardEvent) => {
 		if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "[", "]", "Home", "End"].includes(event.key)) {
-			const next = moveChartSelection(chart, props.selection, event.key);
+			const next = moveChartSelection(visibleChart, props.selection, event.key);
 			if (next) { stopFollowing(); props.onSelect(next); revealOnNext.current = true; }
 			event.preventDefault();
 			return;
@@ -169,6 +247,15 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 		if (!current.length) return;
 		const item = current[currentIndex % current.length]!;
 		setCurrentIndex(index => index + 1);
+		if (item.row.ancestorGroupIds.some((id) => collapsedGroups.has(id))) {
+			setTip(undefined);
+			setCollapsedGroups((prev) => {
+				const next = new Set(prev);
+				for (const id of item.row.ancestorGroupIds) next.delete(id);
+				return next;
+			});
+		}
+		stopFollowing();
 		props.onSelect({ visitId: item.segment.visitId, nodeRunId: item.segment.nodeRunId });
 		revealOnNext.current = true;
 	};
@@ -182,14 +269,26 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 		}
 	}
 	const nodeRows = chart.rows.filter((row): row is ChartNodeRow => row.type === "node");
-	const tipRow = tip ? nodeRows.find(row => row.key === tip.rowKey) : undefined;
-	const tipSegment = tip ? tipRow?.segments.find(segment => segment.key === tip.segmentKey) : undefined;
+	const tipNodeRow = tip?.kind === "node" ? nodeRows.find(row => row.key === tip.rowKey) : undefined;
+	const tipNodeSegment = tip?.kind === "node" ? tipNodeRow?.segments.find(segment => segment.key === tip.segmentKey) : undefined;
+	const tipGroupRow = tip?.kind === "rollup" ? allGroupRows.find(row => row.groupId === tip.groupId) : undefined;
+	const tipRollupSegment = tip?.kind === "rollup" ? tipGroupRow?.rollupSegments.find(segment => segment.key === tip.rollupKey) : undefined;
 	const terminal = terminalRun;
 	const summary = chart.summary;
 	const windowLeft = scale.width > 0 ? offset / scale.width : 0;
 	const windowWidth = scale.width > 0 ? Math.min(1, trackWidth / scale.width) : 1;
 	const overviewDrag = useRef<{ x: number; left: number; width: number } | undefined>(undefined);
-	const outerLoopFor = (row: ChartNodeRow) => chart.rows.find(other => other.type === "group" && other.region.kind === "loop" && other.rounds.length > 1 && other.region.node_ids.includes(row.node.graph_node_id));
+	const outerLoopByNodeId = useMemo(() => {
+		const map = new Map<string, ChartGroupRow>();
+		for (const other of allGroupRows) {
+			if (other.region.kind !== "loop" || other.rounds.length <= 1) continue;
+			for (const nodeId of other.region.node_ids) {
+				if (!map.has(nodeId)) map.set(nodeId, other);
+			}
+		}
+		return map;
+	}, [allGroupRows]);
+	const outerLoopFor = (row: ChartNodeRow) => outerLoopByNodeId.get(row.node.graph_node_id);
 	return (
 		<section className="flow-chart" aria-label="FlowRun timeline">
 			<div className="flow-section-heading"><h3>Timeline</h3></div>
@@ -211,6 +310,27 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 						<button type="button" className="flow-chart-btn" aria-label="Timeline help" aria-describedby={helpId} onKeyDown={event => event.stopPropagation()}><CircleHelp size={13} /> Timeline help</button>
 						<span id={helpId} role="tooltip">Arrow keys move between steps · [ ] step in time order · Ctrl/⌘ + wheel zooms · Shift + wheel or drag pans</span>
 					</span>
+					{hasGroups ? (
+						<button
+							type="button"
+							className="flow-chart-btn"
+							onClick={toggleCollapseAll}
+							title={allGroupsCollapsed ? "Expand all loops, branches, and subgraphs" : "Collapse all loops, branches, and subgraphs"}
+						>
+							{allGroupsCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+							{allGroupsCollapsed ? "Expand all" : "Collapse all"}
+						</button>
+					) : null}
+					{hasGroups && hasIssueGroups ? (
+						<button
+							type="button"
+							className="flow-chart-btn"
+							onClick={focusErrorsAndWaits}
+							title="Collapse healthy groups and keep only failures, waits, and guard rejections expanded"
+						>
+							<AlertTriangle size={12} /> Errors &amp; Waits
+						</button>
+					) : null}
 					{current.length ? <button type="button" className="flow-chart-btn" onClick={showCurrent} title="Show the work happening now; press again for the next one">
 						<LocateFixed size={13} /> Current{current.length > 1 ? ` (${current.length})` : ""}
 					</button> : null}
@@ -254,29 +374,112 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 					<div className="flow-chart-colname num">Duration</div>
 				</div>
 				<div className="flow-chart-body" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-					{chart.rows.map(row => {
+					{displayedRows.map(row => {
 						if (row.type === "group") {
-							const labels = row.rounds.length > 1 ? row.rounds.map((at, index) => ({ at, index, left: x(at) })) : [];
+							const isCollapsed = collapsedGroups.has(row.groupId);
+							const labels = !isCollapsed && row.groupKind === "loop" && row.rounds.length > 1
+								? row.rounds.map((at, index) => ({ at, index, left: x(at) }))
+								: [];
 							let lastLabelEnd = -Infinity;
-							return <div key={row.key} className={`flow-chart-row flow-chart-group kind-${row.region.kind}`} style={{ "--depth": row.depth } as CSSProperties}>
-								<div className="flow-chart-name" title={row.label}>{row.label}</div>
-								<div className="flow-chart-track">
-									{labels.map(label => {
-										if (label.left < -40 || label.left > trackWidth) return null;
-										// A label is written only where it fits whole: clear of the one before, and inside the track.
-										// With its time when that fits, else just "Round N".
-										const room = Math.min(trackWidth, labels[label.index + 1]?.left ?? Infinity) - 4 - label.left;
-										const full = `Round ${label.index + 1} · ${formatRelativeTime(new Date(label.at).toISOString(), props.now) ?? ""}`;
-										const fits = (text: string) => text.length * 6.6 + 14 <= room;
-										const form = label.left < lastLabelEnd + 6 ? undefined : fits(full) ? "full" : fits(`Round ${label.index + 1}`) ? "short" : undefined;
-										if (form) lastLabelEnd = label.left + (form === "full" ? full : `Round ${label.index + 1}`).length * 6.6 + 14;
-										return <span key={label.index} className="flow-chart-round" style={{ left: Math.max(0, label.left) }}>
-											{form === "full" ? <>Round {label.index + 1} · <time dateTime={new Date(label.at).toISOString()} title={fullTimeText(new Date(label.at).toISOString())}>{formatRelativeTime(new Date(label.at).toISOString(), props.now)}</time></>
-												: form === "short" ? <span title={fullTimeText(new Date(label.at).toISOString())}>Round {label.index + 1}</span> : null}
-										</span>;
-									})}
+							return <div
+								key={row.key}
+								className={`flow-chart-row flow-chart-group kind-${row.groupKind}${isCollapsed ? " collapsed" : ""}`}
+								data-group-id={row.groupId}
+								data-group-kind={row.groupKind}
+								data-collapsed={isCollapsed ? "true" : "false"}
+								style={{ "--depth": row.depth } as CSSProperties}
+								onDoubleClick={() => toggleGroupCollapse(row.groupId)}
+							>
+								<div className="flow-chart-name" title={row.label}>
+									<button
+										type="button"
+										className="flow-chart-group-toggle"
+										aria-expanded={!isCollapsed}
+										aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${row.label}`}
+										onClick={() => toggleGroupCollapse(row.groupId)}
+										onKeyDown={(event) => {
+											if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+												event.stopPropagation();
+												event.preventDefault();
+												if (event.key === "ArrowLeft" && !isCollapsed) toggleGroupCollapse(row.groupId);
+												else if (event.key === "ArrowRight" && isCollapsed) toggleGroupCollapse(row.groupId);
+											}
+										}}
+									>
+										{isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+									</button>
+									<span className="flow-chart-group-label">{row.label}</span>
+									{isCollapsed && row.worstKind && row.worstKind !== "ok" ? (
+										<span className={`flow-chart-group-status k-${row.worstKind}`}>
+											{KIND_SHORT[row.worstKind] ?? KIND_WORD[row.worstKind]}
+										</span>
+									) : null}
 								</div>
-								<div className="flow-chart-num">{row.totalMs !== undefined ? chartDuration(row.totalMs) : ""}</div>
+								<div className="flow-chart-track">
+									{isCollapsed ? (
+										row.rollupSegments.map((seg) => {
+											const left = x(seg.start);
+											const width = Math.max(6, x(seg.end) - left);
+											if (left > trackWidth + 4 || left + width < -4) return null;
+											const shortStatus = KIND_SHORT[seg.kind];
+											const capsuleText = seg.round
+												? width >= 72 && shortStatus
+													? `R${seg.round} · ${shortStatus}`
+													: width >= 26
+														? `R${seg.round}`
+														: ""
+												: width >= 54 && shortStatus
+													? shortStatus
+													: "";
+											return (
+												<button
+													key={seg.key}
+													type="button"
+													className={`flow-chart-rollup k-${seg.kind}`}
+													style={{ left, width }}
+													tabIndex={-1}
+													aria-label={`${row.label}${seg.round ? `, round ${seg.round}` : ""}: ${KIND_WORD[seg.kind]}, ${chartDuration(seg.ms)}. Click to expand.`}
+													onClick={() => toggleGroupCollapse(row.groupId)}
+													onMouseEnter={(event) => setTip({ kind: "rollup", rollupKey: seg.key, groupId: row.groupId, x: event.clientX, y: event.clientY })}
+													onMouseMove={(event) => setTip({ kind: "rollup", rollupKey: seg.key, groupId: row.groupId, x: event.clientX, y: event.clientY })}
+													onMouseLeave={() => setTip(undefined)}
+												>
+													{capsuleText ? <span className="flow-chart-rollup-text">{capsuleText}</span> : null}
+													{seg.hotspots.map((spot, spotIdx) => {
+														const spotPx = Math.max(1, Math.min(width - 3, x(spot.at) - left));
+														return <i key={`${spot.at}:${spotIdx}`} className={`flow-chart-rollup-pip k-${spot.kind}`} style={{ left: spotPx }} />;
+													})}
+												</button>
+											);
+										})
+									) : (
+										<>
+											{row.rollupSegments.map((seg) => {
+												const left = x(seg.start);
+												const width = Math.max(4, x(seg.end) - left);
+												if (left > trackWidth + 4 || left + width < -4) return null;
+												return <span key={seg.key} className={`flow-chart-group-span k-${seg.kind}`} style={{ left, width }} aria-hidden="true" />;
+											})}
+											{labels.map(label => {
+												if (label.left < -40 || label.left > trackWidth) return null;
+												// A label is written only where it fits whole: clear of the one before, and inside the track.
+												// With its time when that fits, else just "Round N".
+												const room = Math.min(trackWidth, labels[label.index + 1]?.left ?? Infinity) - 4 - label.left;
+												const full = `Round ${label.index + 1} · ${formatRelativeTime(new Date(label.at).toISOString(), props.now) ?? ""}`;
+												const fits = (text: string) => text.length * 6.6 + 14 <= room;
+												const form = label.left < lastLabelEnd + 6 ? undefined : fits(full) ? "full" : fits(`Round ${label.index + 1}`) ? "short" : undefined;
+												if (form) lastLabelEnd = label.left + (form === "full" ? full : `Round ${label.index + 1}`).length * 6.6 + 14;
+												return <span key={label.index} className="flow-chart-round" style={{ left: Math.max(0, label.left) }}>
+													{form === "full" ? <>Round {label.index + 1} · <time dateTime={new Date(label.at).toISOString()} title={fullTimeText(new Date(label.at).toISOString())}>{formatRelativeTime(new Date(label.at).toISOString(), props.now)}</time></>
+														: form === "short" ? <span title={fullTimeText(new Date(label.at).toISOString())}>Round {label.index + 1}</span> : null}
+												</span>;
+											})}
+										</>
+									)}
+								</div>
+								<div className="flow-chart-num">
+									{isCollapsed && row.childNodeCount > 0 ? `${row.childNodeCount} nodes${row.totalMs !== undefined ? ` · ${chartDuration(row.totalMs)}` : ""}` : row.totalMs !== undefined ? chartDuration(row.totalMs) : ""}
+								</div>
 							</div>;
 						}
 						const outer = outerLoopFor(row);
@@ -303,10 +506,10 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 										data-node-run-id={segment.nodeRunId}
 										aria-pressed={selected}
 										aria-label={`${row.node.label}${row.visits > 1 ? `, visit ${segment.visitNo}` : ""}: ${KIND_WORD[segment.kind]}, started ${fullTimeText(new Date(segment.start).toISOString())}, ${chartDuration(segment.ms)}`}
-										onMouseEnter={event => setTip({ segmentKey: segment.key, rowKey: row.key, x: event.clientX, y: event.clientY })}
-										onMouseMove={event => setTip({ segmentKey: segment.key, rowKey: row.key, x: event.clientX, y: event.clientY })}
+										onMouseEnter={event => setTip({ kind: "node", segmentKey: segment.key, rowKey: row.key, x: event.clientX, y: event.clientY })}
+										onMouseMove={event => setTip({ kind: "node", segmentKey: segment.key, rowKey: row.key, x: event.clientX, y: event.clientY })}
 										onMouseLeave={() => setTip(undefined)}
-										onFocus={event => { const box = event.currentTarget.getBoundingClientRect(); setTip({ segmentKey: segment.key, rowKey: row.key, x: box.left, y: box.bottom }); }}
+										onFocus={event => { const box = event.currentTarget.getBoundingClientRect(); setTip({ kind: "node", segmentKey: segment.key, rowKey: row.key, x: box.left, y: box.bottom }); }}
 										onBlur={() => setTip(undefined)}
 										onClick={() => { stopFollowing(); props.onSelect({ visitId: segment.visitId, nodeRunId: segment.nodeRunId }); frame.current?.focus({ preventScroll: true }); }}>
 										{text ? <span className="flow-chart-seg-text">{text}</span> : null}
@@ -327,9 +530,36 @@ type Tip = { segmentKey: string; rowKey: string; x: number; y: number };
 					<div />
 				</div>
 			</div>
-			{tipRow && tipSegment && tip ? createPortal(<ChartTip row={tipRow} segment={tipSegment} x={tip.x} y={tip.y} start={chart.start} now={props.now} />, document.body) : null}
+			{tip?.kind === "node" && tipNodeRow && tipNodeSegment ? createPortal(<ChartTip row={tipNodeRow} segment={tipNodeSegment} x={tip.x} y={tip.y} start={chart.start} now={props.now} />, document.body) : null}
+			{tip?.kind === "rollup" && collapsedGroups.has(tip.groupId) && tipGroupRow && tipRollupSegment ? createPortal(<RollupTip row={tipGroupRow} segment={tipRollupSegment} x={tip.x} y={tip.y} start={chart.start} now={props.now} />, document.body) : null}
 		</section>
 	);
+}
+
+function clampTipPosition(x: number, y: number): { left: number; top: number } {
+	const vw = typeof window === "undefined" ? 1200 : window.innerWidth;
+	const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+	const left = Math.max(8, Math.min(x + 14, vw - 340));
+	const top = y + 140 > vh ? Math.max(8, y - 120) : y + 18;
+	return { left, top };
+}
+
+function RollupTip(props: { row: ChartGroupRow; segment: ChartRollupSegment; x: number; y: number; start: number; now: number }) {
+	const { row, segment } = props;
+	const pos = clampTipPosition(props.x, props.y);
+	const rejCount = segment.hotspots.filter((h) => h.kind === "rej").length;
+	const failCount = segment.hotspots.filter((h) => h.kind === "fail").length;
+	return <div className="flow-chart-tip" role="tooltip" style={pos}>
+		<div><b>{row.label}</b>{segment.round ? ` · Round ${segment.round}` : ""}</div>
+		<div>{segment.stepCount} step{segment.stepCount === 1 ? "" : "s"} · {chartDuration(segment.start - props.start)} into the run · took {chartDuration(segment.ms)}</div>
+		<div>
+			<span className={`flow-chart-tip-kind k-${segment.kind}`}>{KIND_WORD[segment.kind]}</span>
+			{rejCount ? ` · ${rejCount} guard reject${rejCount === 1 ? "" : "s"}` : ""}
+			{failCount ? ` · ${failCount} failure${failCount === 1 ? "" : "s"}` : ""}
+			{segment.detail ? `: ${segment.detail}` : ""}
+		</div>
+		<div className="flow-chart-tip-more">Click to expand group</div>
+	</div>;
 }
 
 function ChartTip(props: { row: ChartNodeRow; segment: ChartSegment; x: number; y: number; start: number; now: number }) {
@@ -341,8 +571,8 @@ function ChartTip(props: { row: ChartNodeRow; segment: ChartSegment; x: number; 
 	const started = new Date(segment.start).toISOString();
 	// Still going when it reaches the page clock: running work, or a wait not answered yet.
 	const open = segment.end >= props.now - 1;
-	const left = Math.min(props.x + 14, (typeof window === "undefined" ? 1200 : window.innerWidth) - 340);
-	return <div className="flow-chart-tip" role="tooltip" style={{ left, top: props.y + 18 }}>
+	const pos = clampTipPosition(props.x, props.y);
+	return <div className="flow-chart-tip" role="tooltip" style={pos}>
 		<div><b>{row.node.label}</b>{where ? ` · ${where}` : ""}</div>
 		<div>Started <span title={fullTimeText(started)}>{formatRelativeTime(started, props.now)}</span> ({chartDuration(segment.start - props.start)} into the run) · {open ? segment.kind === "wait" ? "waiting for" : "running for" : "took"} {chartDuration(segment.ms)}</div>
 		<div><span className={`flow-chart-tip-kind k-${segment.kind}`}>{KIND_WORD[segment.kind]}</span>{segment.repairFor ? ` · repair asked by ${segment.repairFor}` : ""}{segment.detail && segment.kind !== "ok" && segment.kind !== "run" ? `: ${segment.detail}` : ""}</div>

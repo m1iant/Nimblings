@@ -1,4 +1,4 @@
-import { Bot, Braces, Circle, Flag, GitBranch, Keyboard, PackageCheck, Play, Terminal, Wrench } from "lucide-react";
+import { Bot, Braces, Circle, Flag, GitBranch, Keyboard, PackageCheck, Play, Terminal, Workflow, Wrench } from "lucide-react";
 import type { GraphVisualNodeDTO } from "../../graphCanvas";
 import { displayNodeKind } from "./graphLabels";
 
@@ -15,6 +15,7 @@ export const NODE_KIND_ICON: Record<GraphNodeKind, typeof Bot> = {
 	OutputNode: PackageCheck,
 	StartNode: Play,
 	EndNode: Flag,
+	GraphCall: Workflow,
 };
 
 /**
@@ -31,6 +32,7 @@ export const NODE_KIND_COLOR: Record<GraphNodeKind, string> = {
 	DecisionNode: "#6577a8",
 	InputNode: "#6577a8",
 	OutputNode: "#6577a8",
+	GraphCall: "#5f6ad2",
 };
 
 export function nodeKindColor(kind: string | undefined): string {

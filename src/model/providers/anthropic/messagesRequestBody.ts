@@ -1,7 +1,7 @@
 import type { AdapterStreamInput } from "../adapter";
 import { type ProviderToolMappings } from "../http/toolNameMapping";
 import { type ImageEncoder, imageEncoder } from "../../modelInputImages";
-import { type JsonValue, outputReserveTokens, assertJsonSafe } from "../../../core";
+import { type JsonValue, type ModelReasoningEffort, outputReserveTokens, assertJsonSafe, resolveFallbackReasoningEffort } from "../../../core";
 import { type AnthropicMessagePayload, anthropicInputPayloads } from "../http/inputItemPayloads";
 import { optionalNumber, requestLimits, isRecord } from "../http/valueReaders";
 import { providerStrictJsonSchemaPayload, providerToolInputSchema } from "../http/jsonSchemaPayload";
@@ -19,6 +19,7 @@ export function anthropicMessagesRequestBody(
 	input: AdapterStreamInput,
 	toolMappings: ProviderToolMappings,
 	encodeImage: ImageEncoder = imageEncoder(input),
+	options: { defaultReasoningEffort?: ModelReasoningEffort } = {},
 ):
 	| {
 			model: string;
@@ -33,7 +34,14 @@ export function anthropicMessagesRequestBody(
 	  }
 	| undefined {
 	const tools = anthropicToolPayloads(toolMappings);
-	const outputConfig = anthropicOutputContractConfig(input);
+	const limits = requestLimits(input);
+	const reasoningEffort =
+		input.request.inference?.reasoning_effort ??
+		options.defaultReasoningEffort ??
+		(limits.default_reasoning_effort === undefined
+			? resolveFallbackReasoningEffort(limits.supported_reasoning_efforts)
+			: undefined);
+	const outputConfig = anthropicOutputConfig(input, reasoningEffort);
 	const { systemItems, messages } = anthropicInputPayloads(
 		input.request.input,
 		encodeImage,
@@ -44,7 +52,6 @@ export function anthropicMessagesRequestBody(
 	const temperature = modelsWithoutTemperature.has(modelId)
 		? undefined
 		: optionalNumber(input.request.inference?.temperature);
-	const limits = requestLimits(input);
 	// Anthropic caches only up to explicit breakpoints: the stable prefix is the tool
 	// definitions followed by the system text, so both carry one.
 	const cachedTools = tools
@@ -69,18 +76,25 @@ export function anthropicMessagesRequestBody(
 	};
 }
 
-function anthropicOutputContractConfig(
+function anthropicOutputConfig(
 	input: AdapterStreamInput,
+	reasoningEffort?: ModelReasoningEffort,
 ): JsonValue | undefined {
 	const schema = input.request.output_contract?.structured_result_hint;
-	if (!isRecord(schema)) return undefined;
+	const format = isRecord(schema)
+		? {
+				type: "json_schema",
+				schema: providerStrictJsonSchemaPayload(
+					schema as Record<string, JsonValue>,
+				),
+			}
+		: undefined;
+	const effort =
+		reasoningEffort && reasoningEffort !== "none" ? reasoningEffort : undefined;
+	if (!format && !effort) return undefined;
 	return {
-		format: {
-			type: "json_schema",
-			schema: providerStrictJsonSchemaPayload(
-				schema as Record<string, JsonValue>,
-			),
-		},
+		...(effort ? { effort } : {}),
+		...(format ? { format } : {}),
 	};
 }
 

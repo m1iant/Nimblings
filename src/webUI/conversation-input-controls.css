@@ -89,25 +89,54 @@
 	margin-top: 10px;
 	overflow-wrap: anywhere;
 }
-.composer.ordered-conversation-composer {
+.composer.ordered-conversation-composer,
+.composer.agent-message-composer:has(.ordered-input-editor) {
 	min-width: 0;
 	position: relative;
 	padding: 8px;
-	gap: 4px;
+	gap: 6px;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
 }
-.ordered-conversation-composer > .input-control-row {
+.composer.ordered-conversation-composer:has(> .attach-reopen-report),
+.composer.agent-message-composer:has(.ordered-input-editor):has(> .attach-reopen-report) {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.ordered-conversation-composer > .attach-reopen-report,
+.agent-message-composer:has(.ordered-input-editor) > .attach-reopen-report {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+	padding: 4px 6px;
+	justify-self: start;
+}
+.ordered-conversation-composer > .command-error,
+.agent-message-composer:has(.ordered-input-editor) > .command-error,
+.agent-message-composer:has(.ordered-input-editor) > .muted,
+.agent-message-composer:has(.ordered-input-editor) > .restart-report-options {
+	grid-column: 1 / -1;
+	margin: 0;
+}
+.ordered-conversation-composer > .input-control-row,
+.agent-message-composer:has(.ordered-input-editor) > .input-control-row {
 	justify-content: flex-end;
 	margin-top: 0;
 	flex-wrap: nowrap;
 }
-.ordered-conversation-composer .primary-button { min-height: 32px; padding: 6px 10px; }
-.ordered-conversation-composer .ordered-input-editor { display: flex; align-items: center; }
-.ordered-conversation-composer .ordered-input-draft { flex: 1; }
-.ordered-conversation-composer .ordered-input-attachments { order: -1; padding: 0 3px; gap: 3px; flex-wrap: nowrap; }
-.ordered-conversation-composer .ordered-input-text { min-height: 38px; max-height: 66px; resize: none; field-sizing: content; }
+.ordered-conversation-composer .primary-button,
+.agent-message-composer:has(.ordered-input-editor) .primary-button { min-height: 32px; padding: 6px 10px; }
+.ordered-conversation-composer .ordered-input-editor,
+.agent-message-composer .ordered-input-editor { display: flex; align-items: center; }
+.ordered-conversation-composer .ordered-input-draft,
+.agent-message-composer .ordered-input-draft { flex: 1; }
+.ordered-conversation-composer .ordered-input-attachments,
+.agent-message-composer .ordered-input-attachments { order: -1; padding: 0 3px; gap: 3px; flex-wrap: nowrap; }
+.ordered-conversation-composer .ordered-input-text,
+.agent-message-composer .ordered-input-text { min-height: 38px; max-height: 66px; resize: none; field-sizing: content; }
+.ordered-conversation-composer .ordered-input-draft--has-images .ordered-input-text,
+.agent-message-composer .ordered-input-draft--has-images .ordered-input-text { min-height: 28px; }
 .captain-turn-controls.compact { padding: 0; border: 0; background: transparent; }
 .captain-turn-controls.captain-resume-control { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; max-width: 100%; }
 .captain-resume-actions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 16px; }
@@ -115,12 +144,31 @@
 .captain-recovery-blockers { flex-basis: 100%; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .session-execution-compact { display: flex; align-items: center; }
 .session-execution-compact .input-action-feedback { position: absolute; right: 8px; bottom: 100%; max-width: 360px; margin: 0; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); }
-.captain-conversation-composer .text-button { font-size: 12px; }
-.captain-conversation-composer .text-button svg { width: 13px; height: 13px; }
-.captain-conversation-composer .input-control-row { gap: 4px; }
+.ordered-conversation-composer .text-button { font-size: 12px; }
+.ordered-conversation-composer .text-button svg { width: 13px; height: 13px; }
+.ordered-conversation-composer .input-control-row { gap: 4px; }
+.preserved-draft-notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 6px 10px;
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm);
+	background: var(--color-surface-soft);
+	font-size: 12px;
+	color: var(--color-muted);
+}
+.preserved-draft-notice > span { margin-right: auto; }
 @media (max-width: 600px) {
-	.composer.ordered-conversation-composer { grid-template-columns: minmax(0, 1fr); }
-	.ordered-conversation-composer > .input-control-row { flex-wrap: wrap; }
+	.composer.ordered-conversation-composer,
+	.composer.ordered-conversation-composer:has(> .attach-reopen-report),
+	.composer.agent-message-composer:has(.ordered-input-editor),
+	.composer.agent-message-composer:has(.ordered-input-editor):has(> .attach-reopen-report) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.ordered-conversation-composer > .input-control-row,
+	.agent-message-composer:has(.ordered-input-editor) > .input-control-row { flex-wrap: wrap; }
 }
 .pending-input-notice {
 	font-size: 12px;
@@ -140,14 +188,14 @@
 	.queue-item-actions { grid-column: 1; justify-content: flex-start; flex-wrap: wrap; }
 }
 
-.session-execution-control > .input-control-row { align-items: flex-start; gap: 6px 10px; }
+.session-execution-control > .input-control-row { align-items: center; gap: 4px; }
 .session-execution-control > .input-control-row > .state-chip { flex-basis: 100%; width: fit-content; }
 .session-execution-control .text-button { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 4px 0; }
 .session-execution-control .captain-turn-controls { margin: 0; }
 .session-execution-control .input-action-feedback { margin-top: 4px; }
 
 /* Session-wide Stop and Kill. */
-.session-stop-buttons { display: inline-flex; align-items: center; gap: 10px; }
+.session-stop-buttons { display: inline-flex; align-items: center; gap: 2px; }
 .session-stop-note { font-size: 12px; flex-basis: 100%; }
 .session-stop-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(20, 30, 45, 0.18); }
 .session-stop-dialog {
@@ -178,6 +226,7 @@
 .session-notices-awaiting { font-size: 12px; margin: 0; color: #704e12; }
 
 /* Recovery explanations need the composer's full width; the draft keeps its normal input row. */
-.composer.ordered-conversation-composer:has(.captain-resume-control) { grid-template-columns: minmax(0, 1fr); }
+.composer.ordered-conversation-composer:has(.captain-resume-control),
+.composer.agent-message-composer:has(.ordered-input-editor):has(.captain-resume-control) { grid-template-columns: minmax(0, 1fr); }
 .input-control-row:has(.captain-resume-control) { flex-wrap: wrap; align-items: flex-start; }
 .input-control-row > .captain-resume-control { flex: 1; }

@@ -35,6 +35,7 @@ export async function startProductHost(input: {
 	let spawnSerial = 0, closing = false, hardKillRequested = false;
 	const child = fork(new URL("./productHostWorker.ts", import.meta.url), [], {
 		execPath: process.execPath, execArgv: [], stdio: ["ignore", "inherit", "inherit", "ipc"], serialization: "json",
+		env: { ...process.env, TMPDIR: input.binding.owned_paths.tmpdir },
 	});
 	const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
 		child.once("error", reject); child.once("exit", (code, signal) => resolve({ code, signal }));
@@ -140,6 +141,7 @@ export async function startProductHost(input: {
 		const started = await rpc.call<{ url: string }>("start", {
 			options: { workspaceRoot: options.workspaceRoot, sessionId: options.sessionId, host: options.host, port: options.port, liveProviderCalls: false,
 				model: options.model, modelLimits: options.modelLimits, graphGeneratorModel: options.graphGeneratorModel,
+				scratchBaseDir: options.scratchBaseDir,
 				replayWaitForQuiescence: options.replayWaitForQuiescence, globalConfigPath: options.globalConfigPath, skillUserHome: options.skillUserHome },
 			adapter_id: input.adapter.id, owned_paths: input.binding.owned_paths, shell_cwd_root_ids: input.binding.shell_cwd_root_ids,
 			fenced_diagnostics_path: input.fenced_diagnostics_path,

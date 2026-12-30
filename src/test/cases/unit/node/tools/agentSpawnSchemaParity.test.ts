@@ -17,7 +17,7 @@ import {
 import { normalizedToolSpecHash } from "../../../../../tools/specMetadata";
 
 const EXPECTED_SPEC_HASH =
-	"8838de633afdb81fa056ab7bc9b6ed216e4fa7cc0e73cab7a3d264d5cc2ab409";
+	"9d53ce45aca01633bdace978bdaa1fa4042e663a907e78e4f4946e4517cf2a9a";
 const providerSchema = providerJsonSchemaPayload(
 	AGENT_SPAWN_TOOL_SPEC.input_schema,
 );
@@ -671,6 +671,21 @@ describe("agent.spawn requested ability policy schema parity", () => {
 			(AGENT_SPAWN_TOOL_SPEC.input_schema as { properties: Record<string, unknown> }).properties.requested_kind,
 		).toBeUndefined();
 		expect(evaluateProviderSchema({ prompt: "x", requested_kind: "nimbling" }).valid).toBe(false);
+	});
+
+	it("accepts an optional short single-line title and validates its bounds", () => {
+		expect(evaluateProviderSchema({ prompt: "x", title: "Review test results" }).valid).toBe(true);
+		expect(evaluateProviderSchema({ prompt: "x", title: "" }).valid).toBe(false);
+		expect(evaluateProviderSchema({ prompt: "x", title: "a".repeat(61) }).valid).toBe(false);
+		expect(validateAgentSpawnToolInput({ prompt: "x", title: "  Review\n  test  results  " })).toMatchObject({
+			title: "Review test results",
+		});
+		expect(validateAgentSpawnToolInput({ prompt: "x" })).not.toHaveProperty("title");
+		for (const bad of ["", "   ", "a".repeat(61), 42 as unknown as JsonValue]) {
+			let error: unknown;
+			try { validateAgentSpawnToolInput({ prompt: "x", title: bad }); } catch (caught) { error = caught; }
+			expect(error).toMatchObject({ code: "tool_input_invalid" });
+		}
 	});
 
 	it("offers mode foreground or background and keeps foreground as the default", () => {

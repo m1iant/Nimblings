@@ -409,3 +409,18 @@ describe("Teammate default ability request", () => {
 		expect(kept.defaultAbilityRequest).toEqual({ tools: { allow: ["tool:file.read", "tool:search.grep"] }, mcpServers: { allow: ["review-server"] } });
 	});
 });
+
+it("updates and deletes only the active local override, then reveals the team role", async () => {
+	const { projectRoot, registry, ctx } = fixture();
+	const team = await registry.create({ projectRoot, id: "reviewer", ...draft }, ctx);
+	const dir = join(projectRoot, ".nimblings/teammates.local");
+	mkdirSync(dir);
+	const local = join(dir, "reviewer.md");
+	writeFileSync(local, formatTeammateDefinitionFile({ definition: { ...draft, id: team.id, prompt: "Personal" } }));
+	expect(await registry.list(projectRoot)).toMatchObject([{ sourcePath: local, prompt: "Personal" }]);
+	await registry.update({ projectRoot, id: team.id, patch: { prompt: "Updated" } }, ctx);
+	expect(readFileSync(local, "utf8")).toContain("Updated");
+	expect(readFileSync(team.sourcePath, "utf8")).toContain(draft.prompt);
+	await registry.delete({ projectRoot, id: team.id }, ctx);
+	expect((await registry.get(projectRoot, team.id))?.sourcePath).toBe(team.sourcePath);
+});

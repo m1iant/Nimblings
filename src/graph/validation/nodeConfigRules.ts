@@ -2,6 +2,7 @@ import { domainPatternIssueMessage, flowVariableValueSizeViolation, matchesGener
 import { type GraphDiagnostic, graphError } from "../definition/diagnostics";
 import { SHELL_VARIABLE_PLACEHOLDER } from "../definition/variables";
 import type { DraftGraph, GraphVariableDecl } from "../definition/types";
+import { visibleVariablesForNode } from "../subgraph/variableScope";
 
 /**
  * A tools.toolIds or mcp.tools pattern in a node's ability_request that cannot
@@ -32,9 +33,11 @@ export function validateToolPatternAuthoring(draft: DraftGraph): GraphDiagnostic
 const POSIX_SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
 
 export function validateShellNodeAuthoring(draft: DraftGraph): GraphDiagnostic[] {
-	const declared = new Set(draft.contract.variables.map((variable) => variable.name));
 	return draft.nodes.flatMap((node, index): GraphDiagnostic[] => {
 		if (node.kind !== "ShellNode") return [];
+		const declared = new Set(
+			visibleVariablesForNode(node, draft.contract.variables).map((variable) => variable.localName),
+		);
 		const ref = { ref: { graph_node_id: node.graph_node_id } };
 		const command = node.config.command ?? "";
 		if (!command.trim())
@@ -69,15 +72,15 @@ export function validateAINodeCompletionAbility(
 ): GraphDiagnostic[] {
 	const diagnostics: GraphDiagnostic[] = [];
 	for (const [index, node] of draft.nodes.entries()) {
-		if (
-			node.kind !== "AINode" ||
-			matchesGenericPatternSet(
-				node.ability_request?.tools?.toolIds,
-				"tool:ai_node.complete",
-			)
-		) {
-			continue;
-		}
+		if (node.kind !== "AINode") continue;
+		const policies = [
+			...(node.inherited_ability_requests ?? []),
+			...(node.ability_request ? [node.ability_request] : []),
+		];
+		const completionAllowed = policies.every((policy) =>
+			matchesGenericPatternSet(policy.tools?.toolIds, "tool:ai_node.complete"),
+		);
+		if (completionAllowed) continue;
 		diagnostics.push(
 			graphError(
 				"GRAPH_COMPILE_INVALID",
@@ -194,12 +197,12 @@ function graphVariableValueMatchesType(
 
 export function validateVariableReferences(draft: DraftGraph): GraphDiagnostic[] {
 	const diagnostics: GraphDiagnostic[] = [];
-	const variableNames = new Set(
-		draft.contract.variables.map((variable) => variable.name),
-	);
 
 	draft.nodes.forEach((node, nodeIndex) => {
-		if (node.kind !== "TypeScriptNode") return;
+		if (node.kind !== "TypeScriptNode" && node.kind !== "GraphCall") return;
+		const variableNames = new Set(
+			visibleVariablesForNode(node, draft.contract.variables).map((variable) => variable.localName),
+		);
 
 		node.config.reads_variables?.forEach((name, index) => {
 			if (variableNames.has(name)) return;
@@ -207,7 +210,7 @@ export function validateVariableReferences(draft: DraftGraph): GraphDiagnostic[]
 				graphError(
 					"GRAPH_VARIABLE_REFERENCE_INVALID",
 					`$.nodes[${nodeIndex}].config.reads_variables[${index}]`,
-					`TypeScriptNode ${node.graph_node_id} reads undeclared Graph Variable ${name}`,
+					`${node.kind} ${node.graph_node_id} reads undeclared Graph Variable ${name}`,
 					{ ref: { graph_node_id: node.graph_node_id, variable_name: name } },
 				),
 			);
@@ -219,7 +222,7 @@ export function validateVariableReferences(draft: DraftGraph): GraphDiagnostic[]
 				graphError(
 					"GRAPH_VARIABLE_REFERENCE_INVALID",
 					`$.nodes[${nodeIndex}].config.writes_variables[${index}]`,
-					`TypeScriptNode ${node.graph_node_id} writes undeclared Graph Variable ${name}`,
+					`${node.kind} ${node.graph_node_id} writes undeclared Graph Variable ${name}`,
 					{ ref: { graph_node_id: node.graph_node_id, variable_name: name } },
 				),
 			);

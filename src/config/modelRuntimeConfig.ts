@@ -3,6 +3,7 @@ import { type ModelLimitsOverrides, parseModelLimitsOverrides } from "../core";
 import { isConfigRecord } from "./configFiles";
 import { optionalBoolean } from "./configFieldReaders";
 import type { ConfigDiagnostic } from "./configDiagnostic";
+import { isSafeEndpointUrl } from "./credentialsStore";
 
 export const MODEL_RUNTIME_SLOTS = [
 	"flow_runtime",
@@ -12,15 +13,54 @@ export const MODEL_RUNTIME_SLOTS = [
 
 export type ModelRuntimeSlot = (typeof MODEL_RUNTIME_SLOTS)[number];
 
-export type ModelProviderId = "openai" | "anthropic";
+export type BuiltInModelProviderId = "openai" | "anthropic" | "gateway";
+export type ModelProviderId = string;
+
+export type CustomProviderProtocol = "openai_responses" | "anthropic_messages";
+
+export type AuthoredCustomProviderConfig = {
+	id: string;
+	label?: string;
+	protocol: CustomProviderProtocol;
+	base_url: string;
+	auth_source?: "api_key" | "api_key_env";
+	api_key?: string;
+	api_key_env?: string;
+	default_model_id?: string;
+};
+
+export type ResolvedCustomProviderConfig = {
+	id: string;
+	label: string;
+	protocol: CustomProviderProtocol;
+	baseUrl: string;
+	authSource: "api_key" | "api_key_env";
+	apiKey?: string;
+	apiKeyEnv: string;
+	defaultModelId?: string;
+};
+
+export type AuthoredModelAliasConfig = {
+	name: string;
+	provider_id: string;
+	model_id: string;
+};
+
+export type ResolvedModelAliasConfig = {
+	name: string;
+	providerId: string;
+	modelId: string;
+};
 
 export type ModelProviderAuthSource =
 	| "api_key"
 	| "api_key_env"
-	| "codex_chatgpt";
+	| "codex_chatgpt"
+	| "claude_oauth";
 
 export type AuthoredModelProviderConfig = {
 	model_id?: string;
+	base_url?: string;
 	api_key_env?: string;
 	api_key?: string;
 	auth_source?: string;
@@ -50,10 +90,14 @@ export type AuthoredModelRuntimeConfig = {
 	providers?: {
 		openai?: AuthoredModelProviderConfig;
 		anthropic?: AuthoredModelProviderConfig;
+		gateway?: AuthoredModelProviderConfig;
 		[key: string]: unknown;
 	};
+	custom_providers?: AuthoredCustomProviderConfig[];
+	aliases?: AuthoredModelAliasConfig[];
 	flow_runtime?: AuthoredModelRuntimeSelection;
 	captain_graph_generator?: AuthoredModelRuntimeSelection;
+	teammate_default?: AuthoredModelRuntimeSelection;
 	nimbling_agent?: AuthoredModelRuntimeSelection;
 	retry?: AuthoredModelRuntimeRetryConfig;
 	debug?: {
@@ -75,7 +119,11 @@ export type AuthoredModelRuntimeRetryConfig = {
 
 export type ResolvedModelProviderConfig = {
 	providerId: ModelProviderId;
+	label?: string;
+	protocol?: CustomProviderProtocol;
+	isCustom?: boolean;
 	modelId: string;
+	baseUrl?: string;
 	apiKeyEnv: string;
 	apiKey?: string;
 	authSource: ModelProviderAuthSource;
@@ -118,6 +166,9 @@ export type ResolvedModelRuntimeConfig = {
 	defaultProviderId: ModelProviderId;
 	defaultModelId: string;
 	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>;
+	customProviders?: ResolvedCustomProviderConfig[];
+	aliases?: ResolvedModelAliasConfig[];
+	teammateDefault?: ResolvedModelRuntimeSelection;
 	selections: Record<ModelRuntimeSlot, ResolvedModelRuntimeSelection>;
 	retry?: ResolvedModelRuntimeRetryConfig;
 	debug: {
@@ -155,7 +206,7 @@ export type ResolveModelRuntimeConfigResult =
 			diagnostics: ConfigDiagnostic[];
 	  };
 
-const PROVIDER_IDS = ["openai", "anthropic"] as const;
+const PROVIDER_IDS = ["openai", "anthropic", "gateway"] as const;
 
 export const DEFAULT_OPENAI_MODEL_ID = "gpt-6.2-sol";
 
@@ -256,8 +307,11 @@ export function parseAuthoredModelRuntimeConfig(
 			key !== "default_provider_id" &&
 			key !== "default_model_id" &&
 			key !== "providers" &&
+			key !== "custom_providers" &&
+			key !== "aliases" &&
 			key !== "flow_runtime" &&
 			key !== "captain_graph_generator" &&
+			key !== "teammate_default" &&
 			key !== "nimbling_agent" &&
 			key !== "retry" &&
 			key !== "limits" &&
@@ -279,11 +333,18 @@ export function resolveModelRuntimeConfig(
 ): ResolveModelRuntimeConfigResult {
 	const diagnostics: ConfigDiagnostic[] = [];
 	const providers = resolveProviders(input?.providers, diagnostics);
+	const customProviders = resolveCustomProviders(
+		input?.custom_providers,
+		providers,
+		diagnostics,
+	);
+	const customIds = new Set(customProviders.map((cp) => cp.id));
 	const defaultProviderId = resolveProviderId(
 		input?.default_provider_id ?? "openai",
 		"models.default_provider_id",
 		diagnostics,
 		"model_runtime.default_provider_unknown",
+		customIds,
 	);
 	const defaultProvider = defaultProviderId
 		? providers[defaultProviderId]
@@ -306,10 +367,24 @@ export function resolveModelRuntimeConfig(
 	const selections = resolveSelections({
 		input,
 		providers,
+		customIds,
 		defaultProviderId,
 		defaultModelId,
 		diagnostics,
 	});
+	const teammateDefault = input?.teammate_default
+		? resolveSelection({
+				slot: "captain_graph_generator",
+				selection: input.teammate_default,
+				providers,
+				customIds,
+				defaultProviderId,
+				defaultModelId,
+				diagnostics,
+				pathOverride: "models.teammate_default",
+			})
+		: undefined;
+	const aliases = resolveAliases(input?.aliases, providers, diagnostics);
 	const retry = resolveRetry(input?.retry, diagnostics);
 	const debug = resolveDebug(input?.debug, diagnostics);
 	const parsedLimits = parseModelLimitsOverrides(input?.limits);
@@ -336,6 +411,9 @@ export function resolveModelRuntimeConfig(
 			defaultProviderId,
 			defaultModelId,
 			providers,
+			...(customProviders.length ? { customProviders } : {}),
+			...(aliases.length ? { aliases } : {}),
+			...(teammateDefault ? { teammateDefault } : {}),
 			selections,
 			...(retry ? { retry } : {}),
 			debug,
@@ -383,6 +461,7 @@ function resolveProviders(
 		for (const providerField of Object.keys(value)) {
 			if (
 				providerField !== "model_id" &&
+				providerField !== "base_url" &&
 				providerField !== "api_key_env" &&
 				providerField !== "api_key" &&
 				providerField !== "auth_source" &&
@@ -402,20 +481,27 @@ function resolveProviders(
 			diagnostics,
 		);
 		if (!modelId) continue;
-		const apiKeyEnv =
-			optionalNonEmptyString(
-				value.api_key_env,
-				`models.providers.${key}.api_key_env`,
-				diagnostics,
-			) ?? defaultApiKeyEnv(key);
-		const apiKey = optionalNonEmptyString(
-			value.api_key,
-			`models.providers.${key}.api_key`,
+		const baseUrl = resolveProviderBaseUrl(
+			value.base_url,
+			`models.providers.${key}.base_url`,
 			diagnostics,
 		);
 		const authSource = resolveProviderAuthSource(
 			value.auth_source,
 			key,
+			diagnostics,
+		);
+		const explicitApiKeyEnv = optionalNonEmptyString(
+			value.api_key_env,
+			`models.providers.${key}.api_key_env`,
+			diagnostics,
+		);
+		const apiKeyEnv =
+			explicitApiKeyEnv ??
+			(authSource === "api_key" || baseUrl ? "" : defaultApiKeyEnv(key));
+		const apiKey = optionalNonEmptyString(
+			value.api_key,
+			`models.providers.${key}.api_key`,
 			diagnostics,
 		);
 		const reasoningEffort = resolveProviderReasoningEffort(
@@ -431,6 +517,7 @@ function resolveProviders(
 		resolved[key] = {
 			providerId: key,
 			modelId,
+			...(baseUrl ? { baseUrl } : {}),
 			apiKeyEnv,
 			...(apiKey ? { apiKey } : {}),
 			authSource,
@@ -441,11 +528,30 @@ function resolveProviders(
 	return resolved;
 }
 
+function resolveProviderBaseUrl(
+	value: unknown,
+	path: string,
+	diagnostics: ConfigDiagnostic[],
+): string | undefined {
+	const raw = optionalNonEmptyString(value, path, diagnostics);
+	if (!raw) return undefined;
+	if (!isSafeEndpointUrl(raw.trim())) {
+		diagnostics.push({
+			code: "model_runtime.base_url_invalid",
+			message: `${path} must be a valid http(s) URL without embedded credentials or sensitive query parameters.`,
+			path,
+		});
+		return undefined;
+	}
+	return raw.trim().replace(/\/+$/g, "");
+}
+
 function resolveProviderReasoningEffort(
 	value: unknown,
 	providerId: ModelProviderId,
 	diagnostics: ConfigDiagnostic[],
 	path = `models.providers.${providerId}.reasoning_effort`,
+	_providerProtocol?: CustomProviderProtocol,
 ): ModelReasoningEffort | undefined {
 	if (value === undefined) return undefined;
 	if (
@@ -459,14 +565,6 @@ function resolveProviderReasoningEffort(
 		});
 		return undefined;
 	}
-	if (providerId !== "openai") {
-		diagnostics.push({
-			code: "model_runtime.reasoning_effort_provider_invalid",
-			message:
-				"reasoning_effort is currently supported only for the openai provider.",
-			path,
-		});
-	}
 	return value as ModelReasoningEffort;
 }
 
@@ -479,11 +577,12 @@ function resolveProviderAuthSource(
 	if (
 		value !== "api_key" &&
 		value !== "api_key_env" &&
-		value !== "codex_chatgpt"
+		value !== "codex_chatgpt" &&
+		value !== "claude_oauth"
 	) {
 		diagnostics.push({
 			code: "model_runtime.auth_source_invalid",
-			message: `models.providers.${providerId}.auth_source must be one of: api_key, api_key_env, codex_chatgpt.`,
+			message: `models.providers.${providerId}.auth_source must be one of: api_key, api_key_env, codex_chatgpt, claude_oauth.`,
 			path: `models.providers.${providerId}.auth_source`,
 		});
 		return "api_key_env";
@@ -491,7 +590,14 @@ function resolveProviderAuthSource(
 	if (value === "codex_chatgpt" && providerId !== "openai") {
 		diagnostics.push({
 			code: "model_runtime.auth_source_provider_invalid",
-			message: "Codex ChatGPT auth can only be used with the openai provider.",
+			message: "Local Codex OAuth can only be used with the openai provider.",
+			path: `models.providers.${providerId}.auth_source`,
+		});
+	}
+	if (value === "claude_oauth" && providerId !== "anthropic") {
+		diagnostics.push({
+			code: "model_runtime.auth_source_provider_invalid",
+			message: "Local Claude OAuth can only be used with the anthropic provider.",
 			path: `models.providers.${providerId}.auth_source`,
 		});
 	}
@@ -557,9 +663,158 @@ function resolveProviderPricing(
 	return pricing;
 }
 
+function resolveCustomProviders(
+	raw: unknown,
+	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>,
+	diagnostics: ConfigDiagnostic[],
+): ResolvedCustomProviderConfig[] {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) {
+		diagnostics.push({
+			code: "model_runtime.custom_providers_invalid",
+			message: "models.custom_providers must be an array.",
+			path: "models.custom_providers",
+		});
+		return [];
+	}
+	const resolved: ResolvedCustomProviderConfig[] = [];
+	const seen = new Set<string>();
+	for (let i = 0; i < raw.length; i += 1) {
+		const item = raw[i];
+		const path = `models.custom_providers[${i}]`;
+		if (!isConfigRecord(item)) {
+			diagnostics.push({
+				code: "model_runtime.custom_provider_invalid",
+				message: `${path} must be an object.`,
+				path,
+			});
+			continue;
+		}
+		const id = optionalNonEmptyString(item.id, `${path}.id`, diagnostics)?.trim();
+		if (!id) continue;
+		if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id) || (PROVIDER_IDS as readonly string[]).includes(id)) {
+			diagnostics.push({
+				code: "model_runtime.custom_provider_id_invalid",
+				message: `${path}.id must be a unique slug (letters, digits, ., _, -) and not a built-in provider id.`,
+				path: `${path}.id`,
+			});
+			continue;
+		}
+		if (seen.has(id)) {
+			diagnostics.push({
+				code: "model_runtime.custom_provider_duplicate",
+				message: `Duplicate custom provider id: ${id}`,
+				path: `${path}.id`,
+			});
+			continue;
+		}
+		seen.add(id);
+		const protocolRaw = item.protocol ?? "openai_responses";
+		const protocol: CustomProviderProtocol =
+			protocolRaw === "anthropic_messages" ? "anthropic_messages" : "openai_responses";
+		if (protocolRaw !== "openai_responses" && protocolRaw !== "anthropic_messages") {
+			diagnostics.push({
+				code: "model_runtime.custom_provider_protocol_invalid",
+				message: `${path}.protocol must be openai_responses or anthropic_messages.`,
+				path: `${path}.protocol`,
+			});
+			continue;
+		}
+		const baseUrl = resolveProviderBaseUrl(item.base_url, `${path}.base_url`, diagnostics);
+		if (!baseUrl) {
+			if (item.base_url === undefined) {
+				diagnostics.push({
+					code: "model_runtime.base_url_invalid",
+					message: `${path}.base_url is required.`,
+					path: `${path}.base_url`,
+				});
+			}
+			continue;
+		}
+		const authSource: "api_key" | "api_key_env" =
+			item.auth_source === "api_key" ? "api_key" : "api_key_env";
+		const apiKey = optionalNonEmptyString(item.api_key, `${path}.api_key`, diagnostics);
+		const explicitApiKeyEnv = optionalNonEmptyString(
+			item.api_key_env,
+			`${path}.api_key_env`,
+			diagnostics,
+		);
+		// Custom providers must never implicitly inherit OPENAI_API_KEY / ANTHROPIC_API_KEY.
+		const apiKeyEnv = authSource === "api_key" ? "" : (explicitApiKeyEnv ?? "");
+		const label =
+			optionalNonEmptyString(item.label, `${path}.label`, diagnostics) ?? id;
+		const defaultModelId = optionalNonEmptyString(
+			item.default_model_id,
+			`${path}.default_model_id`,
+			diagnostics,
+		);
+		const entry: ResolvedCustomProviderConfig = {
+			id,
+			label,
+			protocol,
+			baseUrl,
+			authSource,
+			...(apiKey ? { apiKey } : {}),
+			apiKeyEnv,
+			...(defaultModelId ? { defaultModelId } : {}),
+		};
+		resolved.push(entry);
+		providers[id] = {
+			providerId: id,
+			label,
+			protocol,
+			isCustom: true,
+			modelId: defaultModelId ?? "",
+			baseUrl,
+			apiKeyEnv,
+			...(apiKey ? { apiKey } : {}),
+			authSource,
+		};
+	}
+	return resolved;
+}
+
+function resolveAliases(
+	raw: unknown,
+	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>,
+	diagnostics: ConfigDiagnostic[],
+): ResolvedModelAliasConfig[] {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) {
+		diagnostics.push({
+			code: "model_runtime.aliases_invalid",
+			message: "models.aliases must be an array.",
+			path: "models.aliases",
+		});
+		return [];
+	}
+	const resolved: ResolvedModelAliasConfig[] = [];
+	const seen = new Set<string>();
+	for (let i = 0; i < raw.length; i += 1) {
+		const item = raw[i];
+		const path = `models.aliases[${i}]`;
+		if (!isConfigRecord(item)) continue;
+		const name = optionalNonEmptyString(item.name, `${path}.name`, diagnostics)?.trim();
+		const providerId = optionalNonEmptyString(item.provider_id, `${path}.provider_id`, diagnostics)?.trim();
+		const modelId = optionalNonEmptyString(item.model_id, `${path}.model_id`, diagnostics)?.trim();
+		if (!name || !providerId || !modelId || seen.has(name)) continue;
+		seen.add(name);
+		if (!providers[providerId]) {
+			// Keep alias valid even if provider is not configured yet in this scope
+		}
+		resolved.push({
+			name,
+			providerId,
+			modelId,
+		});
+	}
+	return resolved;
+}
+
 function resolveSelections(input: {
 	input: AuthoredModelRuntimeConfig | undefined;
 	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>;
+	customIds: ReadonlySet<string>;
 	defaultProviderId: ModelProviderId | undefined;
 	defaultModelId: string;
 	diagnostics: ConfigDiagnostic[];
@@ -569,6 +824,7 @@ function resolveSelections(input: {
 			slot,
 			selection: input.input?.[slot],
 			providers: input.providers,
+			customIds: input.customIds,
 			defaultProviderId: input.defaultProviderId,
 			defaultModelId: input.defaultModelId,
 			diagnostics: input.diagnostics,
@@ -585,11 +841,13 @@ function resolveSelection(input: {
 	slot: ModelRuntimeSlot;
 	selection: AuthoredModelRuntimeSelection | undefined;
 	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>;
+	customIds: ReadonlySet<string>;
 	defaultProviderId: ModelProviderId | undefined;
 	defaultModelId: string;
 	diagnostics: ConfigDiagnostic[];
+	pathOverride?: string;
 }): ResolvedModelRuntimeSelection | undefined {
-	const path = `models.${input.slot}`;
+	const path = input.pathOverride ?? `models.${input.slot}`;
 	const selection = input.selection;
 	if (selection !== undefined && !isConfigRecord(selection)) {
 		input.diagnostics.push({
@@ -617,6 +875,7 @@ function resolveSelection(input: {
 		`${path}.provider_id`,
 		input.diagnostics,
 		"model_runtime.selection_provider_unknown",
+		input.customIds,
 	);
 	if (!providerId) return undefined;
 	const provider = input.providers[providerId];
@@ -643,6 +902,7 @@ function resolveSelection(input: {
 		providerId,
 		input.diagnostics,
 		`${path}.reasoning_effort`,
+		provider.protocol,
 	);
 	return {
 		...(reasoningEffort ? { reasoningEffort } : {}),
@@ -747,11 +1007,15 @@ function resolveProviderId(
 	path: string,
 	diagnostics: ConfigDiagnostic[],
 	code: string,
+	customIds?: ReadonlySet<string>,
 ): ModelProviderId | undefined {
-	if (typeof value !== "string" || !isModelProviderId(value)) {
+	if (
+		typeof value !== "string" ||
+		(!isModelProviderId(value) && !customIds?.has(value))
+	) {
 		diagnostics.push({
 			code,
-			message: `${path} must be one of: ${PROVIDER_IDS.join(", ")}.`,
+			message: `${path} must be one of: ${[...PROVIDER_IDS, ...(customIds ? Array.from(customIds) : [])].join(", ")}.`,
 			path,
 		});
 		return undefined;
@@ -765,10 +1029,14 @@ function optionalNonEmptyString(
 	diagnostics: ConfigDiagnostic[],
 ): string | undefined {
 	if (value === undefined) return undefined;
-	if (typeof value !== "string" || value.trim() === "") {
+	if (
+		typeof value !== "string" ||
+		value.trim() === "" ||
+		/[\0\r\n]/u.test(value)
+	) {
 		diagnostics.push({
 			code: "model_runtime.string_invalid",
-			message: `${path} must be a non-empty string.`,
+			message: `${path} must be a valid single-line non-empty string.`,
 			path,
 		});
 		return undefined;
@@ -811,7 +1079,9 @@ function optionalNonNegativeNumber(
 }
 
 function defaultApiKeyEnv(providerId: ModelProviderId): string {
-	return providerId === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+	if (providerId === "anthropic") return "ANTHROPIC_API_KEY";
+	if (providerId === "openai") return "OPENAI_API_KEY";
+	return "";
 }
 
 function isModelProviderId(value: string): value is ModelProviderId {
