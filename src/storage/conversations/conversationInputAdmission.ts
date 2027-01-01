@@ -95,9 +95,8 @@ export function submitConversationInputCommand(
 						db,
 						tx,
 						incoming,
-						existing?.input_item_id ?? undefined,
-						request.conversation_id,
-						options.reportTeammateNames,
+						{ targetConversationId: normalized.conversation_id, existingItemId: existing?.input_item_id ?? undefined,
+							allowRestartReport: true, reportTeammateNames: options.reportTeammateNames },
 					);
 				} catch (error) {
 					if (existing && error instanceof ConversationInputError)

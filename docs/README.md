@@ -16,7 +16,9 @@ To try it on your project, [start your first Session](user/getting-started.md).
 | Hold one queue, pause a whole FlowRun or pause the Session | [Controls compared](user/background-work.md#controls-compared) |
 | Find or stop a background command | [Background work](user/background-work.md) |
 | Pick up work after closing or restarting Nimblings | [Recover a Session](user/reopen-report.md) |
-| Change a model, connect tools or switch theme | [Settings](user/settings.md) |
+| Browse, edit, search or drag-and-drop upload project files | [Workspace Files explorer](user/files-and-attachments.md#workspace-files-explorer) |
+| Attach images or files in chat, or upload directly to the project | [Share images and files in chat](user/files-and-attachments.md#share-images-and-files-in-chat) |
+| Change a model, connect tools, adjust attachment retention or switch theme | [Settings](user/settings.md) |
 | Find out why work is waiting or a model is unavailable | [Troubleshooting](user/troubleshooting.md) |
 | Look up a name in the sidebar | [Workspace and Session terms](user/concepts.md#workspace-and-session-terms) |
 

@@ -298,7 +298,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 	const immediate = useImmediateConversationInputs(props.sessionId, props.conversation.conversation_id);
 	const optimisticInputs = props.transcriptFilter?.turnId ? [] : mergeOptimisticConversationInputs([
 		...acceptedInline.map(input => ({ kind: "conversation_input" as const, inputId: `optimistic-input-${input.job.id}`,
-			clientCommandId: input.job.id, text: inputDraftSummary(input.job.draft).text || "Image attachment", submittedAt: input.job.createdAt,
+			clientCommandId: input.job.id, text: inputDraftSummary(input.job.draft).optimisticText, submittedAt: input.job.createdAt,
 			acceptedCommandId: input.commandId, acceptedItemId: input.itemId })),
 		...immediate.visible,
 		...agentSentInputs,
@@ -992,7 +992,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 			props.conversation.conversation.status === "open" ? (
 				<>
 					<SessionExecutionNotice sessionId={props.sessionId} />
-					<ConversationQueuePanel
+					<ConversationQueuePanel allowAttachments={!isNimblingConversation}
 						sessionId={props.sessionId}
 						representedInputs={representedInputs}
 					adoptableInputs={adoptableInputs}
@@ -1036,7 +1036,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 			{props.showComposer !== false && owner.kind === "actor" && !isCaptainConversation && props.conversation.conversation.graph_ai_node_target && !currentConversation.room &&
 			props.conversation.conversation.status === "open" ? (
 				<>
-					{currentConversation.queued_inputs.length ? <ConversationQueuePanel
+					{currentConversation.queued_inputs.length ? <ConversationQueuePanel allowAttachments={!isNimblingConversation}
 						key={`queue:${props.conversation.conversation_id}`}
 						sessionId={props.sessionId}
 						queueScope={`conversation:${props.conversation.conversation_id}`}
@@ -1100,7 +1100,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 					</div>
 				) : null}
 				{currentConversation.room || isUnifiedNamedAgent || currentConversation.input_capabilities ? (
-					<ConversationQueuePanel
+					<ConversationQueuePanel allowAttachments={!isNimblingConversation}
 						key={`queue:${props.conversation.conversation_id}`}
 						sessionId={props.sessionId}
 						queueScope={`conversation:${props.conversation.conversation_id}`}
@@ -1116,7 +1116,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 				{currentConversation.room ? (
 					// In a node: the node's own message command (/ai-nodes/:node_run_id/messages), which the
 					// server routes by room (Guide while it works, reply while it waits); its queue shows above.
-					<ConversationInputComposer
+					<ConversationInputComposer allowAttachments={!isNimblingConversation}
 						key={`${props.sessionId}:${props.conversation.conversation_id}:${currentConversation.room.node_run_id}`}
 						sessionId={props.sessionId}
 						target={{ kind: "ainode", conversationId: props.conversation.conversation_id, nodeRunId: currentConversation.room.node_run_id }}
@@ -1136,7 +1136,7 @@ const ConversationViewIdentityOwner = memo(function ConversationViewIdentityOwne
 						</>}
 					/>
 				) : isUnifiedNamedAgent ? (
-					<ConversationInputComposer
+					<ConversationInputComposer allowAttachments={!isNimblingConversation}
 						key={`${props.sessionId}:${props.conversation.conversation_id}`}
 						sessionId={props.sessionId}
 						target={{

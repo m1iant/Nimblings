@@ -1,7 +1,7 @@
 import type { AdapterStreamInput } from "../adapter";
 import { type ProviderToolMappings } from "../http/toolNameMapping";
 import { type ModelReasoningEffort, type JsonValue, outputReserveTokens, assertJsonSafe, resolveFallbackReasoningEffort } from "../../../core";
-import { type ImageEncoder, imageEncoder } from "../../modelInputImages";
+import { type ImageEncoder, wireEncoder } from "../../modelInputImages";
 import { requestLimits, isRecord, optionalNumber } from "../http/valueReaders";
 import { PROVIDER_FALLBACK_INSTRUCTIONS, REGISTERED_TOOL_DESCRIPTION } from "../../../prompts";
 import { openAiInputPayloads, hasProviderInputContent, isInstructionItem, renderProviderInputText } from "../http/inputItemPayloads";
@@ -81,7 +81,7 @@ export function openAiResponsesRequestBody(
 		input: openAiInputPayloads(input.request.input, {
 			model: input.request.model,
 			excludeInstructionRoles: instructions !== undefined,
-			encodeImage: options.encodeImage ?? imageEncoder(input),
+			encodeImage: wireEncoder(input, options.encodeImage),
 		}),
 		store: false,
 		...(tools ? { tools } : {}),

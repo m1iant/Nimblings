@@ -53,6 +53,7 @@ const image: ModelInputImagePart = {
 	source_item_id: `item_${"b".repeat(32)}`,
 	part_ordinal: 1,
 };
+const label = "[Attachment id=" + image.artifact_id + " mime=image/png size=" + bytes.length + " dimensions=1x1]";
 const resolver: InputImageResolver = async (part) => ({ bytes, ...part });
 const model = (family: Family) =>
 	family === "openai" ? "gpt-6-astra" : "claude-opus-5";
@@ -166,7 +167,7 @@ describe("ordered model image transport", () => {
 				string,
 				unknown
 			>[];
-			expect(messages).toHaveLength(3);
+			expect(messages).toHaveLength(family === "openai" ? 3 : 2);
 			const base64 = Buffer.from(bytes).toString("base64");
 			if (family === "openai") {
 				expect(messages.slice(0, 2)).toMatchObject([
@@ -177,12 +178,14 @@ describe("ordered model image transport", () => {
 					role: "user",
 					content: [
 						{ type: "input_text", text: "before" },
+						{ type: "input_text", text: label },
 						{
 							type: "input_image",
 							image_url: `data:image/png;base64,${base64}`,
 							detail: "high",
 						},
 						{ type: "input_text", text: "after" },
+						{ type: "input_text", text: label },
 						{
 							type: "input_image",
 							image_url: `data:image/png;base64,${base64}`,
@@ -191,25 +194,22 @@ describe("ordered model image transport", () => {
 					],
 				});
 			} else {
-				expect(messages.slice(0, 2)).toMatchObject([
-					{
-						role: "assistant",
-						content: [{ type: "tool_use", id: "call_previous" }],
-					},
-					{
-						role: "user",
-						content: [{ type: "tool_result", tool_use_id: "call_previous" }],
-					},
-				]);
-				expect(messages[2]).toEqual({
+				expect(messages[0]).toMatchObject({
+					role: "assistant",
+					content: [{ type: "tool_use", id: "call_previous" }],
+				});
+				expect(messages[1]).toEqual({
 					role: "user",
 					content: [
+						expect.objectContaining({ type: "tool_result", tool_use_id: "call_previous" }),
 						{ type: "text", text: "before" },
+						{ type: "text", text: label },
 						{
 							type: "image",
 							source: { type: "base64", media_type: "image/png", data: base64 },
 						},
 						{ type: "text", text: "after" },
+						{ type: "text", text: label },
 						{
 							type: "image",
 							source: { type: "base64", media_type: "image/png", data: base64 },
@@ -619,6 +619,7 @@ describe("ordered model image transport", () => {
 			{
 				role: "user",
 				content: [
+					{ type: "input_text", text: label },
 					{
 						type: "input_image",
 						image_url: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,

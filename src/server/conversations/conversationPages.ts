@@ -1413,7 +1413,7 @@ function sessionStopSummaryNotice(jsonBody: unknown): { text: string; notice: Ex
 
 function buildItemBodyDTO(context: AppServerContext, item: ConversationItemRow): ConversationItemBodyDTO {
 	const content = item.item_kind === "user_input" && item.json_body !== undefined ? readAcceptedInputContentSync(context.db, item.item_id) : null;
-	if (content) return { kind: "text", text: content.text, parts: conversationInputDisplayParts(context.sessionId, content.stored_parts ?? content.parts), truncated: false, omitted_chars: 0, max_chars: content.text.length };
+	if (content) return { kind: "text", text: content.text, parts: conversationInputDisplayParts(context.sessionId, context.db, content.stored_parts ?? content.parts), truncated: false, omitted_chars: 0, max_chars: content.text.length };
 	if (item.text_body !== undefined) {
 		if (
 			item.item_kind === "user_input" ||

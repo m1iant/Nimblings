@@ -552,6 +552,10 @@ export function SettingsPage(props: { onClose: () => void }) {
 								}
 								onClick={() => {
 									setSection(item.id);
+									if (item.id === "attachments") {
+										setScope("global");
+										setModelsTab("global");
+									}
 									setSearch("");
 									scrollRef.current?.scrollTo({ top: 0 });
 								}}
@@ -608,7 +612,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 										key={item}
 										aria-pressed={isSelected}
 										className={isSelected ? "selected" : ""}
-										disabled={busy}
+										disabled={busy || (item === "project" && section === "attachments" && !normalizedSearch)}
 										onClick={() => {
 											setScope(item);
 											setModelsTab(item);
@@ -719,6 +723,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 												<item.icon size={16} /> {item.title}
 											</h3>
 										) : null}
+										{item.id === "attachments" && data ? <AttachmentPolicyNote data={data} scope={scope} /> : null}
 										{item.id === "images" ? <ImageProtocolNote /> : null}
 										{item.id === "mcp" ? (
 											<McpRuntimeStatus
@@ -782,7 +787,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 														field={field}
 														scope={scope}
 														draft={current.fields[field.key]}
-														disabled={busy}
+														disabled={busy || (field.section === "attachments" && scope !== "global")}
 														onChange={(draft) => changeField(field.key, draft)}
 													/>
 												))}
@@ -847,4 +852,19 @@ export function SettingsPage(props: { onClose: () => void }) {
 			</div>
 		</section>
 	);
+}
+
+export function AttachmentPolicyNote({ data, scope }: { data: SettingsReadDTO; scope: SettingsScope }) {
+	const policy = data.attachment_retention;
+	if (!policy) return null;
+	const bytes = policy.large_file_threshold_bytes;
+	const ms = policy.large_file_ttl_ms;
+	const size = bytes % 1048576 ? bytes.toLocaleString() + " bytes" : bytes / 1048576 + " MiB";
+	const age = ms % 86400000 ? ms / 1000 + " seconds" : ms / 86400000 + (ms === 86400000 ? " day" : " days");
+	return <p className="settings-bottom-note">
+		On startup, Nimblings deletes session attachments of {size} or more after {age}. Chat history stays available.
+		{policy.threshold_overridden && " An environment variable overrides the file size threshold."}
+		{policy.retention_overridden && " An environment variable overrides the retention period."}
+		{scope === "project" && " Switch to Global to edit these settings."}
+	</p>;
 }

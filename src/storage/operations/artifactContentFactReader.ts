@@ -75,6 +75,12 @@ export function readArtifactRangeSync(
 	};
 }
 
+export function artifactDeliveryPlan(tx: StorageReader, metadata: ArtifactMetadataFact) {
+	const row = readArtifactRepresentationRow(tx, metadata);
+	assertRepresentationShape(row);
+	return row.storage_kind === "file" ? { path: artifactFilePath(tx,row), sha256: row.sha256, size: row.size_bytes } : undefined;
+}
+
 export function verifyArtifactContentForDeliverySync(
 	tx: StorageReader,
 	artifactId: string,
@@ -106,6 +112,22 @@ export function readPublishedArtifactTextSync(
 	if (!metadata) return null;
 	const record = readArtifactRepresentationRow(tx, metadata);
 	return strictUtf8Decoder.decode(readVerifiedArtifactBytes(tx, record, fileSystem));
+}
+
+/** Validate publication and filesystem identity without loading the payload. */
+export function probeArtifactContentSync(tx: StorageReader, id: string): void {
+	const metadata = readArtifactMetadataSync(tx, id, { kind: "current_latest" });
+	if (!metadata) artifactFactError("artifact_identity_invalid", "Unpublished attachment.");
+	const record = readArtifactRepresentationRow(tx, metadata);
+	assertRepresentationShape(record);
+	if (record.storage_kind === "inline") return;
+	const path = artifactFilePath(tx, record);
+	try {
+		const stat = nodeArtifactFileSystem.lstat(path);
+		if (!stat.isFile() || stat.size !== record.size_bytes) artifactContentInvalid(id);
+	} catch (error) {
+		rethrowArtifactFileFailure(id, error);
+	}
 }
 
 export function readNodeInputArtifactSync(
@@ -379,11 +401,7 @@ function readInlineArtifactBytes(
 	return Uint8Array.from(row.bytes);
 }
 
-function openBoundedArtifactFile(
-	tx: StorageReader,
-	record: ArtifactRepresentationRow,
-	fileSystem: ArtifactFileSystem,
-): { file_descriptor: number; before: ReturnType<ArtifactFileSystem["fstat"]> } {
+function artifactFilePath(tx: StorageReader, record: ArtifactRepresentationRow): string {
 	const path = lookupNormalizedArtifactStoragePath(
 		tx.session.project_root,
 		tx.session.session_id,
@@ -395,6 +413,15 @@ function openBoundedArtifactFile(
 			`Artifact ${record.artifact_id} storage coordinate is invalid.`,
 		);
 	}
+	return path;
+}
+
+function openBoundedArtifactFile(
+	tx: StorageReader,
+	record: ArtifactRepresentationRow,
+	fileSystem: ArtifactFileSystem,
+): { file_descriptor: number; before: ReturnType<ArtifactFileSystem["fstat"]> } {
+	const path = artifactFilePath(tx, record);
 	let fileDescriptor: number | undefined;
 	try {
 		const pathStat = fileSystem.lstat(path);
@@ -476,6 +503,8 @@ function closeArtifactFile(
 
 function rethrowArtifactFileFailure(artifactId: string, error: unknown): never {
 	if (error instanceof ArtifactFactError) throw error;
+	if ((error as NodeJS.ErrnoException)?.code === "ENOENT")
+		artifactFactError("artifact_content_missing", "Published artifact content is missing.");
 	return artifactContentInvalid(artifactId);
 }
 

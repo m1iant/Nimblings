@@ -164,7 +164,8 @@ export {
 	readArtifactPublicPreviewSync,
 	readArtifactRangeSync,
 	readPublishedArtifactTextSync,
-	verifyArtifactContentForDeliverySync,
+	probeArtifactContentSync,
+	artifactDeliveryPlan, verifyArtifactContentForDeliverySync,
 } from "./operations/artifactContentFactReader";
 export {
 	type ArtifactFileSystem,
@@ -648,6 +649,7 @@ export {
 	createSessionImageResolver,
 } from "./commands/acceptedInputContent";
 export { submitConversationInputCommand } from "./conversations/conversationInputAdmission";
+export { createInputFileUploadManager, InputFileUploadError, type InputFileInit } from "./commands/inputFileUpload";
 export { stageInputImageUpload, cleanupStagedInputUploads, INPUT_UPLOAD_LIMITS, type StagedInputUpload } from "./commands/inputUploadStaging";
 
 export {
@@ -823,3 +825,8 @@ export {
 	incomingArtifactIds,
 	resultArtifactId,
 } from "./flowRuns/nodeArtifacts";
+export { resolveAccessibleArtifactSync, listAccessibleArtifactsSync } from "./operations/accessibleArtifact";
+export { openAccessibleArtifact, readAccessibleArtifactBytes, createToolAttachmentAccess } from "./operations/accessibleArtifactContent";
+export { sweepAttachmentsAtStartup } from "./maintenance/largeAttachmentSweep";
+export { computeFilePrefixDigest } from "./operations/uploadPrefixDigest";
+export type { InputUploadOwner } from "./commands/inputUploadStaging";

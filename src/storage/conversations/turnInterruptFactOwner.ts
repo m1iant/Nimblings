@@ -40,6 +40,7 @@ import {
 	parseEventDraft,
 	type StoredEventDraft,
 } from "../eventWriter";
+import { assertReusableInputAllowedInTx } from "../commands/conversationAttachmentPolicy";
 import { prepareInputContent } from "../commands/inputContentPreparation";
 import {
 	readConversationInterruptTargetSync,
@@ -88,7 +89,7 @@ export function submitTurnInterruptCommand(
 						db,
 						tx,
 						request.input_content,
-						existing.input_item_id,
+						{ targetConversationId: request.conversation_id, existingItemId: existing.input_item_id, allowRestartReport: false },
 					);
 				} catch (error) {
 					if (error instanceof ConversationInputError)
@@ -105,7 +106,7 @@ export function submitTurnInterruptCommand(
 					"Runtime interruption cleanup is unavailable.",
 				);
 			const target = validatedTarget(tx, request.conversation_id, request);
-			prepared = prepareInputContent(db, tx, request.input_content);
+			prepared = prepareInputContent(db, tx, request.input_content, { targetConversationId: request.conversation_id, allowRestartReport: false });
 			const at = request.now ?? nowIso();
 			const item = appendAcceptedItemInTx(tx, {
 				conversation_id: request.conversation_id,
@@ -551,6 +552,7 @@ export function assertQueueRunNowAdmissionInTx(tx: StorageReader, request: Queue
 			"interrupt_selected_stale",
 			"The exact queued input is no longer available.",
 		);
+	assertReusableInputAllowedInTx(tx, conversationId, selected.input_item_id);
 	if (readReminderCommandFlowRunBlockSync(tx, selected)) rejectCommand(REMINDER_NOTICE_FLOW_HELD_CODE, REMINDER_NOTICE_FLOW_HELD_MESSAGE);
 	return { target, selected, conversationId };
 }

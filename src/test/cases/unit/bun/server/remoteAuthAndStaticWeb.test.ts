@@ -211,6 +211,165 @@ describe("remote authentication and single-port static web hosting", () => {
 		expect(Number(lockedRes.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
 	});
 
+	it("authenticates across tabs/files/explorer/SSE with one HttpOnly cookie and revokes SSE + tickets on logout", async () => {
+		const { workspaceRoot, webDistDir } = await createTempFixtures();
+		const server = await startNimblingsServer({
+			workspaceRoot,
+			sessionId: "remote_sse",
+			host: "127.0.0.1",
+			port: 0,
+			webDistDir,
+			publicUrl: "https://nim.example.com",
+			remoteAuth: { password: "correct-horse-battery" },
+			liveProviderCalls: false,
+		});
+		cleanups.push(() => server.close());
+
+		const loginRes = await fetch(`${server.url}/auth/login`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ password: "correct-horse-battery" }),
+		});
+		expect(loginRes.status).toBe(200);
+		const setCookie = loginRes.headers.get("set-cookie") ?? "";
+		expect(setCookie).toContain("HttpOnly");
+		expect(setCookie).toContain("SameSite=Lax");
+		expect(setCookie).toContain("Secure");
+		const cookie = extractAuthCookie(loginRes);
+
+		// Authenticated status & workspace/file access work with the cookie (simulating new tabs & <img>).
+		expect(await (await fetch(`${server.url}/auth/status`, { headers: { cookie } })).json()).toEqual({
+			required: true,
+			authenticated: true,
+		});
+		expect((await fetch(`${server.url}/workspace`, { headers: { cookie } })).status).toBe(200);
+		expect(await (await fetch(`${server.url}/workspace/files/hello.txt`, { headers: { cookie } })).text()).toBe(
+			"workspace-secret-text\n",
+		);
+
+		// Public URL host is automatically trusted by Explorer; untrusted hosts are still rejected.
+		const explorerOk = await fetch(`${server.url}/workspace/explorer/tree`, {
+			headers: {
+				cookie,
+				host: "nim.example.com",
+				"x-nimblings-explorer": "1",
+				"sec-fetch-site": "same-origin",
+			},
+		});
+		expect(explorerOk.status).toBe(200);
+
+		const explorerBadHost = await fetch(`${server.url}/workspace/explorer/tree`, {
+			headers: {
+				cookie,
+				host: "evil.example",
+				"x-nimblings-explorer": "1",
+				"sec-fetch-site": "same-origin",
+			},
+		});
+		expect(explorerBadHost.status).toBe(403);
+
+		// Cross-origin mutations are rejected even with a valid cookie.
+		const csrfRes = await fetch(`${server.url}/workspace/explorer/download-token`, {
+			method: "POST",
+			headers: {
+				cookie,
+				host: "nim.example.com",
+				origin: "https://evil.example",
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ path: "hello.txt" }),
+		});
+		expect(csrfRes.status).toBe(403);
+
+		// Issue an Explorer download ticket bound to this authenticated session.
+		const ticketRes = await fetch(`${server.url}/workspace/explorer/download-token`, {
+			method: "POST",
+			headers: {
+				cookie,
+				host: "nim.example.com",
+				origin: "https://nim.example.com",
+				"x-nimblings-explorer": "1",
+				"sec-fetch-site": "same-origin",
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ path: "hello.txt" }),
+		});
+		expect(ticketRes.status).toBe(200);
+		const ticketBody = (await ticketRes.json()) as { url: string };
+
+		// Download ticket succeeds while logged in.
+		const dlOk = await fetch(`${server.url}${ticketBody.url}`, {
+			headers: { cookie, host: "nim.example.com" },
+		});
+		expect(dlOk.status).toBe(200);
+		expect(await dlOk.text()).toBe("workspace-secret-text\n");
+
+		// Open an authenticated SSE stream.
+		const sseRes = await fetch(`${server.url}/sessions/remote_sse/live`, {
+			headers: { cookie, accept: "text/event-stream" },
+		});
+		expect(sseRes.status).toBe(200);
+		const reader = sseRes.body?.getReader();
+		if (!reader) throw new Error("Missing SSE reader");
+		const firstChunk = await reader.read();
+		expect(firstChunk.done).toBe(false);
+
+		// Logout revokes the cookie AND closes the open SSE stream AND blocks the lingering ticket.
+		const logoutRes = await fetch(`${server.url}/auth/logout`, {
+			method: "POST",
+			headers: { cookie },
+		});
+		expect(logoutRes.status).toBe(200);
+
+		// Wait for SSE stream to close with EOF.
+		let ended = false;
+		for (let i = 0; i < 10; i += 1) {
+			const next = await reader.read();
+			if (next.done) {
+				ended = true;
+				break;
+			}
+		}
+		expect(ended).toBe(true);
+
+		expect((await fetch(`${server.url}/workspace`, { headers: { cookie } })).status).toBe(401);
+		expect(
+			(await fetch(`${server.url}${ticketBody.url}`, { headers: { cookie, host: "nim.example.com" } })).status,
+		).toBe(401);
+	});
+
+	it("allows authenticated Explorer access from any host in --remote mode when --public-url is omitted", async () => {
+		const { workspaceRoot, webDistDir } = await createTempFixtures();
+		const server = await startNimblingsWorkspaceServer({
+			workspaceRoot,
+			host: "127.0.0.1",
+			port: 0,
+			webDistDir,
+			remoteAuth: { password: "nat-vps-password" },
+			liveProviderCalls: false,
+		});
+		cleanups.push(() => server.close());
+
+		const loginRes = await fetch(`${server.url}/auth/login`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ password: "nat-vps-password" }),
+		});
+		expect(loginRes.status).toBe(200);
+		const cookie = extractAuthCookie(loginRes);
+
+		// Simulated NATted public IP Host works once authenticated.
+		const explorerRes = await fetch(`${server.url}/workspace/explorer/tree`, {
+			headers: {
+				cookie,
+				host: "203.0.113.42:8080",
+				"x-nimblings-explorer": "1",
+				"sec-fetch-site": "same-origin",
+			},
+		});
+		expect(explorerRes.status).toBe(200);
+	});
+
 	it("actively closes open SSE streams when session TTL expires without follow-up HTTP requests", async () => {
 		const { workspaceRoot, webDistDir } = await createTempFixtures();
 		const server = await startNimblingsServer({

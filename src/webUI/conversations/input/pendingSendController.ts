@@ -21,7 +21,7 @@ import {
 function draftUploadTokens(draft: InputDraft): string[] {
 	const tokens: string[] = [];
 	for (const part of draft.parts) {
-		if (part.type === "image" && part.source !== "retained" && part.status === "ready") {
+		if ((part.type === "image" || part.type === "file") && part.source !== "retained" && part.status === "ready") {
 			tokens.push(part.uploaded.upload_token);
 		}
 	}
@@ -30,7 +30,9 @@ function draftUploadTokens(draft: InputDraft): string[] {
 
 const PENDING_SENDS_STORAGE_PREFIX = "nimblings:pendingSends:v3:";
 
+import { stagedFileSchema, type InputFileUploadDTO } from "./conversationInputFileClient";
 type PersistedPendingDraftPart =
+	| { type: "staged_file"; uploaded: InputFileUploadDTO }
 	| { type: "text"; text: string }
 	| {
 			type: "restart_report";
@@ -96,6 +98,10 @@ function serializePendingDraftParts(draft: InputDraft): PersistedDraft {
 				openCount: part.openCount,
 				preview: part.preview,
 			});
+		} else if (part.type === "file") {
+			hadImages++;
+			if (part.source !== "retained" && part.status === "ready")
+				parts.push({ type: "staged_file", uploaded: part.uploaded });
 		} else if (part.type === "image") {
 			hadImages += 1;
 			if (part.source === "staged" && part.status === "ready") {
@@ -140,6 +146,13 @@ function deserializePendingDraftParts(
 				openCount: item.openCount,
 				preview: item.preview,
 			});
+		} else if (item.type === "staged_file") {
+			const parsed = stagedFileSchema.safeParse(item.uploaded);
+			if (parsed.success && parsed.data.session_id === record.sessionId && Date.parse(parsed.data.expires_at) > now &&
+				!isUploadTokenConsumed(parsed.data.upload_token)) {
+				restoredImages++;
+				parts.push({ type: "file", id: createClientCommandId(), source: "staged", status: "ready", uploaded: parsed.data });
+			}
 		} else if (item.type === "staged_image") {
 			const valid =
 				item.uploaded &&

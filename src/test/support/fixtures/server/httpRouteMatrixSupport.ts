@@ -27,7 +27,7 @@ export type HttpSseRouteVariant = {
 };
 
 export type HttpBinaryRouteVariant = {
-	readonly method: "GET" | "POST";
+	readonly method: "GET" | "POST" | "PATCH" | "HEAD" | "DELETE";
 	readonly path: string;
 	readonly allowedMethods: readonly string[];
 	readonly expectedRoute: string;
@@ -360,12 +360,15 @@ export const CURRENT_HTTP_BINARY_ROUTE_VARIANTS = [
 		allowedMethods: ["POST"],
 		expectedRoute: "input_image_upload",
 	},
-	{
-		method: "GET",
-		path: "/sessions/session_app_server/artifacts/artifact_1/content",
-		allowedMethods: ["GET"],
-		expectedRoute: "artifact_content",
-	},
+	{ method: "POST", path: "/sessions/session_app_server/input-uploads", allowedMethods: ["POST"], expectedRoute: "input_upload_init" },
+	...(["HEAD", "GET", "PATCH", "DELETE"] as const).map(method => ({
+		method, path: "/sessions/session_app_server/input-uploads/upload_1", allowedMethods: ["HEAD", "GET", "PATCH", "DELETE"], expectedRoute: "input_upload_part",
+	})),
+	{ method: "POST", path: "/sessions/session_app_server/input-uploads/upload_1/complete", allowedMethods: ["POST"], expectedRoute: "input_upload_complete" },
+	{ method: "GET", path: "/sessions/session_app_server/messages/item_1/attachments.zip", allowedMethods: ["GET"], expectedRoute: "attachment_archive" },
+	...(["GET", "HEAD"] as const).map(method => ({
+		method, path: "/sessions/session_app_server/artifacts/artifact_1/content", allowedMethods: ["GET", "HEAD"], expectedRoute: "artifact_content",
+	})),
 ] satisfies readonly HttpBinaryRouteVariant[];
 
 const CURRENT_PROJECTION_GATED_HTTP_READ_ROUTE_NAMES = new Set([
@@ -946,6 +949,7 @@ export const CURRENT_HTTP_WORKSPACE_ROUTE_VARIANTS = [
 
 /** Direct Agent messaging is covered by the actual runtime route tests, not the injectable command facade matrix. */
 export const DIRECT_RUNTIME_HTTP_ROUTE_INVENTORY = [
+	{ surface: "mutation", method: "PATCH", path: "/sessions/session_app_server/conversations/conversation_captain/avatar", route: "conversation_avatar", allowedMethods: ["PATCH"] },
 	{ surface: "mutation", method: "POST", path: "/sessions/session_app_server/nimblings", route: "nimbling_create", allowedMethods: ["POST"] },
 	{ surface: "mutation", method: "POST", path: "/sessions/session_app_server/teammates/teammate_1/conversation", route: "teammate_conversation", allowedMethods: ["POST"] },{
  surface: "mutation", method: "POST", path: "/sessions/session_app_server/reminders/reminder_1/cancel",

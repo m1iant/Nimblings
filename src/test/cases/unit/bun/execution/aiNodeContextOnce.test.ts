@@ -164,7 +164,8 @@ describe("AINode context: each thing once", () => {
 	});
 
 	it("keeps the node's result after a compaction in direct chat", async () => {
-		applyHostModelLimits({ test: { context_window: 14_500 } });
+		// Leave room for the attachment tool schemas. The probe below scales the note to the actual budget.
+		applyHostModelLimits({ test: { context_window: 18_000 } });
 		let compactions = 0;
 		const refusedFor = new Set<string>();
 		const f = await redesignFixture(teammateOnce("alpha", "Write the alpha note."), (request, ordinal): string | ModelToolCall => {

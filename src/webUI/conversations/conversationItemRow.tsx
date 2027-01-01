@@ -148,7 +148,7 @@ function ConversationItemRowView(props: {
 	const appliedGuide = role === "user" && props.item.conversation_id === props.turn.conversation_id &&
 		steer?.status === "applied" && steer.target_turn_id === props.turn.turn_id && steer.application;
 	const inlineImages = new Set(props.item.body.kind === "text"
-		? props.item.body.parts?.flatMap((part) => part.type === "image" ? [part.artifact_id] : [])
+		? props.item.body.parts?.flatMap((part) => part.type === "image" || part.type === "file" ? [part.artifact_id] : [])
 		: []);
 	const attachments = props.item.artifact_refs.filter((artifact) =>
 		!inlineImages.has(artifact.artifact_id));

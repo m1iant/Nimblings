@@ -110,8 +110,8 @@ export function createRoutingModelProviderAdapter(
 		capabilities(selection) {
 			return (resolve(selection) ?? fallback).capabilities(selection);
 		},
-		validateRequest(request) {
-			(resolve(request.model) ?? fallback).validateRequest?.(request);
+		validateRequest(request, resolvedImages) {
+			(resolve(request.model) ?? fallback).validateRequest?.(request, resolvedImages);
 		},
 		async *stream(input) {
 			const selected = selectModelProviderAdapter(adapters, input.request.model);

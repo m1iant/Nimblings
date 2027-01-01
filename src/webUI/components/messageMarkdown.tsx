@@ -176,21 +176,23 @@ export function MessageContent(props: {
 	text: string;
 	streaming?: boolean;
 	baseDir?: string;
+	explorer?: boolean;
 }) {
 	const [tracker] = useState(createHeadingTracker);
 	const streaming = props.streaming === true;
 	const baseDir = props.baseDir;
+	const explorer = props.explorer === true;
 	const remarkPlugins = useMemo(
 		() =>
-			baseDir
+			baseDir || explorer
 				? [
 						...Object.values(defaultRemarkPlugins),
-						[remarkWorkspaceFileReferences, { baseDir }] as NonNullable<
+						[remarkWorkspaceFileReferences, { ...(baseDir ? { baseDir } : {}), ...(explorer ? { explorer: true } : {}) }] as NonNullable<
 							BlockProps["remarkPlugins"]
 						>[number],
 					]
 				: messageRemarkPlugins,
-		[baseDir],
+		[baseDir, explorer],
 	);
 	return (
 		<div className="message-content">

@@ -1,4 +1,6 @@
 export * from "./configDiagnostic";
+export * from "./attachmentRetention";
+export { attachmentSweepStatusName, readAttachmentSweepStatus, type AttachmentSweepStatus } from "./attachmentSweepStatus";
 export {
 	type TeammateDefaultAbilityRequest,
 	type TeammateDefinition,
@@ -77,6 +79,7 @@ export {
 	type WorkspaceIndexRecord,
 	WORKSPACE_ID_PATTERN,
 	WorkspaceIndexError,
+	acquireDirectoryLock,
 	assertNimblingsHomeOutsideProject,
 	assertValidWorkspaceId,
 	canonicalWorkspacePath,
@@ -107,6 +110,7 @@ export {
 	isConfigRecord,
 	mergeConfigRecords,
 	mergeHydratedConfigLayers,
+	readConfigFile,
 	readLayeredConfig,
 	type ConfigFileInput,
 	type ConfigFileScope,

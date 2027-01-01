@@ -32,6 +32,7 @@ import {
 	storeFileDiff,
 } from "./filesystemToolSupport";
 import { virtualPath } from "./virtualPath";
+import { attachmentFailure } from "./attachmentList";
 import { toolFailure } from "./toolActionResult";
 
 export function fileReadHandler(
@@ -46,8 +47,8 @@ export function fileReadHandler(
 				FILE_READ_TOOL_DESCRIPTION,
 			input_schema: {
 				type: "object",
-				required: ["path"],
 				properties: {
+					artifact_id: { type: "string" },
 					path: { type: "string" },
 					cwd: { type: "string" },
 					start_line: { type: "integer" },
@@ -64,6 +65,13 @@ export function fileReadHandler(
 		},
 		validate: validateFileReadInput,
 		async execute(readInput, context) {
+			if ("artifact_id" in readInput) {
+				if (!context.attachments) return attachmentFailure();
+				try {
+					const source = await context.attachments.open(readInput.artifact_id);
+					return await readBoundedUtf8File(source.metadata.filename, readInput, context.cancellation, source);
+				} catch (error) { return attachmentFailure(error); }
+			}
 			const absolutePath =
 				virtualPath(readInput, context) ??
 				resolveFileReadAccessTarget(readInput, input).path;

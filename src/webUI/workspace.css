@@ -14,8 +14,8 @@
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 9px;
-	padding: 11px 12px 10px;
+	gap: 8px;
+	padding: 10px 12px 9px;
 }
 
 .workspace-brand {
@@ -38,11 +38,23 @@
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	gap: 3px;
+	gap: 4px;
+	min-width: 0;
+}
+
+.workspace-brand-top {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	min-width: 0;
 }
 
 .workspace-brand-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	color: var(--color-ink);
 	font-size: 14px;
 	font-weight: 650;
@@ -50,15 +62,29 @@
 	line-height: 1.2;
 }
 
+.workspace-brand-top a.text-button {
+	flex: none;
+	height: 24px;
+	padding: 0 6px;
+	gap: 4px;
+	border-radius: 6px;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
 .workspace-toolbar {
 	display: flex;
 	align-items: center;
+	flex-wrap: nowrap;
 	gap: 2px;
 	margin-left: -6px;
+	min-width: 0;
 }
 
 .workspace-toolbar .icon-button {
+	flex: 0 1 28px;
 	width: 28px;
+	min-width: 22px;
 	height: 28px;
 	border-radius: 6px;
 	color: var(--color-ink-soft);
@@ -68,9 +94,14 @@
 	color: var(--color-ink);
 }
 
+.workspace-toolbar .workspace-settings-icon {
+	margin-left: auto;
+}
+
 .workspace-header > .session-title {
 	max-width: none;
 	padding-top: 2px;
+	text-align: center;
 }
 
 .session-browser-header,
@@ -103,3 +134,5 @@
 .session-rename-form .command-error {
 	flex-basis: 100%;
 }
+
+a.text-button { text-decoration: none; }

@@ -128,6 +128,7 @@ export type QueuePageDTO = {
 	page: { limit: number; has_more: boolean; next_cursor?: string };
 };
 export type QueueEditImageDTO = {
+	filename?: string;
 	source_item_id: string;
 	part_ordinal: number;
 	artifact_id: string;
@@ -151,6 +152,7 @@ export type QueueEditDTO = {
 	effective_position: number;
 	input_content: QueueEditContent;
 	images: QueueEditImageDTO[];
+	files?: (import("../../core").ModelInputFilePart & { content_url: string })[];
 };
 export type QueuePageRouteResponse = ReadRouteResponse<
 	QueuePageDTO | QueueRouteErrorDTO,

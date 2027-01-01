@@ -107,11 +107,14 @@ export const TEAMMATE_DELETE_TOOL_DESCRIPTION =
 export const TEAMMATE_REFRESH_TOOL_DESCRIPTION =
 	"Reload Teammate Registry definitions and diagnostics after external file edits. mode defaults to read_only_diagnostics.";
 
+export const ATTACHMENT_EXPORT_TOOL_DESCRIPTION = "Copy verified original bytes from a Session artifact_id to a project path, @scratch/ for shell.exec, or @run/out/ in a node. Creates directories by default. Set overwrite=true only when replacement is intended.";
+export const ATTACHMENT_LIST_TOOL_DESCRIPTION = "Find available or missing Session attachments by filename substring, MIME prefix, source or conversation. Newest first. Use source=generated to include image.read snapshots.";
+
 export const FILE_READ_TOOL_DESCRIPTION =
-	"Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.";
+	"Provide artifact_id or path (with optional cwd). Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.";
 
 export const IMAGE_READ_TOOL_DESCRIPTION =
-	"Look at a PNG, JPEG or WebP image file in the workspace or managed paths (@scratch/, @run/in/, @run/out/), such as a photo, chart or screenshot you saved: the real pixels are attached to this tool result for you to inspect. One image per call; call again for each further image. Relative paths resolve against cwd (default: the project root). Limits: 20 MiB, 8192 pixels per side, 32 million pixels; the image is not resized. To check a web page, save a screenshot first, then read it. Reading succeeds only when the current model accepts images.";
+	"Provide artifact_id or path (with optional cwd). Look at a PNG, JPEG or WebP image file in the workspace or managed paths (@scratch/, @run/in/, @run/out/), such as a photo, chart or screenshot you saved: the real pixels are attached to this tool result for you to inspect. One image per call; call again for each further image. Relative paths resolve against cwd (default: the project root). Limits: 20 MiB, 8192 pixels per side, 32 million pixels; the image is not resized. To check a web page, save a screenshot first, then read it. Reading succeeds only when the current model accepts images.";
 
 export const FILE_WRITE_TOOL_DESCRIPTION =
 	"Create or fully replace a UTF-8 file in the project or under @scratch/ or @run/out/ (@run/in/ and .nimblings/ cannot be written). overwrite defaults to true and create_dirs to false. Use update for targeted changes; expected_sha256 can require a known current hash.";

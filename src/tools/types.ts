@@ -113,6 +113,7 @@ export type ToolExecutionContext = {
 	cancellation?: ToolCancellationToken;
 	now?: () => string;
 	writeArtifact?: (input: ToolArtifactWriteInput) => Promise<string> | string;
+	attachments?: ToolAttachmentAccess;
 	readArtifact?: (
 		artifactId: string,
 	) => Promise<ToolArtifactReadResult | null> | ToolArtifactReadResult | null;
@@ -288,6 +289,7 @@ export type ToolInvocationPersistence = {
 		request_identity: ToolInvocationRequestIdentity;
 	}): Promise<ToolInvocationIds> | ToolInvocationIds;
 	writeArtifact?(input: ToolArtifactWriteInput): Promise<string> | string;
+	attachments?: ToolAttachmentAccess;
 	readArtifact?(
 		artifactId: string,
 	): Promise<ToolArtifactReadResult | null> | ToolArtifactReadResult | null;
@@ -374,3 +376,31 @@ export type ToolInvocationService = {
 	/** Host lifecycle must not discard context-local retained cleanup owners. */
 	hasPendingTerminalPersistenceCleanups?(): boolean;
 };
+
+export type AccessibleArtifact = Required<import("../core").AttachmentMetadata> & {
+	artifact_kind: string;
+	created_at: string;
+	conversation_id?: string;
+	source: "user" | "generated";
+	available: boolean;
+};
+export type AccessibleArtifactQuery = {
+	query?: string;
+	mime_prefix?: string;
+	source?: "user" | "generated" | "all";
+	conversation_id?: string;
+	limit?: number;
+	cursor?: string;
+};
+export type AccessibleArtifactPage = { items: AccessibleArtifact[]; next_cursor?: string };
+export interface AccessibleArtifactFile {
+	metadata: AccessibleArtifact;
+	read(buffer: Buffer): Promise<number>;
+	close(): Promise<void>;
+}
+export interface ToolAttachmentAccess {
+	resolve(id: string): AccessibleArtifact | null;
+	list(query: AccessibleArtifactQuery): AccessibleArtifactPage;
+	open(id: string): Promise<AccessibleArtifactFile>;
+	readBytes(id: string, maxBytes: number): Promise<Uint8Array>;
+}

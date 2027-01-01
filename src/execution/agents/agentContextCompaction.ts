@@ -12,7 +12,8 @@ import { readToolResultInputVisibility } from "../../storage";
  */
 /** Tool results use successful input receipts; other history keeps the existing response-ordinal estimate. */
 function estimateAgentAddedTokens(db: StorageReader, conversationId: string, history: readonly ModelInputItem[]): number {
-	return unseenHistoryItems(db, conversationId, history).reduce((total, item) => total + estimateContextItemTokens(item), 0);
+	const { imageMissing } = createSessionImageResolver(db);
+	return unseenHistoryItems(db, conversationId, history).reduce((total, item) => total + estimateContextItemTokens(item, imageMissing), 0);
 }
 
 export async function maybeCompactAgentContext(input: {
@@ -51,17 +52,17 @@ export async function maybeCompactAgentContext(input: {
 			ledger: readConversationContextLedger(input.db, input.turn.conversation_id),
 			modelId: request.model.model_id,
 			addedTokens: estimateAgentAddedTokens(input.db, input.turn.conversation_id, history),
-			fullEstimateTokens: estimateModelRequestInputTokens(request),
+			fullEstimateTokens: estimateModelRequestInputTokens(request, createSessionImageResolver(input.db).imageMissing),
 		});
 		const threshold = modelCompactionThreshold(limits, request.inference?.max_tokens);
-		if (projected.tokens < threshold || !compactionWorthwhile(request, threshold)) return { kind: "not_due" };
+		if (projected.tokens < threshold || !compactionWorthwhile(request, threshold, createSessionImageResolver(input.db).imageMissing)) return { kind: "not_due" };
 	}
 	const calibration = (model: ModelRequest["model"]) => ledgerCalibrationFor(readConversationContextLedger(input.db, input.turn.conversation_id), model);
 	const selected = selectContextCompactionRequest({
 		request,
 		latestResponseIds: readLatestResponseIds(input.db, input.turn.conversation_id),
 		afterContextFailure: input.force === true,
-		fits: (candidate) => requestFitsBudget(candidate, calibration),
+		fits: (candidate) => requestFitsBudget(candidate, calibration, createSessionImageResolver(input.db).imageMissing),
 	});
 	if (selected.kind === "failed") return selected;
 	// The latest user message stays verbatim; a lone assignment is never summarised away. So do the
@@ -87,7 +88,7 @@ export async function maybeCompactAgentContext(input: {
 			retry: { ...input.modelRetry, checkpoint: input.checkpoint,
 				...(remaining !== undefined ? { policy: { ...input.modelRetry?.policy, max_attempts: capModelRetryAttempts(input.modelRetry?.policy, remaining) } } : {}) },
 			request: selected.compactionRequest,
-			prepareRequest: (candidate: ModelRequest) => fitModelRequestToBudget(candidate, calibration(candidate.model)),
+			prepareRequest: (candidate: ModelRequest) => fitModelRequestToBudget(candidate, { ...calibration(candidate.model), imageMissing: createSessionImageResolver(input.db).imageMissing }),
 			adapter: input.adapter,
 			persistence: input.modelPersistence,
 			persistProviderDebugPayloads: input.persistProviderDebugPayloads,

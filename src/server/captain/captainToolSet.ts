@@ -18,8 +18,6 @@ import {
 	projectProviderHostedTools,
 } from "../../modelContext";
 import {
-	FILE_READ_TOOL_ID,
-	IMAGE_READ_TOOL_ID,
 	FILE_UPDATE_TOOL_ID,
 	FILE_WRITE_TOOL_ID,
 	type ToolInvocationService,
@@ -187,9 +185,7 @@ function captainFileToolHasAdmissibleTarget(
 	policy: EffectiveAbilityPolicy,
 	fileSystem: CaptainFileSystemCoordinate,
 ): boolean {
-	if (toolId === FILE_READ_TOOL_ID || toolId === IMAGE_READ_TOOL_ID) {
-		return fileActionPolicyAdmitsAnyTarget(policy.files.read, fileSystem);
-	}
+	// Attachment reads and managed exports require no workspace target. Check paths at invocation.
 	if (toolId === FILE_WRITE_TOOL_ID || toolId === FILE_UPDATE_TOOL_ID) {
 		return fileActionPolicyAdmitsAnyTarget(policy.files.write, fileSystem);
 	}

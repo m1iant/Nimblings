@@ -937,6 +937,7 @@ function toolExecutionContext(
 						operation_id: ids.operation_id,
 					}) ?? ""
 			: undefined,
+		attachments: persistence.attachments,
 		readArtifact: persistence.readArtifact
 			? (artifactId) => persistence.readArtifact?.(artifactId) ?? null
 			: undefined,

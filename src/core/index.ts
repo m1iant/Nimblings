@@ -15,6 +15,7 @@ export * from "./util/nearestNames";
 export * from "./util/readableValue";
 export * from "./util/cancellation";
 export * from "./util/clock";
+export * from "./util/workspacePaths";
 
 // policy
 export * from "./policy/abilityPolicy";
@@ -47,6 +48,7 @@ export * from "./contracts/inputImageInspection";
 export * from "./contracts/guardExpression";
 
 // not moved this round: kept by the async packages, or due to move to another package
+export * from "./contracts/attachment";
 export * from "./contracts/conversationInput";
 export * from "./contracts/restartReportInput";
 export * from "./contracts/queueManagement";
@@ -71,3 +73,7 @@ export * from "./policy/toolWorkProtection";
 export * from "./policy/workCountPolicy";
 
 export { abilityRefusal, filePathRefusal, refusalWithAdvice, allowedPatterns, refusalList, refusalSource } from "./policy/abilityRefusalText";
+export { crc32 } from "./archive/crc32";
+export { archiveLimits } from "./archive/zipFormat";
+export { planStoreZip, storeZipHeader, streamStoreZip, zipEnd, type StoreZipEntry } from "./archive/storeZip";
+export { concurrencyLimit } from "./concurrencyLimit";

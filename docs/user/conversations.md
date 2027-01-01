@@ -1,9 +1,11 @@
 # Send a message or guide an agent
 
 Open **Captain agent** for a project request. To talk to a helper, select its
-name in the sidebar. You can expand a tool row to inspect its input and
-output. **Messages** jumps to an earlier input, and **Back to latest**
-returns to current work.
+name in the sidebar. Paste screenshots, drag files onto the composer or use
+**Upload to project** to share files with an agent; see
+[Browse files and share attachments](files-and-attachments.md). You can expand
+a tool row to inspect its input and output. **Messages** jumps to an earlier
+input, and **Back to latest** returns to current work.
 
 ![Captain, the named Teammates and a one-off Nimbling are highlighted in the sidebar. The selected conversation opens in the center.](../images/workspace-tour.png)
 

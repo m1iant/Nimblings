@@ -131,7 +131,7 @@ export const agentMessageMutationHandlers = {
 			return jsonResponse(200, { status: result.alreadyAccepted ? "already_accepted" : result.queued ? "queued" : "accepted", turn_id: result.turnId, item_id: result.itemId });
 		} catch (error) {
 			if (error instanceof AgentDirectMessageError) {
-				const httpStatus = error.code === "not_agent_conversation" || error.code === "agent_origin_missing" ? 404 : error.code === "agent_busy" || error.code === "agent_closed" || error.code === "agent_task_finished" || error.code === "idempotency_conflict" || error.code === "input_delivery_cancelled" ? 409 : 400;
+				const httpStatus = error.code === "not_agent_conversation" || error.code === "agent_origin_missing" ? 404 : error.code === "agent_busy" || error.code === "agent_closed" || error.code === "agent_task_finished" || error.code === "idempotency_conflict" || error.code === "input_delivery_cancelled" || error.code === "nimbling_attachments_unsupported" ? 409 : 400;
 				if (wantsCommandResult) {
 					if (error.code === "idempotency_conflict") {
 						const existing = readCommandByClientIdSync(context.db, clientCommandId);

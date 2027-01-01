@@ -115,3 +115,4 @@ export { warnIfRipgrepMissing } from "./builtins/filesystemSearchTools";
 export { roleToolDenial, agentListedToolDenial, toolNotVisibleError, taskToolDenial, NIMBLING_PARENT_DENIAL, GRAPH_CAPTAIN_DENIAL, TEAMMATE_CAPTAIN_DENIAL } from "./toolVisibility";
 
 export * from "./builtins/restartResolveTool";
+export type { AttachmentExportInput } from "./builtins/attachmentExport";

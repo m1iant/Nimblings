@@ -5,6 +5,7 @@ import {
 	type InputImageDetail,
 	type TextInputPart,
 	type TransportImageInputPart,
+	type TransportFileInputPart,
 } from "./conversationInput";
 
 export const QUEUE_MANAGEMENT_COMMAND_TYPES = [
@@ -53,10 +54,13 @@ export type RetainedQueueImagePart = {
 	artifact_id: string;
 	detail?: InputImageDetail;
 };
+export type RetainedFileInputPart = Omit<RetainedQueueImagePart, "type" | "detail"> & { type: "retained_file" };
 export type QueueEditContentPart =
 	| TextInputPart
 	| TransportImageInputPart
-	| RetainedQueueImagePart;
+	| RetainedQueueImagePart
+	| RetainedFileInputPart
+	| TransportFileInputPart;
 export type QueueEditContent = { parts: QueueEditContentPart[] };
 type QueueManagementBase = {
 	client_command_id: string;
@@ -101,6 +105,7 @@ const retained = z
 		detail: z.enum(["auto", "low", "high"]).optional(),
 	})
 	.strict();
+const retainedFile = retained.omit({ detail: true }).extend({ type: z.literal("retained_file") });
 const base = z.object({
 	client_command_id: id,
 	queue_scope: id,
@@ -210,9 +215,14 @@ export function parseQueueEditContent(value: unknown): QueueEditContent {
 		})
 		.strict()
 		.parse(value);
-	const retainedByOrdinal = new Map<number, RetainedQueueImagePart>();
+	const retainedByOrdinal = new Map<number, RetainedQueueImagePart | RetainedFileInputPart>();
 	const transport = parseTransportConversationInput({
 		parts: Array.from(input.parts, (part, ordinal) => {
+			if (part && typeof part === "object" && "type" in part && part.type === "retained_file") {
+				const file = retainedFile.parse(part);
+				retainedByOrdinal.set(ordinal, file);
+				return { type: "file", artifact_id: file.artifact_id, upload_token: "retained" };
+			}
 			if (
 				part &&
 				typeof part === "object" &&

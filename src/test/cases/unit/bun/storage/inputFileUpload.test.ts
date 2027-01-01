@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import { it, expect, vi } from "vitest";
+import { writeFileSync, existsSync, readdirSync, renameSync, statSync, linkSync, unlinkSync } from "node:fs";
+import { openTempSessionDb } from "../../../../support/storage/tempSessionDbHooks";
+import { createInputFileUploadManager, INPUT_UPLOAD_LIMITS as limits } from "../../../../../storage";
+import { fileUploadScope, pendingInputUploads, releaseInputUploadCache, pinStagedInputUpload } from "../../../../../storage/commands/inputUploadStaging";
+
+it("serializes offsets, restarts from disk and seals the exact original bytes", async () => {
+	const db = await openTempSessionDb();
+	const manager = createInputFileUploadManager(db);
+	const spec = { filename: "../sample.pdf", mime: "application/pdf", size_bytes: limits.chunkBytes + 1, client_upload_id: "first" };
+	const init = manager.init(spec);
+	expect(manager.init(spec)).toEqual(init);
+	const id = init.upload_id;
+	const data = Buffer.alloc(limits.chunkBytes, 7);
+	const results = await Promise.allSettled([manager.patch(id,0,data), manager.patch(id,0,data)]);
+	expect(results[1]).toMatchObject({ status: "rejected", reason: { status: 409, code: "input_upload_offset_mismatch", offset: data.length } });
+	manager.close();
+	releaseInputUploadCache(db);
+	const next = createInputFileUploadManager(db);
+	expect(next.head(id).offset).toBe(data.length);
+	await next.patch(id,data.length, Buffer.from("a"));
+	const digest = createHash("sha256").update(createHash("sha256").update(data).digest()).update("a").digest("hex");
+	expect((await next.digest(id)).digest).toBe(digest);
+	const result = await next.complete(id);
+	expect(await next.digest(id)).toMatchObject({state:"complete",digest});
+	expect(result.filename).toBe("sample.pdf");
+	releaseInputUploadCache(db);
+	const restored = createInputFileUploadManager(db);
+	expect(await restored.complete(id)).toEqual(result);
+	expect(restored.init(spec).state).toBe("complete");
+	const { directory } = fileUploadScope(db);
+	expect(readdirSync(directory).sort()).toEqual([id+".stage", id+".stage.json"]);
+	expect(statSync(directory+"/"+id+".stage").mode & 0o777).toBe(0o600);
+	const pin = pinStagedInputUpload(db,result.artifact_id,id);
+	await expect(restored.cancel(id)).rejects.toMatchObject({ status: 409 });
+	pin.release(false);
+	await restored.cancel(id);
+	expect(readdirSync(directory)).toEqual([]);
+	expect(() => pinStagedInputUpload(db,result.artifact_id,id)).toThrow();
+	expect(restored.init({ ...spec, size_bytes: limits.maxSessionFileBytes }).offset).toBe(0);
+});
+it("reserves staged and active bytes, rejects links, cancels and expires incomplete uploads", async () => {
+	const db = await openTempSessionDb();
+	let now = Date.now();
+	const m = createInputFileUploadManager(db, () => now);
+	const init = (client_upload_id: string, size_bytes = 1) => m.init({ client_upload_id, size_bytes, filename: "x" }).upload_id;
+	const id = init("test");
+	const path = fileUploadScope(db).directory + "/" + id + ".part";
+	linkSync(path, path + ".alias");
+	expect(() => m.head(id)).toThrow();
+	unlinkSync(path + ".alias");
+	await m.patch(id,0,Buffer.from("a"));
+	await m.complete(id);
+	expect(() => init("tooBig",limits.maxSessionFileBytes)).toThrow("input_upload_capacity");
+	const active = Array.from({length:8}, (_,i) => init(String(i)));
+	expect(() => init("extra")).toThrow("input_upload_capacity");
+	await m.cancel(active[0]!);
+	expect(() => m.head(active[0]!)).toThrow("input_upload_not_found");
+	now += limits.ttlMs + 1;
+	m.sweep();
+	expect(readdirSync(fileUploadScope(db).directory).filter(n=>n.includes(".part"))).toEqual([]);
+});
+
+it("supports empty files, conflicting retries, oversized chunks and interrupted sealing", async () => {
+	const db = await openTempSessionDb();
+	const m = createInputFileUploadManager(db);
+	const spec = { client_upload_id: "empty", filename: "zero", size_bytes: 0 };
+	const id = m.init(spec).upload_id;
+	expect(() => m.init({ ...spec, filename: "different" })).toThrow("input_upload_conflict");
+	const folder = fileUploadScope(db).directory;
+	renameSync(folder + "/" + id + ".part", folder + "/" + id + ".stage");
+	expect((await m.complete(id)).sha256).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+	const second = m.init({ ...spec, client_upload_id: "next", size_bytes: limits.chunkBytes + 1 }).upload_id;
+	await expect(m.patch(second,0,Buffer.alloc(limits.chunkBytes + 1))).rejects.toMatchObject({ status: 413 });
+	expect(m.head(second).offset).toBe(0);
+});
+
+it("shares a directory timer, retries busy entries and handles a damaged receipt and interrupted rename", async () => {
+	const db = await openTempSessionDb();
+	vi.useFakeTimers();
+	const m = createInputFileUploadManager(db, () => Date.now());
+	const dir = fileUploadScope(db).directory;
+	const path = (client_upload_id:string) => dir+"/"+m.init({client_upload_id,filename:"x",size_bytes:1}).upload_id+".part";
+	const busy = path("busy"), corrupt = path("bad"), moved = path("moved");
+	try {
+		writeFileSync(corrupt+".json","bad");
+		renameSync(moved,moved.replace(".part",".stage"));
+		pendingInputUploads.set(busy,Promise.resolve());
+		const timers = vi.getTimerCount();
+		for(let i=0;i<10;i++) createInputFileUploadManager(db);
+		expect(vi.getTimerCount()).toBe(timers);
+		vi.advanceTimersByTime(limits.ttlMs+100);
+		expect(existsSync(busy)).toBe(true);
+		expect(existsSync(moved.replace(".part",".stage"))).toBe(false);
+		pendingInputUploads.delete(busy);
+		vi.advanceTimersByTime(31_000);
+		expect(readdirSync(dir)).toEqual([]);
+		path("detached");
+		releaseInputUploadCache(db);
+		vi.advanceTimersByTime(limits.ttlMs+1);
+		expect(readdirSync(dir)).toHaveLength(2);
+	} finally { pendingInputUploads.delete(busy); releaseInputUploadCache(db); vi.useRealTimers(); }
+});

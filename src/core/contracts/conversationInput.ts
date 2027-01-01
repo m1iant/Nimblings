@@ -1,3 +1,4 @@
+import { normalizeAttachmentMime, sanitizeAttachmentFilename, type AttachmentMetadata } from "./attachment";
 import { transportRestartReportPartSchema, storedRestartReportPartSchema, type TransportRestartReportPart, type StoredRestartReportPart } from "./restartReportInput";
 /** Ordered user content. Upload credentials exist only in the transport shape. */
 export const CONVERSATION_INPUT_LIMITS = {
@@ -19,10 +20,21 @@ export type TransportImageInputPart = {
 	upload_token: string;
 	detail?: InputImageDetail;
 };
+export type TransportFileInputPart = {
+	type: "file";
+	artifact_id: string;
+	upload_token: string;
+};
+export type StoredFileInputPart = AttachmentMetadata & { type: "file"; filename: string };
+export type ModelInputFilePart = StoredFileInputPart & { source_item_id: string; part_ordinal: number };
+export function isAttachmentInputPart<T extends { type: string }>(part: T): part is T & { type: "image" | "file" } {
+	return part.type === "image" || part.type === "file";
+}
 export type TransportConversationInput = {
-	parts: (TextInputPart | TransportImageInputPart | TransportRestartReportPart)[];
+	parts: (TextInputPart | TransportImageInputPart | TransportFileInputPart | TransportRestartReportPart)[];
 };
 export type StoredImageInputPart = {
+	filename?: string;
 	type: "image";
 	artifact_id: string;
 	sha256: string;
@@ -33,7 +45,7 @@ export type StoredImageInputPart = {
 	detail: InputImageDetail;
 };
 export type StoredConversationInput = {
-	parts: (TextInputPart | StoredImageInputPart | StoredRestartReportPart)[];
+	parts: (TextInputPart | StoredImageInputPart | StoredFileInputPart | StoredRestartReportPart)[];
 };
 export type ModelInputImagePart = StoredImageInputPart & {
 	source_item_id: string;
@@ -45,7 +57,7 @@ export type ModelToolResultImagePart = StoredImageInputPart & {
 	part_ordinal: number;
 };
 export type ModelImagePart = ModelInputImagePart | ModelToolResultImagePart;
-export type ModelInputContentPart = TextInputPart | ModelInputImagePart;
+export type ModelInputContentPart = TextInputPart | ModelInputImagePart | ModelInputFilePart;
 export type ResolvedInputImage = {
 	bytes: Uint8Array;
 	artifact_id: string;
@@ -56,9 +68,13 @@ export type ResolvedInputImage = {
 	source_tool_invocation_id?: string;
 	part_ordinal: number;
 };
-export type InputImageResolver = (
-	image: ModelImagePart,
-) => Promise<ResolvedInputImage>;
+export type ModelAttachmentPart = ModelImagePart | ModelInputFilePart;
+export class AttachmentContentMissingError extends Error {}
+export type InputImageResolver = {
+	(image: ModelImagePart): Promise<ResolvedInputImage>;
+	imageMissing?(image: ModelImagePart): boolean;
+	probeAttachment?(part: ModelAttachmentPart): "available" | "missing" | Promise<"available" | "missing">;
+};
 
 export class ConversationInputError extends Error {
 	constructor(
@@ -82,6 +98,10 @@ export function parseTransportConversationInput(
             if (!result.success) invalid("Invalid restart report attachment.");
             return result.data;
         }
+		if (part.type === "file") {
+			object(part, ["type", "artifact_id", "upload_token"]);
+			return { type: "file" as const, artifact_id: identifier(part.artifact_id), upload_token: identifier(part.upload_token) };
+		}
 		object(part, ["type", "artifact_id", "upload_token", "detail"], ["detail"]);
 		if (part.type !== "image") invalid("Unknown input part type.");
 		return {
@@ -108,7 +128,7 @@ export function parseStoredConversationInput(
             if (!result.success) invalid("Invalid stored restart report attachment.");
             return result.data;
         }
-        return part.type === "text" ? textPart(part) : storedImage(part);
+        return part.type === "text" ? textPart(part) : part.type === "file" ? storedFile(part) : storedImage(part);
 	});
 	validateInputBudget(parts);
 	return { parts };
@@ -123,7 +143,6 @@ export function parseModelInputContent(
 	return Array.from(value).map((candidate) => {
 		const part = object(candidate);
 		if (part.type === "text") return textPart(part);
-		object(part, [...IMAGE_KEYS, "source_item_id", "part_ordinal"]);
 		const { source_item_id: sourceItemId, part_ordinal: partOrdinal, ...image } = part;
 		if (
 			!Number.isSafeInteger(partOrdinal) ||
@@ -132,7 +151,7 @@ export function parseModelInputContent(
 		)
 			invalid("Invalid source part ordinal.");
 		return {
-			...storedImage(image),
+			...(image.type === "file" ? storedFile(image) : storedImage(image)),
 			source_item_id: identifier(sourceItemId),
 			part_ordinal: partOrdinal as number,
 		};
@@ -140,14 +159,31 @@ export function parseModelInputContent(
 }
 
 export function conversationInputText(
-	parts: readonly (TextInputPart | { type: "image" } | { type: "restart_report"; text?: string })[],
+	parts: readonly (TextInputPart | { type: "image" | "file" } | { type: "restart_report"; text?: string })[],
 ): string {
 	return parts
-		.flatMap((part) => (part.type !== "image" && part.text !== undefined ? [part.text] : []))
+		.flatMap((part) => ("text" in part && part.text !== undefined ? [part.text] : []))
 		.join("\n");
 }
 
+function storedFilename(value: unknown): string {
+	if (typeof value !== "string" || sanitizeAttachmentFilename(value) !== value)
+		invalid("Invalid attachment filename.");
+	return value;
+}
+
+function storedFile(part: Record<string, unknown>): StoredFileInputPart {
+	object(part, ["type", "artifact_id", "filename", "mime", "sha256", "size_bytes"]);
+	if (typeof part.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(part.sha256) ||
+		typeof part.mime !== "string" || normalizeAttachmentMime(part.mime) !== part.mime ||
+		typeof part.size_bytes !== "number" || !Number.isSafeInteger(part.size_bytes) || part.size_bytes < 0)
+		invalid("Invalid file metadata.");
+	return { type: "file", artifact_id: identifier(part.artifact_id), filename: storedFilename(part.filename),
+		mime: part.mime, sha256: part.sha256, size_bytes: part.size_bytes };
+}
+
 const IMAGE_KEYS = [
+	"filename",
 	"type",
 	"artifact_id",
 	"sha256",
@@ -159,7 +195,7 @@ const IMAGE_KEYS = [
 ];
 
 export function storedImage(value: Record<string, unknown>): StoredImageInputPart {
-	const part = object(value, IMAGE_KEYS);
+	const part = object(value, IMAGE_KEYS, ["filename"]);
 	if (part.type !== "image") invalid("Unknown input part type.");
 	if (typeof part.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(part.sha256))
 		invalid("Invalid image digest.");
@@ -183,6 +219,7 @@ export function storedImage(value: Record<string, unknown>): StoredImageInputPar
 		sha256: part.sha256,
 		mime: part.mime,
 		size_bytes: size,
+		...(part.filename === undefined ? {} : { filename: storedFilename(part.filename) }),
 		width,
 		height,
 		detail: imageDetail(part.detail),
@@ -190,14 +227,14 @@ export function storedImage(value: Record<string, unknown>): StoredImageInputPar
 }
 
 function validateInputBudget(
-	parts: (TextInputPart | TransportImageInputPart | StoredImageInputPart | TransportRestartReportPart | StoredRestartReportPart)[],
+	parts: (TextInputPart | TransportImageInputPart | TransportFileInputPart | StoredImageInputPart | StoredFileInputPart | TransportRestartReportPart | StoredRestartReportPart)[],
 ): void {
 	const images = parts.filter((part) => part.type === "image");
 	if (images.length > CONVERSATION_INPUT_LIMITS.maxInputImages)
 		invalid("At most five images may be submitted together.");
 	const text = conversationInputText(parts);
 	if (parts.filter(part => part.type === "restart_report").length > 1) invalid("Only one restart report attachment is allowed per input.");
-	if (!images.length && !text.trim() && !parts.some(part => part.type === "restart_report"))
+	if (!parts.some(isAttachmentInputPart) && !text.trim() && !parts.some(part => part.type === "restart_report"))
 		invalid("Input must contain text or an image.");
 	if (
 		new TextEncoder().encode(text).byteLength >

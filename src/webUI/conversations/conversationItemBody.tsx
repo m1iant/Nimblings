@@ -18,7 +18,7 @@ export function ConversationItemBody(props: { item: ConversationItemDTO }) {
 			: correction[2]}</p>
 		<p>This updates the earlier notice. The recorded result is unchanged.</p>
 	</div>;
-	if (body.kind === "text" && body.parts) return <OrderedInputContent parts={body.parts} />;
+	if (body.kind === "text" && body.parts) return <OrderedInputContent itemId={props.item.item_id} parts={body.parts} />;
 	if (body.kind === "text") return <MessageContent text={props.item.item_kind === "user_input" || props.item.item_kind === "assistant_output" ? body.text : readableToolText(body.text)} />;
 	if (body.kind === "json") {
 		return <pre className="conversation-json-body">{props.item.item_kind === "user_input" || props.item.item_kind === "assistant_output" ? body.preview : readableInternalJsonText(body.preview)}</pre>;

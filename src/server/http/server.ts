@@ -1,3 +1,4 @@
+import { decodeInputFilename, inputUploadRoute } from "./inputUploadRoutes";
 import { routeMethodNotAllowedResponse } from "./errorResponses";
 import { SettingsServiceError, type SettingsService } from "../settings/settingsService";
 import { type SettingsRuntimeGate } from "../settings/settingsRuntime";
@@ -7,7 +8,8 @@ import { type IncomingMessage, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { type AppServerContext } from "../bootstrap/contextTypes";
 import { prepareFlowRunOutputContentResponse, prepareFlowRunNodeResultContentResponse, prepareFlowRunVariableContentResponse } from "../flowRuns/flowOutputContent";
-import { prepareArtifactContentResponse } from "./artifactContentResponse";
+import { downloadAttachments } from "./attachmentArchiveDownload";
+import { prepareArtifactContentResponseAsync } from "./artifactContentResponse";
 import { jsonResponse } from "./jsonResponse";
 import { type AppServerHttpMutationRouteFacades, createAppServerHttpMutationRouter, getAppServerHttpMutationAllowedMethods } from "./mutationRouter";
 import {
@@ -46,7 +48,7 @@ export async function postInputImageUpload(
 	context: AppServerContext,
 	sessionId: string,
 	body: AsyncIterable<Uint8Array>,
-	headers: { contentType?: string; contentLength?: string } = {},
+	headers: { filename?: string; contentType?: string; contentLength?: string } = {},
 ): Promise<AppHttpJsonResponse> {
 	if (
 		sessionId !== context.sessionId ||
@@ -56,6 +58,7 @@ export async function postInputImageUpload(
 	try {
 		const upload = await stageInputImageUpload(context.db, body, {
 			contentType: headers.contentType,
+			filename: decodeInputFilename(headers.filename),
 			...(headers.contentLength === undefined
 				? {}
 				: {
@@ -543,7 +546,14 @@ type TransportHandlers<C extends readonly AppServerHttpRouteDescriptor[]> = {
 	[D in C[number] as D["route"]]: TransportHandler<AppServerHttpRouteParams<D>>;
 };
 
+const fileUploadHandler: TransportHandler<{ sessionId: string }> = async (context, _params, { request, response }) => {
+	writeJsonNodeResponse(response, await inputUploadRoute(request, context.sessionId, () => context.db));
+};
+
 const binaryHandlers = {
+	input_upload_init: fileUploadHandler,
+	input_upload_part: fileUploadHandler,
+	input_upload_complete: fileUploadHandler,
 	flow_node_result_content: async (context, params, { response }) => {
 		const prepared = await prepareFlowRunNodeResultContentResponse(context, params);
 		response.writeHead(prepared.status_code, prepared.headers);
@@ -559,6 +569,9 @@ const binaryHandlers = {
 		response.writeHead(prepared.status_code, prepared.headers);
 		response.end(prepared.body);
 	},
+	attachment_archive: async (context, params, { response }) => {
+		await downloadAttachments(context, params.sessionId, params.itemId, response);
+	},
 	artifact_content: async (context, params, { request, response, parsed }) => {
 		if (params.sessionId !== context.sessionId) {
 			writeJsonNodeResponse(response, appHttpRouteNotFoundResponse({ scope: "read", method: parsed.method, path: parsed.path }));
@@ -568,6 +581,7 @@ const binaryHandlers = {
 	},
 	input_image_upload: async (context, params, { request, response }) => {
 		writeJsonNodeResponse(response, await postInputImageUpload(context, params.sessionId, request, {
+			filename: headerValue(request.headers["x-input-filename"]),
 			contentType: headerValue(request.headers["content-type"]), contentLength: headerValue(request.headers["content-length"]),
 		}));
 	},
@@ -597,24 +611,37 @@ async function writeArtifactContentResponse(
 	artifactId: string,
 	snapshotEventSeq?: number,
 ): Promise<void> {
-	const prepared = prepareArtifactContentResponse(
-		context,
-		artifactId,
-		headerValue(request.headers.range),
-		snapshotEventSeq,
-	);
+	const abort = new AbortController();
+	const disconnect = () => abort.abort();
+	response.once?.("close", disconnect);
+	let prepared: Awaited<ReturnType<typeof prepareArtifactContentResponseAsync>>;
+	try {
+		prepared = await prepareArtifactContentResponseAsync(context, artifactId, headerValue(request.headers.range),
+			snapshotEventSeq, request.method === "HEAD", abort.signal);
+	} catch (error) {
+		if (abort.signal.aborted) return;
+		throw error;
+	} finally { response.off?.("close", disconnect); }
+	if (abort.signal.aborted || response.destroyed) {
+		if (prepared.kind === "file") closeSync(prepared.file_descriptor);
+		return;
+	}
 	if (prepared.kind === "json") {
 		writeJsonNodeResponse(response, prepared.response);
 		return;
 	}
 	if (prepared.kind === "inline") {
 		response.writeHead(prepared.status_code, prepared.headers);
-		response.end(Buffer.from(prepared.bytes));
+		response.end(request.method === "HEAD" ? undefined : Buffer.from(prepared.bytes));
 		return;
 	}
 	let ownedDescriptor: number | undefined = prepared.file_descriptor;
 	try {
 		response.writeHead(prepared.status_code, prepared.headers);
+		if (request.method === "HEAD" || prepared.headers["content-length"] === "0") {
+			response.end();
+			return;
+		}
 		const stream = createReadStream("", {
 			fd: prepared.file_descriptor,
 			autoClose: true,

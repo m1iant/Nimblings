@@ -1,3 +1,5 @@
+import { fileHref } from "../files/explorerClient";
+
 const WORKSPACE_FILE_REFERENCE_MAX_LENGTH = 1_024;
 const WORKSPACE_FILE_LINE_REFERENCE = /^#L([1-9][0-9]*)$/u;
 const UNSAFE_WORKSPACE_PATH_SEGMENT = /[\\/:?#%]/u;
@@ -116,7 +118,7 @@ export function parseWorkspaceFileReference(
 	if (fragmentStart >= 0) {
 		const match = WORKSPACE_FILE_LINE_REFERENCE.exec(value.slice(fragmentStart));
 		if (!match) return undefined;
-		const parsedLine = Number.parseInt(match[1]!, 10);
+		const parsedLine = Number.parseInt(match[1], 10);
 		if (!Number.isSafeInteger(parsedLine) || parsedLine < 1) return undefined;
 		line = parsedLine;
 	}
@@ -184,8 +186,18 @@ export function workspaceFileExtension(path: string): string {
 }
 
 export function workspaceFileLanguage(path: string): string {
+	const name = path.split("/").at(-1);
+	if (name === "Makefile") return "makefile";
+	if (name === "CMakeLists.txt") return "cmake";
+	if (name === ".bashrc" || name === ".zshrc") return "bash";
+	if (name === "Cargo.lock") return "toml";
+	if (name === "bun.lock") return "jsonc";
+	if (name === "bun.lockb") return "";
+	if (/(^|\/)\.git\/config$/.test(path)) return "ini";
+	if (name === "Dockerfile" || name?.startsWith("Dockerfile.")) return "dockerfile";
+	if (name === ".env" || name?.startsWith(".env.")) return "dotenv";
 	const ext = workspaceFileExtension(path);
-	return EXTENSION_LANGUAGES[ext] ?? "";
+	return Object.hasOwn(EXTENSION_LANGUAGES, ext) ? EXTENSION_LANGUAGES[ext] : "";
 }
 
 export function shouldOpenWorkspaceFileNatively(
@@ -207,13 +219,23 @@ export function workspaceFileRawUrl(
 	return `/workspace/files/${encodedPath}${options?.download ? "?download=1" : ""}`;
 }
 
-export function workspaceFileViewerUrl(path: string, line?: number): string {
+export function workspaceFileViewerUrl(
+	path: string,
+	line?: number,
+	options?: { explorer?: boolean },
+): string {
+	if (options?.explorer) return fileHref(path, line);
 	const params = new URLSearchParams({ file: path });
 	if (line !== undefined) params.set("line", String(line));
 	return `/ui?${params.toString()}`;
 }
 
-export function workspaceFileHref(path: string, line?: number): string {
+export function workspaceFileHref(
+	path: string,
+	line?: number,
+	options?: { explorer?: boolean },
+): string {
+	if (options?.explorer) return workspaceFileViewerUrl(path, line, { explorer: true });
 	return shouldOpenWorkspaceFileNatively(path, line)
 		? workspaceFileRawUrl(path)
 		: workspaceFileViewerUrl(path, line);
@@ -244,15 +266,16 @@ function hasAsciiControlCharacter(value: string): boolean {
  * open in the formatted `/ui?file=<path>` viewer. Unsafe paths and external
  * links stay on Streamdown's normal safety path.
  */
-export function remarkWorkspaceFileReferences(options?: { baseDir?: string }) {
+export function remarkWorkspaceFileReferences(options?: { baseDir?: string; explorer?: boolean }) {
 	const baseDir = options?.baseDir;
+	const explorer = options?.explorer === true;
 	return (root: unknown) => {
 		visitMarkdownNodes(root, (node) => {
 			if (typeof node.url !== "string") return;
 			if (node.type === "link") {
 				const parsed = parseWorkspaceFileReference(node.url, baseDir);
 				if (!parsed) return;
-				node.url = workspaceFileHref(parsed.path, parsed.line);
+				node.url = workspaceFileHref(parsed.path, parsed.line, { explorer });
 				if (typeof node.title !== "string" || node.title.trim().length === 0) {
 					node.title = parsed.line
 						? `${parsed.path}#L${parsed.line}`

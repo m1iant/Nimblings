@@ -179,7 +179,7 @@ export function readTurnSteerSync(
 			? "applied"
 			: retarget
 				? "retargeted"
-				: lifecycle.status === "cancelled"
+				: lifecycle.status === "cancelled" || lifecycle.status === "failed"
 					? "cancelled"
 					: terminal
 						? "needs_retarget"

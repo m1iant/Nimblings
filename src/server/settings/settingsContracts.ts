@@ -37,6 +37,8 @@ export type ProviderCatalogEntryDTO = {
 	error?: string;
 };
 export type SettingsReadDTO = {
+	attachment_retention?: import("../../config").EffectiveAttachmentRetention;
+	attachment_sweep?: import("../../config").AttachmentSweepStatus;
 	status: "ok";
 	skill_paths?: { global: string; projectLocal: string; project: string };
 	scopes: Record<

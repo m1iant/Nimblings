@@ -56,6 +56,7 @@ export function createCaptainService(
 					// Never drops history: a request whose history no longer fits throws history_exceeds_budget and the Turn compacts.
 					request = fitModelRequestToBudget(selected, {
 						...budgetInput.contextCalibration?.(selected.model),
+						imageMissing: config.imageResolver?.imageMissing,
 						requiredItemIds: budgetInput.contextRequiredItemIds,
 					});
 					return request;
@@ -76,7 +77,7 @@ export function createCaptainService(
 			const interpret = (response: ModelResponse, modelCallId?: string) => {
 				try { return interpretCaptainResponse(response, modelCallId); }
 				catch (error) {
-					if (error instanceof CaptainModelCallError && error.modelError?.code === "provider_context_length") error.contextInputTokens = estimateModelRequestInputTokens(request);
+					if (error instanceof CaptainModelCallError && error.modelError?.code === "provider_context_length") error.contextInputTokens = estimateModelRequestInputTokens(request, config.imageResolver?.imageMissing);
 					throw error;
 				}
 			};
@@ -107,7 +108,7 @@ export function createCaptainService(
 				request,
 				latestResponseIds: input.latestResponseIds,
 				afterContextFailure: input.afterContextFailure,
-				fits: (candidate) => requestFitsBudget(config.persistence.resolveModelSelection?.(candidate) ?? candidate, calibration),
+				fits: (candidate) => requestFitsBudget(config.persistence.resolveModelSelection?.(candidate) ?? candidate, calibration, config.imageResolver?.imageMissing),
 			});
 			if (selected.kind === "failed") return selected;
 			const retained = new Set(input.retainItemIds);
@@ -128,7 +129,7 @@ export function createCaptainService(
 			try {
 				terminal = await callTurnModel({
 					request: selected.compactionRequest,
-					prepareRequest: (candidate: ModelRequest) => fitModelRequestToBudget(candidate, calibration(candidate.model)),
+					prepareRequest: (candidate: ModelRequest) => fitModelRequestToBudget(candidate, { ...calibration(candidate.model), imageMissing: config.imageResolver?.imageMissing }),
 					adapter: config.adapter,
 					persistence: config.persistence,
 					imageResolver: config.imageResolver,
@@ -152,7 +153,7 @@ export function createCaptainService(
 				checkpointText,
 				modelCallId: modelRetryExecutionContextForAttempt(execution, terminal.attempt)?.model_call_id,
 				sourceItemIds: summarised.flatMap((item) => contextItemIds(item).slice(0, 1)),
-				sourceTokens: summarised.reduce((sum, item) => sum + estimateContextItemTokens(item), 0),
+				sourceTokens: summarised.reduce((sum, item) => sum + estimateContextItemTokens(item, config.imageResolver?.imageMissing), 0),
 				retainedItemIds: [...retained],
 			};
 		},

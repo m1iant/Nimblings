@@ -1,3 +1,4 @@
+import { assertConversationAttachmentsAllowedInTx } from "./conversationAttachmentPolicy";
 import { freezeRestartReportInputInTx } from "../reopening/reopenReportInput";
 import {
 	ConversationInputError,
@@ -8,7 +9,7 @@ import {
 } from "../../core";
 import { readAcceptedInputContentSync } from "./acceptedInputContent";
 import { publishAcceptedInputArtifactInTx } from "../operations/executionArtifactFactOwner";
-import { pinStagedInputUpload } from "./inputUploadStaging";
+import { pinStagedInputUpload, storedPartForUpload } from "./inputUploadStaging";
 import type { CommandRecord } from "./commandTypes";
 import type { SessionDbHandle, StorageTransaction } from "../types";
 
@@ -17,11 +18,13 @@ export function prepareInputContent(
 	db: SessionDbHandle,
 	tx: StorageTransaction,
 	value: TransportConversationInput,
-	existingItemId?: string,
-	reportConversationId?: string,
-	reportTeammateNames?: ReadonlyMap<string, string>,
+	{ targetConversationId, existingItemId, allowRestartReport, reportTeammateNames }: {
+		targetConversationId: string; existingItemId?: string; allowRestartReport: boolean;
+		reportTeammateNames?: ReadonlyMap<string, string>;
+	},
 ) {
 	const incoming = parseTransportConversationInput(value);
+	if (!existingItemId) assertConversationAttachmentsAllowedInTx(tx, targetConversationId, incoming);
 	const previous = existingItemId
 		? readAcceptedInputContentSync(tx, existingItemId)
 		: null;
@@ -55,9 +58,9 @@ export function prepareInputContent(
 						return part;
 					}
 					if (
-						old?.type !== "image" ||
+						old?.type !== part.type ||
 						old.artifact_id !== part.artifact_id ||
-						old.detail !== (part.detail ?? "auto")
+						(old.type === "image" && part.type === "image" && old.detail !== (part.detail ?? "auto"))
 					)
 						return mismatch();
 					const {
@@ -69,8 +72,8 @@ export function prepareInputContent(
 				}
 				if (part.type === "text") return part;
                 if (part.type === "restart_report") {
-                    if (!reportConversationId) throw new ConversationInputError("restart_report_new_message", "Send the report as a new user message to Captain or a Teammate.");
-                    return freezeRestartReportInputInTx(tx, part, reportConversationId, reportTeammateNames);
+                    if (!allowRestartReport) throw new ConversationInputError("restart_report_new_message", "Send the report as a new user message to Captain or a Teammate.");
+                    return freezeRestartReportInputInTx(tx, part, targetConversationId, reportTeammateNames);
                 }
 				const upload = pinStagedInputUpload(
 					db,
@@ -78,7 +81,7 @@ export function prepareInputContent(
 					part.upload_token,
 				);
 				pins.push({ upload, ordinal });
-				return { ...upload.image, detail: part.detail ?? "auto" };
+				return storedPartForUpload(upload, part);
 			}),
 		});
 		return {
@@ -105,9 +108,9 @@ export function prepareInputContent(
 						publicationTx,
 						{
 							artifact_id: upload.image.artifact_id,
-							artifact_kind: "user_input_image",
+							artifact_kind: upload.image.type === "file" ? "user_input_file" : "user_input_image",
 							mime: upload.image.mime,
-							bytes: upload.readBytes(),
+							...upload.publication(),
 							created_at: command.created_at,
 						},
 						{

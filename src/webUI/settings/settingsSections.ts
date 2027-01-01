@@ -1,6 +1,7 @@
 import {
 	Bot,
 	Image,
+	Paperclip,
 	Palette,
 	ShieldCheck,
 	Sparkles,
@@ -23,6 +24,12 @@ export const sections = [
 		title: "Image generation",
 		subtitle: "Configure how your agents generate and edit images.",
 		icon: Image,
+	},
+	{
+		id: "attachments",
+		title: "Attachments",
+		subtitle: "Manage large session files across all workspaces.",
+		icon: Paperclip,
 	},
 	{
 		id: "skills",
@@ -94,6 +101,10 @@ export function groupFields(fields: SettingsFieldDTO[]) {
 		{
 			name: "Image provider",
 			matches: (f: SettingsFieldDTO) => f.section === "images",
+		},
+		{
+			name: "Large file retention",
+			matches: (f: SettingsFieldDTO) => f.section === "attachments",
 		},
 		{
 			name: "Skill discovery",

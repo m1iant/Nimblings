@@ -329,6 +329,8 @@ async function captainArgumentPolicyDenial(
 		) {
 			return undefined;
 		}
+		// The shared plan has no workspace targets for artifact_id reads. Project exports
+		// have a write target; managed destinations are checked in their active scope.
 		let accessPlan: Awaited<ReturnType<typeof resolveFileToolAccessPlan>>;
 		try {
 			accessPlan = await resolveFileToolAccessPlan(

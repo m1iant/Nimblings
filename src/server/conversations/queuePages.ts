@@ -290,6 +290,8 @@ export function getQueueEditRoute(
 					parts: source.parts.map((part) =>
 						part.type === "text"
 							? { type: "text", text: part.text }
+							: part.type === "file"
+								? { type: "retained_file", artifact_id: part.artifact_id, source_item_id: part.source_item_id, part_ordinal: part.part_ordinal }
 							: {
 									type: "retained_image",
 									source_item_id: part.source_item_id,
@@ -299,8 +301,12 @@ export function getQueueEditRoute(
 								},
 					),
 				},
+				...(source.parts.some(part => part.type === "file") ? {
+					files: source.parts.flatMap(part => part.type === "file"
+						? [{ ...part, content_url: artifactContentPath(context.sessionId, part.artifact_id) }] : []),
+				} : {}),
 				images: source.parts.flatMap((part) =>
-					part.type === "text"
+					part.type !== "image"
 						? []
 						: [
 								{
@@ -308,6 +314,7 @@ export function getQueueEditRoute(
 									part_ordinal: part.part_ordinal,
 									artifact_id: part.artifact_id,
 									sha256: part.sha256,
+									...(part.filename ? { filename: part.filename } : {}),
 									mime: part.mime,
 									size_bytes: part.size_bytes,
 									width: part.width,
@@ -388,7 +395,7 @@ function queueRow(
 		...queueEditability(tx, id),
 		conversation_id: facts.target.conversation_id,
 		input_item_id: source.input_item_id,
-		preview_parts: conversationInputDisplayParts(context.sessionId, parts),
+		preview_parts: conversationInputDisplayParts(context.sessionId, context.db, parts),
 		preview_truncated: truncated,
 	};
 }

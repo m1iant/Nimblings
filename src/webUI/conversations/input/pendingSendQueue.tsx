@@ -7,9 +7,10 @@ import { useInputCell } from "./useConversationInputStore";
 import { observeInputUploads } from "./useInputDraft";
 import { uploadConversationImage } from "./conversationInputImageClient";
 import { MessageContent } from "../../components/messageMarkdown";
+import { DraftFileCard } from "./attachmentControls";
 import { OrderedInputEditor } from "./orderedInputEditor";
 import {
-	beginDraftImageUpload,
+	beginDraftImageUpload, beginDraftFileUpload,
 	createInputDraftFromParts,
 	inputDraftSummary,
 	type InputDraft,
@@ -22,12 +23,19 @@ import type { PendingSend, PendingSendController } from "./pendingSendController
 export function prepareEditablePendingDraft(
 	job: Pick<PendingSend, "draft" | "attemptCount" | "unknown" | "alreadyDelivered"> & { replacement?: InputDraft },
 	upload: (file: File) => Promise<InputImageUploadDTO>,
+	draftScope?: string,
 ): InputDraft {
 	const sourceDraft = job.replacement ?? job.draft;
 	const tokenMayBeConsumed = Boolean(job.unknown || job.alreadyDelivered || job.attemptCount > 0);
 	if (!tokenMayBeConsumed) return sourceDraft;
 	let changed = false;
 	const parts: InputDraftPart[] = sourceDraft.parts.map((part) => {
+		if (part.type === "file" && part.source !== "retained" && part.status === "ready") {
+			changed = true;
+			if (part.source === "upload") return beginDraftFileUpload(part.file, part.uploaded.session_id, draftScope);
+			return { type: "file", id: part.id, source: "upload", status: "error",
+				file: new File([], part.uploaded.filename, { type: part.uploaded.mime }), error: "Re-select this file before sending." };
+		}
 		if (part.type !== "image") return part;
 		if (part.source === "upload" && part.status === "ready") {
 			changed = true;
@@ -53,6 +61,7 @@ export function prepareEditablePendingDraft(
 
 type Editor = { id: string; draft: InputDraft };
 export function PendingSendQueue(props: {
+	allowAttachments?: boolean;
 	sessionId: string;
 	queueScope: string;
 	jobs: readonly PendingSend[];
@@ -77,7 +86,7 @@ export function PendingSendQueue(props: {
 			props.canManage === false ||
 			!current.value ||
 			!props.jobs.some((job) => job.id === current.value?.id) ||
-			!inputDraftSummary(current.value.draft).ready
+			!inputDraftSummary(current.value.draft, undefined, props.allowAttachments).ready
 		)
 			return;
 		props.controller.requestCancel(current.value.id, current.value.draft);
@@ -98,8 +107,8 @@ export function PendingSendQueue(props: {
 								onClick={() =>
 									editor.set({
 										id: job.id,
-										draft: prepareEditablePendingDraft(job, (image) =>
-											uploadConversationImage({ sessionId: props.sessionId, image }),
+										draft: props.allowAttachments === false ? job.replacement ?? job.draft : prepareEditablePendingDraft(job, (image) =>
+											uploadConversationImage({ sessionId: props.sessionId, image }), props.queueScope,
 										),
 									})
 								}
@@ -110,6 +119,7 @@ export function PendingSendQueue(props: {
 								type="button"
 								className="text-button"
 								disabled={
+									(props.allowAttachments === false && (job.replacement ?? job.draft).parts.some(p => p.type === "file" || p.type === "image")) ||
 									props.paused ||
 									job.phase === "sending" ||
 									(job.phase === "blocked" && !job.runNowRequested) ||
@@ -152,7 +162,8 @@ export function PendingSendQueue(props: {
 			{props.canManage !== false && editor.value && selected ? (
 				<li className="queue-full-editor">
 					<strong>Edit queued input</strong>
-					<OrderedInputEditor
+					<OrderedInputEditor draftScope={props.queueScope} allowAttachments={props.allowAttachments} sessionId={props.sessionId}
+						sharedDraft={selected.replacement ?? selected.draft}
 						value={editor.value.draft}
 						onChange={(draft) =>
 							editor.set((current) =>
@@ -173,7 +184,7 @@ export function PendingSendQueue(props: {
 							className="primary-button"
 							onClick={save}
 							disabled={
-								!inputDraftSummary(editor.value.draft).ready ||
+								!inputDraftSummary(editor.value.draft, undefined, props.allowAttachments).ready ||
 								selected.cancelRequested
 							}
 						>
@@ -199,7 +210,7 @@ export function DraftInputPreview(props: { draft: InputDraft }) {
 			{props.draft.parts.map((part) =>
 				part.type === "text" ? (
 					<MessageContent key={part.id} text={part.text} />
-				) : part.type === "restart_report" ? <ReportAttachmentCard key={part.id} title={part.title} openCount={part.openCount} text={part.preview} draft analysisOnly={part.analysis_only} /> : (
+				) : part.type === "file" ? <DraftFileCard key={part.id} part={part} /> : part.type === "restart_report" ? <ReportAttachmentCard key={part.id} title={part.title} openCount={part.openCount} text={part.preview} draft analysisOnly={part.analysis_only} /> : (
 					<DraftImagePreview key={part.id} part={part} />
 				),
 			)}

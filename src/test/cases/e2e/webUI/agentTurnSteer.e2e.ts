@@ -648,7 +648,7 @@ test("First message is not copied as a second draft when its Teammate read prece
 	}
 });
 
-async function dropPngOnPage(page: Page) {
+async function dropPngOnPage(page: Page, allowed = true) {
 	const bytes = Array.from(ORDERED_INPUT_PNG);
 	await page.evaluate((pngBytes) => {
 		const target = document.querySelector(".conversation-history-viewport") ?? document.body;
@@ -657,7 +657,7 @@ async function dropPngOnPage(page: Page) {
 		target.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
 		target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
 	}, bytes);
-	await expect(page.locator(".page-image-drop-overlay")).toBeVisible();
+	await expect(page.locator(".page-image-drop-overlay")).toHaveCount(allowed ? 1 : 0);
 	await page.evaluate((pngBytes) => {
 		const target = document.querySelector(".conversation-history-viewport") ?? document.body;
 		const dt = new DataTransfer();
@@ -665,7 +665,7 @@ async function dropPngOnPage(page: Page) {
 		target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
 	}, bytes);
 	await expect(page.locator(".page-image-drop-overlay")).toHaveCount(0);
-	await expect(page.locator(".ordered-input-editor img")).toHaveCount(1);
+	await expect(page.locator(".ordered-input-editor img")).toHaveCount(allowed ? 1 : 0);
 }
 
 test(`Unified Teammate composer queues above input without flicker, shows Pause notice, and accepts whole-page image drop (${theme})`, async ({ page }) => {
@@ -695,7 +695,7 @@ test(`Unified Teammate composer queues above input without flicker, shows Pause 
 	expect(pageErrors).toEqual([]);
 });
 
-test(`Nimbling unified composer queues above input without flicker, shows Pause notice, and accepts whole-page image drop (${theme})`, async ({ page }) => {
+test(`Nimbling unified composer queues above input without flicker, shows Pause notice, and ignores whole-page image drop (${theme})`, async ({ page }) => {
 	const pageErrors: string[] = [];
 	page.on("pageerror", error => pageErrors.push(error.message));
 	const sent = await message(page, "NIMBLING QUEUED UNIFIED");
@@ -711,7 +711,27 @@ test(`Nimbling unified composer queues above input without flicker, shows Pause 
 	expect(queueRect!.y + queueRect!.height).toBeLessThanOrEqual(composerRect!.y + 4);
 	await page.getByRole("button", { name: "Pause Session", exact: true }).click();
 	await expect(page.locator(".conversation-page").getByText(/Session (pausing|paused)/)).toBeVisible();
-	await dropPngOnPage(page);
+	await expect(page.getByTestId("session-file-input")).toHaveCount(0);
+	await expect(page.getByLabel("Upload to project")).toHaveCount(0);
+	const uploads: string[] = [];
+	page.on("request", request => {
+		if (/\/(input-images|input-uploads|explorer\/uploads)(?:\/|$)/.test(request.url())) uploads.push(request.url());
+	});
+	await dropPngOnPage(page, false);
+	const editor = page.locator(".ordered-conversation-composer textarea").first();
+	const textAllowed = await editor.evaluate(target => {
+		const files = new DataTransfer();
+		files.items.add(new File(["note"], "note.txt", { type: "text/plain" }));
+		files.items.add(new File(["image"], "shot.png", { type: "image/png" }));
+		target.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+		target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true }));
+		const text = new DataTransfer();
+		text.setData("text/plain", "hello");
+		return target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: text, bubbles: true, cancelable: true }));
+	});
+	expect(textAllowed).toBe(true);
+	await expect(page.locator(".ordered-conversation-composer .attachment-card, .ordered-conversation-composer .ordered-input-image")).toHaveCount(0);
+	expect(uploads).toEqual([]);
 	expect(pageErrors).toEqual([]);
 });
 });

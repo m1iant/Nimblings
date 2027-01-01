@@ -40,6 +40,7 @@ import {
 import { subscribeCommandProgress } from "../../../../../storage/commands/commandProgressSignal";
 import {
 	stageInputImageUpload,
+	stageSmallInputFile,
 	pinStagedInputUpload,
 	cleanupStagedInputUploads,
 } from "../../../../../storage/commands/inputUploadStaging";
@@ -354,6 +355,35 @@ describe("durable queue management", () => {
 			pending_count: 0,
 		});
 	});
+	it("retains the original file identity and name when editing queue order", async () => {
+		const db = await fixture();
+		const file = stageSmallInputFile(db, Buffer.from("hello"), { filename: "dir/café-original.txt", mime: "text/plain" });
+		const old = command(submitConversationInputCommand(db, {
+			command_type: "captain.send_message", client_command_id: "old_file",
+			conversation_id: "captain_conversation", input: {},
+		}, { parts: [
+			{ type: "text", text: "before" },
+			{ type: "file", artifact_id: file.artifact_id, upload_token: file.upload_token },
+		] }));
+		const request: QueueManagementRequest = {
+			command_type: "queue.item.edit", client_command_id: "edit_file", queue_scope: scope,
+			expected_snapshot_event_seq: readCommandQueueStateSync(db, scope).snapshot_event_seq,
+			target_command_id: old.command_id,
+			input_content: { parts: [
+				{ type: "retained_file", source_item_id: required(old.input_item_id), part_ordinal: 1, artifact_id: file.artifact_id },
+				{ type: "text", text: "after" },
+			] },
+		};
+		const management = command(submitQueueManagementCommand(db, request));
+		const effect = required(readQueueManagementEffectSync(db, management.command_id)).effect;
+		if (effect.event_type !== "queue.item.edited") throw new Error("missing edit");
+		const replacement = required(readQueueEditSourceSync(db, effect.replacement_command_id));
+		expect(replacement.parts).toMatchObject([
+			{ type: "file", filename: "café-original.txt", artifact_id: file.artifact_id, part_ordinal: 0 },
+			{ type: "text", text: "after" },
+		]);
+		expect(submitQueueManagementCommand(db, request).kind).toBe("idempotent");
+	});
 	it("retains/reorders exact old images with new staged image and retries consumed tokens after promotion/reopen", async () => {
 		let db = await fixture();
 		const content = await stageOrderedInputFixture(db);
@@ -423,7 +453,7 @@ describe("durable queue management", () => {
 			readAcceptedInputContentSync(db, required(replacement.input_item_id)),
 		);
 		expect(
-			actual.parts.map((p) => (p.type === "image" ? p.artifact_id : p.text)),
+			actual.parts.map((p) => (p.type === "text" ? p.text : p.artifact_id)),
 		).toEqual([
 			required(images[1]).artifact_id,
 			"then new",

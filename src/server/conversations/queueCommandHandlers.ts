@@ -82,7 +82,7 @@ export async function postQueueManagementRoute(
 		if (request.command_type === "queue.item.edit")
 			for (const part of request.input_content.parts) {
 				if (
-					part.type === "retained_image" &&
+					(part.type === "retained_image" || part.type === "retained_file") &&
 					(!validQueueIdentity(part.source_item_id) ||
 						!validQueueIdentity(part.artifact_id))
 				)

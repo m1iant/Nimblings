@@ -65,6 +65,7 @@ const steersSchema = z
 							.array(
 								z
 									.object({
+										filename: z.string().optional(),
 										source_item_id: idSchema,
 										part_ordinal: sequenceSchema.max(127),
 										artifact_id: z.string().min(1),

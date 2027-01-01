@@ -97,6 +97,9 @@ function descriptorGroup(route: AppServerHttpRouteDescriptor): RouteCharacteriza
 		cells.push({ name: "limit-plus-one", method, path: route.samplePath,
 			body: "x".repeat(20 * MIB + 1), expectedStatus: 413 });
 	}
+	if (route.route === "input_upload_init") {
+		cells.push({ name: "limit-plus-one", method, path: route.samplePath, body: "x".repeat(4097), expectedStatus: 413 });
+	}
 	const url = new URL(route.samplePath, "http://unused");
 	url.pathname += "/";
 	cells.push({ name: "trailing-slash", method, path: url.pathname + url.search, body });

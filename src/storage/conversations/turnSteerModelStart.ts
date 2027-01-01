@@ -3,6 +3,7 @@ import {
 	TurnSteerSelectionStaleError,
 } from "../../core";
 import type { ModelRequest } from "../../modelContext";
+import { assertReusableInputAllowedInTx } from "../commands/conversationAttachmentPolicy";
 import { appendSteerEventInTx } from "./turnSteerFactOwner";
 import { readTurnSteerSync } from "./turnSteerState";
 import type { StorageTransaction } from "../types";
@@ -91,6 +92,7 @@ export function applyTurnSteerSelectionInTx(
 			continue;
 		}
 		if (row.status !== "pending" || selection.retry_of_model_call_id) stale();
+		assertReusableInputAllowedInTx(tx, row.command.target_conversation_id!, row.input_item_id);
 		const changed = tx.sqlite
 			.prepare(
 				"UPDATE commands SET status='applied',updated_at=?,terminal_at=? WHERE command_id=? AND status='queued'",

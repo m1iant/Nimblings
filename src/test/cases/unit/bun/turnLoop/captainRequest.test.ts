@@ -209,9 +209,9 @@ describe("Captain Agent model request", () => {
 		);
 		expect(NIMBLINGS_BASE_PROMPT_MANIFEST).toEqual({
 			prompt_id: "nimblings.base.instructions",
-			prompt_version: 32,
+			prompt_version: 33,
 			content_hash:
-				"919feb869779cd18c29e917149e4a3d7ca9a252368936423d295281123bcd907",
+				"2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
 			reference: {
 				commit: "7093e8c480715667a5a75b602fd8c9ca2cad1780",
 				path: "codex-rs/protocol/src/prompts/base_instructions/default.md",
@@ -466,11 +466,11 @@ describe("Captain Agent model request", () => {
 			  ],
 			  "overlay_count": 1,
 			  "prompt_identity": {
-			    "content_hash": "919feb869779cd18c29e917149e4a3d7ca9a252368936423d295281123bcd907",
+			    "content_hash": "2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
 			    "prompt_id": "nimblings.base.instructions",
-			    "prompt_version": 32,
+			    "prompt_version": 33,
 			  },
-			  "prompt_identity_ref": "prompt:nimblings.base.instructions@32#sha256:919feb869779cd18c29e917149e4a3d7ca9a252368936423d295281123bcd907",
+			  "prompt_identity_ref": "prompt:nimblings.base.instructions@33#sha256:2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
 			  "request_keys": [
 			    "input",
 			    "limits",
@@ -489,12 +489,22 @@ describe("Captain Agent model request", () => {
 			    {
 			      "description": "Delegate a scoped task, with the context it needs and the result you expect. The target decides who works: omit it (or use target.kind: new) to start a new Nimbling (include a short single-line title of 2-6 words so it is recognizable in the sidebar while working), use target.kind: teammate to give the task to that Teammate, or target.kind: agent to continue an Agent you already started, keeping its identity. New ordinary Agents are not available. For a new Teammate role, first read teammate.list {view: icons}, choose the meaning that fits the role, and pass it as ui.icon_meaning to teammate.create before spawning target.kind: teammate; the program picks an avatar that no other Teammate uses. Reuse the saved icon for existing Teammates; change it intentionally with teammate.update. Nimbling images are assigned automatically by the program: never supply an icon or try to use a reserved Nimbling image for a Teammate. Use target to continue a known Agent instead of respawning pending work. Omit requested_ability_policy by default (the child inherits the allowed parent and Teammate abilities); supply it only to narrow scope, never to widen it, and then also say the limits in the prompt: they are checked when a call is made, and a Teammate is still shown its usual tools. If supplied, id is required; file allow accepts "*" or an array such as ["README.md","docs/**","*.md"], file deny accepts an array such as ["secrets/**"]; a bare "**" is invalid. A response that calls agent.spawn must contain only agent.spawn calls (one or several); do other tool work in a separate response. By default (mode "foreground") you wait until every Agent spawned in the foreground in that response has finished and its result is back, so foreground Agents run at the same time only when they are spawned in the same response: when several Agents must work at the same time and you only need all their results before you go on, spawn them together in one response with the default mode and every result comes back at once; put independent tasks in one response, and do reading or small work yourself, which is faster than waiting for a delegate. Use mode "background" when the user should hear from you before the result is back, when you have other work to do meanwhile, or when you will spawn more Agents in later responses (a foreground spawn holds you until it returns, so you can launch nothing else until then): the call returns at once, the Agent keeps working while you go on (also while you spawn more in later responses), and its result arrives later as a runtime notice. Background is available only to Captain and to a named Teammate in its own chat with no FlowRun running; either may start a new Nimbling, give a task to a Teammate, or continue an Agent it started (the same target rules as in the foreground). Everywhere else (inside a graph node, a Nimbling, a Teammate while a FlowRun is running) a background call is refused when it is made and nothing starts: use mode "foreground" (or omit it) and spawn independent tasks in the same response to run them at the same time. The batch is atomic: if any spawn is invalid, none starts; fix the reported arguments and resubmit the whole batch. A Teammate keeps one Conversation for the whole Session and works on one task at a time: a task for a busy Teammate waits behind its current work. A Teammate cannot take a task from itself, or from work it is itself waiting on (that would wait forever); do that part yourself.",
 			      "id": "tool:agent.spawn",
-			      "schema_sha256": "80b7db942f4260d02ca88b61a5fb812bdeb1d6ac4de4c2f9472de72a1cb81221",
+			      "schema_sha256": "398f7f479950a3bb150bf37f88196a915c694e66736704acb135d6f97f408f67",
 			    },
 			    {
-			      "description": "Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.",
+			      "description": "Copy verified original bytes from a Session artifact_id to a project path, @scratch/ for shell.exec, or @run/out/ in a node. Creates directories by default. Set overwrite=true only when replacement is intended.",
+			      "id": "tool:attachment.export",
+			      "schema_sha256": "c318f9917532266396c14b780739743d2e6142dada19f439b3cf31e20456f2e8",
+			    },
+			    {
+			      "description": "Find available or missing Session attachments by filename substring, MIME prefix, source or conversation. Newest first. Use source=generated to include image.read snapshots.",
+			      "id": "tool:attachment.list",
+			      "schema_sha256": "887b575fdd79cf14bdfa3acc67c940b770790973986301bdb968b68a22bc3710",
+			    },
+			    {
+			      "description": "Provide artifact_id or path (with optional cwd). Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.",
 			      "id": "tool:file.read",
-			      "schema_sha256": "ea24900c5865c10838c66d8289687978afcd4fa5be59435c2a416b1f2c02e37f",
+			      "schema_sha256": "d7c995379a1f6efcbf57dd7aea3e1b20d50b322cab872853f7caf1596e771274",
 			    },
 			    {
 			      "description": "Apply literal replacements to an existing UTF-8 file in the project or under @scratch/ or @run/out/ (@run/in/ and .nimblings/ cannot be written) in array order. Each old_text must match exactly one place in the current file unless replace_all is true (then every occurrence changes); include enough surrounding text to make it unique.",
@@ -542,9 +552,9 @@ describe("Captain Agent model request", () => {
 			      "schema_sha256": "e6b094d9fa40936ef83fd810d8c61948ccd0b832e07c558cf1acd4d3e95f275d",
 			    },
 			    {
-			      "description": "Look at a PNG, JPEG or WebP image file in the workspace or managed paths (@scratch/, @run/in/, @run/out/), such as a photo, chart or screenshot you saved: the real pixels are attached to this tool result for you to inspect. One image per call; call again for each further image. Relative paths resolve against cwd (default: the project root). Limits: 20 MiB, 8192 pixels per side, 32 million pixels; the image is not resized. To check a web page, save a screenshot first, then read it. Reading succeeds only when the current model accepts images.",
+			      "description": "Provide artifact_id or path (with optional cwd). Look at a PNG, JPEG or WebP image file in the workspace or managed paths (@scratch/, @run/in/, @run/out/), such as a photo, chart or screenshot you saved: the real pixels are attached to this tool result for you to inspect. One image per call; call again for each further image. Relative paths resolve against cwd (default: the project root). Limits: 20 MiB, 8192 pixels per side, 32 million pixels; the image is not resized. To check a web page, save a screenshot first, then read it. Reading succeeds only when the current model accepts images.",
 			      "id": "tool:image.read",
-			      "schema_sha256": "e3c2238b935d4a18f8e2994bc4fd945dece6843592e6da6e1724de1e2c4e49b8",
+			      "schema_sha256": "310b175b9d5b2fa5b464c827b08c5cf135cc5855a8ad42cc45caaacc9cb0fe16",
 			    },
 			    {
 			      "description": "Inspect one recorded FlowRun. Views: summary (status and recovery), nodes, results, guards, policies, typescript, variables, inputs, outputs (what was actually published), events. Pass flow_run_id; Captain has no current selector. Lists return compact summaries with exact IDs; pass an ID plus field to read recorded content. Use it for run facts that are not already in your context, such as a run you did not start, a run finished in an earlier Turn, or the published output body of a run whose graph.run result gave you only status and IDs. grep matches the lines a read shows, not raw JSON: line reads and grep show a non-string value as YAML (a whole value is returned as indented JSON), so string lines carry YAML indentation, a "key: " prefix or quotes. Do not rely on ^ or $ for where an original line starts or ends, and treat a hit's leading spaces as layout. For a string's exact lines, select it with read.json_pointer; there ^ and $ work. Parameters by view (* required, a|b* requires at least one; grep and max_output_tokens everywhere): summary(flow_run_id); nodes(flow_run_id, filter); results(flow_run_id, filter, result_id, field=value, read); guards(flow_run_id, filter, check_id, phase, field=result|definition, read); policies(flow_run_id, filter, decision_id, field=detail, read); typescript(flow_run_id, filter, execution_id, field=input|result|diagnostics|code, read); variables(flow_run_id, names, field=value, read); inputs(flow_run_id, filter, request_id, field=question|answer, read); outputs(flow_run_id, filter, output_id, field=value, read); events(flow_run_id, filter).",
@@ -682,11 +692,11 @@ describe("Captain Agent model request", () => {
 			  ],
 			  "overlay_count": 1,
 			  "prompt_identity": {
-			    "content_hash": "919feb869779cd18c29e917149e4a3d7ca9a252368936423d295281123bcd907",
+			    "content_hash": "2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
 			    "prompt_id": "nimblings.base.instructions",
-			    "prompt_version": 32,
+			    "prompt_version": 33,
 			  },
-			  "prompt_identity_ref": "prompt:nimblings.base.instructions@32#sha256:919feb869779cd18c29e917149e4a3d7ca9a252368936423d295281123bcd907",
+			  "prompt_identity_ref": "prompt:nimblings.base.instructions@33#sha256:2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
 			  "request_keys": [
 			    "input",
 			    "limits",
@@ -698,9 +708,9 @@ describe("Captain Agent model request", () => {
 			  ],
 			  "tools": [
 			    {
-			      "description": "Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.",
+			      "description": "Provide artifact_id or path (with optional cwd). Read UTF-8 text, capped at 64 KiB and 2000 lines per read even if larger limits are requested. Accepts project paths, @scratch/, @run/in/, @run/out/, and any temporary read-only output_spill_path returned by shell.exec. start_line is 1-based. For missing bytes, pass the returned continuation start_byte and expected_sha256 together, without start_line; changed sources reject stale cursors.",
 			      "id": "tool:file.read",
-			      "schema_sha256": "ea24900c5865c10838c66d8289687978afcd4fa5be59435c2a416b1f2c02e37f",
+			      "schema_sha256": "d7c995379a1f6efcbf57dd7aea3e1b20d50b322cab872853f7caf1596e771274",
 			    },
 			    {
 			      "description": "Create a new Graph from its whole source in the Graph source format (YAML), following the Graph authoring rules. An edge is an execution handoff; use an empty value or {input: name}, with a condition on DecisionNode outcomes. A rejected source saves nothing and returns the line of each problem and a rejected_invocation_id: fix it with graph.update {base: <that ID>, replacements} instead of resending the source. Saving does not run the Graph.",
@@ -790,7 +800,7 @@ describe("Captain Agent model request", () => {
 	});
 
 	it.each(["*", "/**"])(
-		"removes every File tool when %s denies every absolute target",
+		"keeps attachment-capable reads when %s denies every absolute target",
 		(denyPattern) => {
 			const service = captainToolFixtureService();
 			const toolSet = buildCaptainToolRequestSet({
@@ -819,12 +829,12 @@ describe("Captain Agent model request", () => {
 				toolSet.modelTools
 					.map((tool) => tool.id)
 					.filter((toolId) => toolId.startsWith("tool:file.") || toolId === "tool:image.read"),
-			).toEqual([]);
-				expect([...toolSet.visibleToolIds].filter(toolId => toolId.startsWith("tool:file.") || toolId === "tool:image.read")).toEqual([]);
+			).toEqual(["tool:file.read", "tool:image.read"]);
+				expect([...toolSet.visibleToolIds].filter(toolId => toolId.startsWith("tool:file.") || toolId === "tool:image.read")).toEqual(["tool:file.read", "tool:image.read"]);
 		},
 	);
 
-	it("removes every File tool when each corresponding action has an empty allow set", () => {
+	it("keeps attachment-capable reads when each corresponding action has an empty allow set", () => {
 		const service = captainToolFixtureService();
 		const toolSet = buildCaptainToolRequestSet({
 			service,
@@ -849,7 +859,7 @@ describe("Captain Agent model request", () => {
 			toolSet.modelTools
 				.map((tool) => tool.id)
 				.filter((toolId) => toolId.startsWith("tool:file.")),
-		).toEqual([]);
+		).toEqual(["tool:file.read"]);
 	});
 
 	it("hides template tools from ordinary AINodes, Teammates and Nimblings", () => {

@@ -19,6 +19,8 @@ import { buildModelVisibleAbilities } from "../../../../../abilityPolicy";
 import { buildPolicyFilteredAbilityLayer } from "../../../../../modelContext";
 import type { OperationDetailSource } from "../../../../../server/readModel/detailDtos";
 import {
+	ATTACHMENT_EXPORT_TOOL_ID,
+	ATTACHMENT_LIST_TOOL_ID,
 	createFileSystemToolHandlers,
 	createToolInvocationService,
 	createToolRegistry,
@@ -387,6 +389,8 @@ describe("product Web runtime capability wiring", () => {
 
 		expect([...captainToolSet.visibleToolIds].sort()).toEqual(
 			[
+				ATTACHMENT_EXPORT_TOOL_ID,
+				ATTACHMENT_LIST_TOOL_ID,
 				FILE_READ_TOOL_ID,
 				FILE_UPDATE_TOOL_ID,
 				FILE_WRITE_TOOL_ID,

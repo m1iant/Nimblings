@@ -33,6 +33,7 @@ import {
 	parseEventDraft,
 	type StoredEventDraft,
 } from "../eventWriter";
+import { assertReusableInputAllowedInTx } from "../commands/conversationAttachmentPolicy";
 import { prepareInputContent } from "../commands/inputContentPreparation";
 import {
 	assertSessionExecutionAllowedInTx,
@@ -65,7 +66,7 @@ export function submitTurnSteerCommand(
 						db,
 						tx,
 						request.input_content,
-						existing.input_item_id,
+						{ targetConversationId: request.conversation_id, existingItemId: existing.input_item_id, allowRestartReport: false },
 					);
 				} catch (error) {
 					if (error instanceof ConversationInputError)
@@ -93,7 +94,7 @@ export function submitTurnSteerCommand(
 					"steer_target_stale",
 					"The exact started Turn is no longer an active steerable Captain or AINode Turn.",
 				);
-			prepared = prepareInputContent(db, tx, request.input_content);
+			prepared = prepareInputContent(db, tx, request.input_content, { targetConversationId: request.conversation_id, allowRestartReport: false });
 			const at = request.now ?? nowIso();
 			const item = appendAcceptedItemInTx(tx, {
 				conversation_id: request.conversation_id,
@@ -398,7 +399,7 @@ export function assertQueueGuideAdmissionInTx(tx: StorageReader, request: QueueG
 			"queue_guide_source_stale",
 			"The selected input is no longer queued in this Conversation.",
 		);
-	const input = tx.sqlite.prepare("SELECT json_body FROM conversation_items WHERE item_id=?").get(source.input_item_id) as { json_body: string | null };
+	const input = assertReusableInputAllowedInTx(tx, owner.conversation_id, source.input_item_id);
 	if (input.json_body && parseStoredConversationInput(JSON.parse(input.json_body)).parts.some(part => part.type === "restart_report"))
 		rejectCommand("restart_report_requires_new_turn", "A reopen report must start a new Turn as a new message. Wait for it to reach the front of the queue, or choose Run now.");
 	// A runtime notice is never an answer to a node (rule 7), a Guide included: it stays owed while the Teammate is in a room.
@@ -447,6 +448,7 @@ export function assertTurnSteerActionAdmissionInTx(tx: StorageReader, request: T
 		? `conversation:${request.conversation_id}`
 		: `turn-steer:${steer.target_turn_id}`;
 	if (retarget) {
+		assertReusableInputAllowedInTx(tx, request.conversation_id, steer.input_item_id);
 		const owner = readQueueScopeOwnerSync(tx, scope);
 		if (!owner || owner.kind === "graph")
 			rejectCommand(

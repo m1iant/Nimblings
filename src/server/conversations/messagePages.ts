@@ -46,7 +46,7 @@ export function readMessageDetail(
 			item_id: facts.item_id,
 			conversation_id: facts.conversation_id,
 			item_ordinal: facts.item_ordinal,
-			body: toAcceptedMessageBodyDTO(facts.body, context.sessionId),
+			body: toAcceptedMessageBodyDTO(facts.body, context),
 			artifacts: facts.artifacts,
 			artifacts_truncated: facts.artifacts_truncated,
 			publication_event_seq: facts.publication_event_seq,
@@ -146,7 +146,7 @@ export function getMessageDetailRoute(
 	} as MessageDetailRouteResponse;
 }
 
-function toAcceptedMessageBodyDTO(body: AcceptedMessageBodyFact, sessionId: string): AcceptedMessageBodyDTO {
+function toAcceptedMessageBodyDTO(body: AcceptedMessageBodyFact, context: AppServerContext): AcceptedMessageBodyDTO {
 	if (body.kind === "none") return body;
 	const materialized = materializeUserVisibleRuntimeText(body.preview);
 	const common = {
@@ -155,6 +155,6 @@ function toAcceptedMessageBodyDTO(body: AcceptedMessageBodyFact, sessionId: stri
 		max_chars: ACCEPTED_MESSAGE_BODY_MAX_CHARS,
 	};
 	return body.kind === "text"
-		? { kind: "text", text: materialized.text, ...common, ...(body.parts ? { parts: conversationInputDisplayParts(sessionId, body.parts) } : {}) }
+		? { kind: "text", text: materialized.text, ...common, ...(body.parts ? { parts: conversationInputDisplayParts(context.sessionId, context.db, body.parts) } : {}) }
 		: { kind: "json", preview: materialized.text, ...common };
 }

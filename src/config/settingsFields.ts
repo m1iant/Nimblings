@@ -2,6 +2,7 @@ import {
 	DEFAULT_IMAGE_API_BASE_URL,
 	DEFAULT_IMAGE_GENERATION_CONFIG,
 } from "./imageGeneration";
+import { attachmentSettings } from "./attachmentRetention";
 import { DEFAULT_OPENAI_MODEL_ID } from "./modelRuntimeConfig";
 import { DEFAULT_PROJECT_RUNTIME_LIMITS } from "./runtimeLimits";
 import {
@@ -19,7 +20,7 @@ export type SettingsFieldDefinition = {
 	key: string;
 	label: string;
 	description: string;
-	section: "models" | "images" | "skills" | "runtime" | "mcp";
+	section: "attachments" | "models" | "images" | "skills" | "runtime" | "mcp";
 	type: "secret" | "string" | "number" | "boolean" | "string_list" | "select" | "mcp_servers" | "custom_providers" | "model_aliases";
 	options?: { value: string; label: string }[];
 	default_value?: SettingsValue;
@@ -48,6 +49,16 @@ const PROVIDER_OPTIONS = [
 ];
 
 export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
+	{
+		key: "attachments.large_file_threshold_mb", label: "Large file threshold (MiB)",
+		description: "Session attachments at or above this size are eligible for cleanup across all workspaces.",
+		section: "attachments", type: "number", ...attachmentSettings.large_file_threshold_mb,
+	},
+	{
+		key: "attachments.large_file_retention_days", label: "Large file retention (days)",
+		description: "Age is measured from publication. Upload files to the project to keep them indefinitely.",
+		section: "attachments", type: "number", ...attachmentSettings.large_file_retention_days,
+	},
 	{key: "mcp.servers", label: "MCP servers", description: "Shared workspace connections. Project inherits the Global server list unless overridden. Credentials are never returned.", section: "mcp", type: "mcp_servers", default_value: "[]"},
 	models(
 		"custom_providers",

@@ -1,3 +1,4 @@
+import { randomUuid } from "../data/randomUuid";
 type WorkspaceConversationSelection =
 	| { kind: "draft"; sessionId: string }
 	| { kind: "session"; sessionId: string };
@@ -61,7 +62,7 @@ export function reconcileWorkspacePublication(
 
 /** A browser coordinate only; reserving it does not create or publish a Session. */
 export function reserveDraftSessionId(): string {
-	return `session_${crypto.randomUUID().replaceAll("-", "")}`;
+	return `session_${randomUuid().replaceAll("-", "")}`;
 }
 
 export function completeWorkspaceBootstrap(

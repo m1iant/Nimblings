@@ -1,3 +1,4 @@
+import { resolveNimblingsHome } from "../../config";
 import { lstat, readlink } from "node:fs/promises";
 import { parse, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isSupportedFilePathPattern, type PathPatternPolicy } from "../../core";
@@ -345,4 +346,18 @@ export async function targetsControlDirectory(path: string): Promise<boolean> {
 	} catch {
 		return true;
 	}
+}
+
+export async function targetsRuntimeStorage(path: string): Promise<boolean> {
+	const home = resolveNimblingsHome();
+	const sensitive = (target: string, root: string) =>
+		["workspaces", "locks", "credentials.json", "attachment-sweep-status.json"].some(name => {
+			const blocked = join(root, name).toLowerCase();
+			return target.toLowerCase() === blocked || target.toLowerCase().startsWith(blocked + sep);
+		});
+	if (sensitive(path, home)) return true;
+	try {
+		const [actual, root] = await Promise.all([realTarget(path), realTarget(home)]);
+		return sensitive(actual, root);
+	} catch { return true; }
 }

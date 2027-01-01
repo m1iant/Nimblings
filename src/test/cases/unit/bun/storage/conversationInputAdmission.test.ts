@@ -45,6 +45,7 @@ import {
 import {
 	pinStagedInputUpload,
 	stageInputImageUpload,
+	stageSmallInputFile,
 	cleanupStagedInputUploads,
 	INPUT_UPLOAD_LIMITS,
 	type StagedInputUpload,
@@ -171,6 +172,23 @@ describe("ordered input admission", () => {
 		if (first.kind !== "accepted") throw new Error(JSON.stringify(first));
 		expect(db.sqlite.prepare("SELECT text_body,json_body FROM conversation_items WHERE item_id=?").get(first.command.input_item_id)).toEqual({ text_body: text, json_body: null });
 		expect(submitConversationInputCommand(db, request, page ? undefined : content)).toEqual({ kind: "idempotent", command: first.command });
+	});
+	it("publishes mixed attachments at original ordinals and keeps clean names on retry", async () => {
+		const db = await fixture();
+		const image = await stageInputImageUpload(db, Readable.from([png()]), { filename: "dir/café-ticket.png" });
+		const file = stageSmallInputFile(db, new Uint8Array(), { filename: "../empty.txt", mime: "text/plain" });
+		const content: TransportConversationInput = { parts: [
+			...input(image).parts, { type: "text", text: "and" },
+			{ type: "file", artifact_id: file.artifact_id, upload_token: file.upload_token },
+		] };
+		const result = send(db, content);
+		if (result.kind !== "accepted") throw new Error(JSON.stringify(result));
+		expect(readAcceptedInputContentSync(db, result.command.input_item_id!)?.parts).toMatchObject([
+			{ type: "image", filename: "café-ticket.png", part_ordinal: 0 }, { type: "text" },
+			{ type: "file", filename: "empty.txt", size_bytes: 0, part_ordinal: 2 },
+		]);
+		expect(getArtifactSync(db, file.artifact_id)).toMatchObject({ storage_kind: "file", artifact_kind: "user_input_file" });
+		expect(send(db, content).kind).toBe("idempotent");
 	});
 	it("keeps a nested admission token pinned until the outermost commit or rollback", async () => {
 		const db = await fixture();

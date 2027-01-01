@@ -1,5 +1,5 @@
 import { TOOL_RESULT_FALLBACK_TEXT } from "../../../prompts";
-import { type JsonValue, assertJsonSafe } from "../../../core";
+import { type JsonValue, type ModelAttachmentPart, type TextInputPart, quoteAttachmentLabelValue, assertJsonSafe } from "../../../core";
 import type { ModelInputItem } from "../../../modelContext";
 import type { ImageEncoder } from "../../modelInputImages";
 import { splitEmbeddedThoughtSignature } from "./toolNameMapping";
@@ -36,6 +36,35 @@ export function openAiInputPayloads(
 		);
 }
 
+function attachmentBlocks(part: ModelAttachmentPart | TextInputPart, family: "openai" | "anthropic", encode?: ImageEncoder): JsonValue[] {
+	const text = (value: string) => ({ type: family === "openai" ? "input_text" : "text", text: value });
+	if (part.type === "text") return [text(part.text)];
+	const missing = encode?.status?.(part) === "missing";
+	const name = "source_item_id" in part && part.filename ? " name=" + quoteAttachmentLabelValue(part.filename) : "";
+	const extra = missing ? " status=missing" : part.type === "image" ? " dimensions=" + part.width + "x" + part.height : "";
+	const label = text("[Attachment id=" + part.artifact_id + name + " mime=" + part.mime + " size=" + part.size_bytes + extra + "]");
+	if (missing || part.type === "file") return [label];
+	const data = requireImageEncoder(encode)(part);
+	return [label, family === "openai"
+		? { type: "input_image", image_url: "data:" + part.mime + ";base64," + data, detail: part.detail }
+		: { type: "image", source: { type: "base64", media_type: part.mime, data } }];
+}
+
+function appendAnthropicMessage(messages: AnthropicMessagePayload[], next: AnthropicMessagePayload) {
+	const last = messages.at(-1);
+	if (!last || last.role !== next.role) {
+		messages.push(next);
+		return;
+	}
+	if (typeof last.content === "string" && typeof next.content === "string") {
+		last.content += "\n\n" + next.content;
+		return;
+	}
+	const blocks = (value: string | JsonValue[]) => typeof value === "string" ? [{ type: "text", text: value }] : value;
+	last.content = blocks(last.content);
+	last.content.push(...blocks(next.content));
+}
+
 export function anthropicInputPayloads(
 	items: readonly ModelInputItem[],
 	encodeImage?: ImageEncoder,
@@ -51,7 +80,7 @@ export function anthropicInputPayloads(
 		if (item.kind === "reasoning") continue;
 		const toolResultMessages = anthropicToolResultMessages(item, encodeImage);
 		if (toolResultMessages) {
-			messages.push(...toolResultMessages);
+			for (const message of toolResultMessages) appendAnthropicMessage(messages, message);
 			continue;
 		}
 
@@ -66,30 +95,10 @@ export function anthropicInputPayloads(
 			? `<system-reminder>\n${rendered}\n</system-reminder>`
 			: rendered;
 
-		if (item.content !== undefined) {
-			messages.push({
-				role: item.role_hint === "assistant" ? "assistant" : "user",
-				content: item.content.map((part): JsonValue => {
-					if (part.type === "text") return { type: "text", text: part.text };
-					return {
-						type: "image",
-						source: {
-							type: "base64",
-							media_type: part.mime,
-							data: requireImageEncoder(encodeImage)(part),
-						},
-					};
-				}),
-			});
-			continue;
-		}
-		const role = item.role_hint === "assistant" ? "assistant" : "user";
-		const previous = messages.at(-1);
-		if (previous?.role === role && typeof previous.content === "string") {
-			previous.content = `${previous.content}\n\n${text}`;
-		} else {
-			messages.push({ role, content: text });
-		}
+		appendAnthropicMessage(messages, {
+			role: item.role_hint === "assistant" ? "assistant" : "user",
+			content: item.content?.flatMap(part => attachmentBlocks(part, "anthropic", encodeImage)) ?? text,
+		});
 	}
 	return { systemItems, messages };
 }
@@ -109,15 +118,7 @@ function openAiInputItems(
 				...(item.role_hint === "assistant" && item.message_phase ? { phase: item.message_phase } : {}),
 				content:
 					item.content !== undefined
-						? item.content.map((part): JsonValue => {
-								if (part.type === "text")
-									return { type: "input_text", text: part.text };
-								return {
-									type: "input_image",
-									image_url: `data:${part.mime};base64,${requireImageEncoder(encodeImage)(part)}`,
-									detail: part.detail,
-								};
-							})
+						? item.content.flatMap(part => attachmentBlocks(part, "openai", encodeImage))
 						: renderProviderInputText(item),
 			},
 			"OpenAI input item",
@@ -190,9 +191,7 @@ function openAiToolResultInputItems(
 				call_id: callId,
 				output: item.tool_result.images?.length ? [
 					{ type: "input_text", text: renderToolResultOutput(item.tool_result) },
-					...item.tool_result.images.map((image) => ({
-						type: "input_image", image_url: `data:${image.mime};base64,${requireImageEncoder(encodeImage)(image)}`, detail: image.detail,
-					})),
+					...item.tool_result.images.flatMap(part => attachmentBlocks(part, "openai", encodeImage)),
 				] : renderToolResultOutput(item.tool_result),
 			},
 			"OpenAI function call output item",
@@ -232,9 +231,7 @@ function anthropicToolResultMessages(
 						tool_use_id: callId,
 						content: item.tool_result.images?.length ? [
 							{ type: "text", text: renderToolResultOutput(item.tool_result) },
-							...item.tool_result.images.map((image) => ({
-								type: "image", source: { type: "base64", media_type: image.mime, data: requireImageEncoder(encodeImage)(image) },
-							})),
+							...item.tool_result.images.flatMap(part => attachmentBlocks(part, "anthropic", encodeImage)),
 						] : renderToolResultOutput(item.tool_result),
 						...(item.tool_result.ok ? {} : { is_error: true }),
 					},
@@ -260,7 +257,7 @@ export function hasProviderInputContent(input: ModelInputItem): boolean {
 		input.layer !== "policy_filtered_abilities" ||
 		(input.content !== undefined
 			? input.content.some(
-					(part) => part.type === "image" || part.text.trim().length > 0,
+					(part) => part.type !== "text" || part.text.trim().length > 0,
 				)
 			: input.text.trim().length > 0)
 	);

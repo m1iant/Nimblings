@@ -22,3 +22,5 @@ export const SKILL_RESOURCE_READ_TOOL_ID = "tool:skill.resource.read";
 export const INTROSPECTION_QUERY_TOOL_ID = "tool:introspection.query";
 
 export const RESTART_RESOLVE_TOOL_ID = "tool:restart.resolve";
+export const ATTACHMENT_EXPORT_TOOL_ID = "tool:attachment.export";
+export const ATTACHMENT_LIST_TOOL_ID = "tool:attachment.list";

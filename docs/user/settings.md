@@ -35,6 +35,7 @@ Use one of these options before sending your first message:
 |---|---|
 | Which skills agents can load | **Skills**. Enable global or project skill folders, or add a folder. |
 | Tools supplied by another application | **MCP servers**. Add the command or URL, save and apply, then check the connection state and tool count. |
-| How generated images are produced | **Image generation**. To send an existing image, paste it into a conversation with a model that accepts images. |
+| How generated images are produced | **Image generation**. To send an existing image or file, paste, drag or attach it in a conversation (see [Files and attachments](files-and-attachments.md)). |
+| Automatic cleanup of large chat attachments | **Attachments** (Global). Set the size threshold (default 50 MiB) and retention days (default 7 days) for startup cleanup. |
 | Execution limits and model request behaviour | **Runtime**. |
 | How the page looks | **Appearance → Theme**. Classic and Notebook take effect immediately in this browser. |

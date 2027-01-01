@@ -1,4 +1,4 @@
-import { prepareSessionRuntimeStartup } from "../../storage";
+import { prepareSessionRuntimeStartup, sweepAttachmentsAtStartup } from "../../storage";
 import { sampleSessionReopenReportSync, collectReopenKillResultsSync, collectReopenRecoveryResults,
 	collectReopenReminderResultsSync, collectReopenDetachedResultSync, sealSessionReopenReport, type ReopenReportSample } from "../../storage";
 import { createWorkspaceMcpRuntime, detachWorkspaceMcpContext } from "../runtime/workspaceMcpRuntime";
@@ -90,6 +90,7 @@ import { createDraftSessionAdmission } from "../../storage";
 import { createWorkspaceSessionCatalog } from "../../storage";
 import { createWorkspaceRouteHandler } from "../http/workspaceRoutes";
 import { createWorkspaceFileRouteHandler } from "../http/workspaceFileRoutes";
+import { createWorkspaceExplorerRouteHandler } from "../http/workspaceExplorerRoutes";
 import { createRemoteAuthGate, type RemoteAuthConfig } from "../http/remoteAuth";
 import { createStaticWebRouteHandler } from "../http/staticWebRoutes";
 import { createWorkspaceTeammateService } from "../settings/workspaceTeammateService";
@@ -881,13 +882,28 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const staticWebRoute = input.webDistDir
 		? createStaticWebRouteHandler({ webDistDir: input.webDistDir })
 		: undefined;
+	const fileAccess = {
+		projectRoot: workspaceRoot,
+		activeDbPaths: () => [
+			...Array.from(sessions.values(), runtime => runtime.db.session.db_path),
+			...Array.from(openingDbs.values(), db => db.session.db_path),
+		],
+	};
+	const files = createWorkspaceFileRouteHandler(fileAccess);
+	const explorer = createWorkspaceExplorerRouteHandler({
+		...fileAccess,
+		trustedHosts,
+		allowAnyHost: remoteAuth.enabled && !parsedPublicUrl,
+		authSessionId: remoteAuth.enabled ? remoteAuth.sessionIdFor : undefined,
+		trashDir: input.trashDir,
+	});
 	let listener: AppServerNodeHttpListener | undefined;
 	try {
 		listener = await listenAppServerNodeHttpServer(initial?.context, {
 			...listenerInput(input, replayCancellationSignal), settingsService, settingsRuntimeGate,
 			remoteAuth,
 			staticWebRoute,
-			workspaceFileRoute: createWorkspaceFileRouteHandler({ projectRoot: workspaceRoot }),
+			workspaceFileRoute: async (request, response) => await files(request, response) || explorer(request, response),
 			workspaceRoute: createWorkspaceRouteHandler({
 				projectRoot: workspaceRoot,
 				allowDrafts: lazy, initialDraftSessionId: lazy && !initial ? sessionId : undefined,
@@ -996,10 +1012,16 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			// and settings joins are still awaiting their own shutdown.
 			if (!replayClose) for (const runtime of sessions.values()) shutdownProductSessionExecutionWaiters(runtime.context);
 			await closePhase("settings runtime gate", () => settingsRuntimeGate.close());
+			await closePhase("Explorer", explorer.close);
 			await closeRuntime();
 			admission.dispose();
 			await closePhase("workspace MCP", () => workspaceMcp.close());
 		})().catch((error) => { closing = undefined; throw error; });
+		// Both eager and lazy hosts reach this point after the listener is ready.
+		setImmediate(() => {
+			void sweepAttachmentsAtStartup({ projectRoot: workspaceRoot, globalConfigPath: input.globalConfigPath,
+				userHome: input.skillUserHome }).catch(() => console.warn("[nimblings] Attachment cleanup could not finish."));
+		});
 		return {
 			workspaceRoot,
 			nimblingsDir,
@@ -1030,6 +1052,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 							},
 							async closeUncleanForRestart() {
 								await settingsRuntimeGate.close();
+								await explorer.close();
 								await replayRestartClose();
 								admission.dispose();
 								await workspaceMcp.close();

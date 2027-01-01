@@ -108,6 +108,7 @@ export function createFlowRunAncestryToolInvocationPersistence(input: {
 			? (request) =>
 					input.base.writeArtifact?.(request) as Promise<string> | string
 			: undefined,
+		attachments: input.base.attachments,
 		readArtifact: input.base.readArtifact
 			? (artifactId) => input.base.readArtifact?.(artifactId) ?? null
 			: undefined,

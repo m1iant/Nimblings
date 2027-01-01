@@ -18,7 +18,7 @@ import { createGraphFixtureBuilder } from "../../../../support";
 import { withAsyncKeepWorld } from "../../../../support/fixtures/server/asyncKeepWorld.support";
 import { guideTeammate as guideTurn, STEER_TEAMMATE, steerTeammate } from "../../../../support/fixtures/server/agentTurnSteer.support";
 import { acceptedNimblingCommand, manageNimblingQueue, nimblingCalls, nimblingQueue, sendNimbling, withRunningNimbling } from "../../../../support/fixtures/server/nimblingInteraction.support";
-import { ORDERED_INPUT_PNG, stageOrderedInputFixture } from "../../../../support/fixtures/orderedInput.support";
+import { stageOrderedInputFixture } from "../../../../support/fixtures/orderedInput.support";
 import { waitUntil } from "../../../../support/common/wait";
 
 afterEach(() => applyHostModelLimits(undefined));
@@ -93,29 +93,23 @@ describe("Nimbling Guide uses the shared same-Turn pipeline", () => {
 			});
 		});
 	}
-	it("direct Guide preserves ordered image parts in the next actual same-Turn request and subsequent history", async () => {
+	it("direct Guide rejects image parts before publication", async () => {
 		await withRunningNimbling("nimbling-direct-guide-images", "sidebar", async (world, owner, first, release) => {
 			const response = postTurnSteerRoute(world.context, { sessionId: world.context.sessionId, conversationId: owner.conversationId }, {
 				client_command_id: "direct-image-guide", payload: { expected_turn_id: first.turnId, input_content: await stageOrderedInputFixture(world.db), requested_by: { actor_id: "actor_captain" } },
 			});
-			expect(response.body.status, JSON.stringify(response)).toBe("accepted");
-			const guide = readTurnSteersSync(world.db, first.turnId!)[0]!, original = readAcceptedInputContentSync(world.db, guide.input_item_id)!;
+			expect(response.body).toMatchObject({ status: "failed", error: { code: "nimbling_attachments_unsupported" } });
+			expect(readTurnSteersSync(world.db, first.turnId!)).toHaveLength(0);
 			release(); await world.waitForAgentsIdle();
-			const next = nimblingCalls(world, owner)[1]!; expect(next.turnId).toBe(first.turnId);
-			expect(next.request.input.filter(item => item.provenance?.ref === guide.input_item_id).map(item => item.content)).toEqual([original.parts]);
-			expect(original.parts.map(part => part.type)).toEqual(["text", "image", "text", "image"]);
-			expect(world.model.images[next.index]).toEqual([ORDERED_INPUT_PNG.toString("base64"), ORDERED_INPUT_PNG.toString("base64")]);
-			await sendNimbling(world, owner, "AFTER IMAGE GUIDE"); await world.waitForAgentsIdle();
-			expect(nimblingCalls(world, owner).at(-1)!.request.input.filter(item => item.provenance?.ref === guide.input_item_id).map(item => item.content)).toEqual([original.parts]);
-			expect(world.db.sqlite.prepare("SELECT COUNT(*) AS n FROM events WHERE event_type='steer.applied'").get()).toEqual({ n: 1 }); world.assertSound();
+			world.assertSound();
 		}, { imageInput: true });
 	});
 
 	for (const winner of ["send", "cancel"] as const) for (const origin of ["sidebar", "background"] as const) {
-		it(`${origin}: ${winner} wins retarget/cancel contention; held FIFO reuses the exact Guide Item and image parts`, async () => {
+		it(`${origin}: ${winner} wins retarget/cancel contention; held FIFO reuses the exact text Guide Item`, async () => {
 			await withRunningNimbling(`nimbling-retarget-${origin}-${winner}`, origin, async (world, owner, first, release) => {
 				const response = postTurnSteerRoute(world.context, { sessionId: world.context.sessionId, conversationId: owner.conversationId }, {
-					client_command_id: "parts-guide", payload: { expected_turn_id: first.turnId, input_content: await stageOrderedInputFixture(world.db), requested_by: { actor_id: "actor_captain" } },
+					client_command_id: "parts-guide", payload: { expected_turn_id: first.turnId, input_content: { parts: [{ type: "text", text: "Guide me" }] }, requested_by: { actor_id: "actor_captain" } },
 				});
 				expect(response.body.status, JSON.stringify(response)).toBe("accepted");
 				const guide = readTurnSteersSync(world.db, first.turnId!)[0]!, retained = readAcceptedInputContentSync(world.db, guide.input_item_id)!;
@@ -146,7 +140,6 @@ describe("Nimbling Guide uses the shared same-Turn pipeline", () => {
 					const turnId = (applied[0] as { turn_id: string }).turn_id;
 					const call = nimblingCalls(world, owner).find(call => call.turnId === turnId)!;
 					expect(call.request.input.filter(item => item.provenance?.ref === guide.input_item_id).map(item => item.content)).toEqual([retained.parts]);
-					expect(world.model.images[call.index]).toEqual([ORDERED_INPUT_PNG.toString("base64"), ORDERED_INPUT_PNG.toString("base64")]);
 					expect(applied).toEqual([{ turn_id: turnId, parent_turn_id: owner.originTurnId }]);
 				}
 				expect(readAcceptedInputContentSync(world.db, guide.input_item_id)).toEqual(retained);

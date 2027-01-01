@@ -1,3 +1,6 @@
+import { attachmentExportHandler } from "./attachmentExport";
+import { attachmentListHandler } from "./attachmentList";
+export { attachmentExportHandler, attachmentListHandler };
 import type { AnyToolHandler } from "../types";
 import {
 	fileReadHandler,
@@ -41,5 +44,7 @@ export function createFileSystemToolHandlers(
 		imageReadHandler(input),
 		searchGlobHandler(input),
 		searchGrepHandler(input),
+		attachmentExportHandler(input),
+		attachmentListHandler(),
 	];
 }

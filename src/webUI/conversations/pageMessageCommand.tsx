@@ -99,7 +99,7 @@ export function AcceptedMessageDetail(props: { data: MessageDetailDTO }) {
 			</header>
 			<section aria-label="Message body">
 				<h3>Content</h3>
-				<MessageBody body={data.body} />
+				<MessageBody itemId={data.item_id} body={data.body} />
 			</section>
 			{data.artifacts.length > 0 ? (
 				<section aria-label="Message attachments">
@@ -165,7 +165,7 @@ export function CommandDetail(props: { data: CommandDetailDTO }) {
 	);
 }
 
-function MessageBody(props: { body: MessageDetailDTO["body"] }) {
+function MessageBody(props: { itemId:string; body: MessageDetailDTO["body"] }) {
 	const body = props.body;
 	if (body.kind === "none") {
 		return <p className="muted">Attachment-only message; no text body.</p>;
@@ -174,7 +174,7 @@ function MessageBody(props: { body: MessageDetailDTO["body"] }) {
 		<>
 			{body.kind === "text" ? (
 				body.parts ? (
-					<OrderedInputContent parts={body.parts} />
+					<OrderedInputContent itemId={props.itemId} parts={body.parts} />
 				) : (
 					<MessageContent text={body.text} />
 				)

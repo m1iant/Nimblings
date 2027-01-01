@@ -3,12 +3,13 @@ import {
 	type StoredConversationInput,
 } from "../../core";
 import type { QueueEditContent, JsonValue } from "../../core";
+import { assertConversationAttachmentsAllowedInTx } from "./conversationAttachmentPolicy";
 import { readAcceptedInputContentSync } from "./acceptedInputContent";
 import { linkAcceptedUserInputArtifactInTx } from "../operations/artifactLinkFactOwner";
 import { CommandAdmissionRejectedError } from "./commandStore";
 import type { CommandRecord } from "./commandTypes";
 import { publishAcceptedInputArtifactInTx } from "../operations/executionArtifactFactOwner";
-import { pinStagedInputUpload } from "./inputUploadStaging";
+import { pinStagedInputUpload, storedPartForUpload } from "./inputUploadStaging";
 import type { SessionDbHandle, StorageTransaction } from "../types";
 
 /** Resolves only the selected old input or this request's newly staged uploads. */
@@ -19,6 +20,8 @@ export function prepareQueueReplacementContent(
 	source: CommandRecord,
 	existingReplacementItemId?: string,
 ) {
+	if (!existingReplacementItemId && source.target_conversation_id)
+		assertConversationAttachmentsAllowedInTx(tx, source.target_conversation_id, input);
 	const old = source.input_item_id
 		? readAcceptedInputContentSync(tx, source.input_item_id)
 		: null;
@@ -43,6 +46,16 @@ export function prepareQueueReplacementContent(
 				if (part.type === "text") {
 					hashParts.push(part);
 					return part;
+				}
+				if (part.type === "retained_file") {
+					const previous = old.parts[part.part_ordinal];
+					if (part.source_item_id !== source.input_item_id || previous?.type !== "file" ||
+						previous.artifact_id !== part.artifact_id)
+						throw new CommandAdmissionRejectedError("queue_retained_file_mismatch", "Retained file must match the selected input.");
+					const { source_item_id, part_ordinal, ...file } = previous;
+					retainedOrdinals.push(ordinal);
+					hashParts.push({ ...file, type: part.type, source_item_id, part_ordinal });
+					return file;
 				}
 				if (part.type === "retained_image") {
 					const previous = old.parts[part.part_ordinal];
@@ -75,9 +88,9 @@ export function prepareQueueReplacementContent(
 				if (existingReplacementItemId) {
 					const previous = accepted?.parts[ordinal];
 					if (
-						previous?.type !== "image" ||
+						previous?.type !== part.type ||
 						previous.artifact_id !== part.artifact_id ||
-						previous.detail !== (part.detail ?? "auto")
+						(previous.type === "image" && part.type === "image" && previous.detail !== (part.detail ?? "auto"))
 					) {
 						throw new CommandAdmissionRejectedError(
 							"queue_edit_retry_content_mismatch",
@@ -97,7 +110,7 @@ export function prepareQueueReplacementContent(
 						part.upload_token,
 					);
 					pins.push({ ordinal, upload });
-					image = { ...upload.image, detail: part.detail ?? "auto" };
+					image = storedPartForUpload(upload, part);
 				}
 				hashParts.push(image);
 				return image;
@@ -122,7 +135,7 @@ export function prepareQueueReplacementContent(
 				hooked = true;
 				for (const ordinal of retainedOrdinals) {
 					const part = stored.parts[ordinal];
-					if (part?.type !== "image")
+					if (part?.type !== "image" && part?.type !== "file")
 						throw new Error("Retained image descriptor missing.");
 					linkAcceptedUserInputArtifactInTx(tx, part.artifact_id, {
 						conversation_item_id: command.input_item_id,
@@ -136,9 +149,9 @@ export function prepareQueueReplacementContent(
 						tx,
 						{
 							artifact_id: upload.image.artifact_id,
-							artifact_kind: "user_input_image",
+							artifact_kind: upload.image.type === "file" ? "user_input_file" : "user_input_image",
 							mime: upload.image.mime,
-							bytes: upload.readBytes(),
+							...upload.publication(),
 							created_at: command.created_at,
 						},
 						{

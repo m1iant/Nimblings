@@ -23,10 +23,11 @@ to carry a complex workflow from start to finish.
 [![The sidebar highlights the Session picker, Captain, named Teammates, Nimbling 1, the converter Graph and FlowRun, and Settings. Captain's conversation is open in the center.](docs/images/workspace-tour.png)](docs/images/workspace-tour.png)
 
 The sidebar opens a saved **Session** and lists its agents, Graphs and FlowRuns.
-Use **Pause Session** in the sidebar to hold new work across the Session.
-**Background** appears while commands, delegated tasks or timers are active.
-Open **Settings** at the bottom to configure model access.
-[Background work and controls](docs/user/background-work.md)
+Select **Files** in the sidebar header to browse and edit project files in a
+new tab. Use **Pause Session** in the sidebar to hold new work across the
+Session. **Background** appears while commands, delegated tasks or timers are
+active. Open **Settings** at the bottom to configure model access and
+attachment retention. [Background work and controls](docs/user/background-work.md)
 
 - **Captain agent** is where you give a project-level request, review a proposed
   workflow or ask for changes.
@@ -48,6 +49,34 @@ delivery order.
 [![Three messages are queued directly above Captain's message box.](docs/images/queued-inputs.png)](docs/images/queued-inputs.png)
 
 [Manage queued messages](docs/user/conversations.md#sending-while-an-agent-is-busy)
+
+## Browse and edit workspace files
+
+Select **Files** in the sidebar header to open the built-in Workspace file
+server and explorer in a new tab. Browse the project tree, preview syntax-highlighted
+code, Markdown, images and PDFs, edit text files in place, search filenames or
+contents, and drag files from your computer into any folder with resumable
+chunked uploads.
+
+[![Workspace Files highlights Upload and new-item actions, Files/Search/Select controls, the project tree and viewer actions including Edit, Copy path and Download.](docs/images/workspace-files.png)](docs/images/workspace-files.png)
+
+[Workspace Files explorer](docs/user/files-and-attachments.md#workspace-files-explorer)
+
+## Share files and images in chat
+
+Paste screenshots, drag files onto the message box or use the paperclip button
+to attach images, logs, PDFs, archives or binaries to a conversation. Images
+display inline for vision-capable models; other files appear as downloadable
+cards that agents can read directly, export into your project or stage into
+temporary turn scratch space for shell commands and grep. When a file belongs
+in the project itself, use **Upload to project** to write it straight to the
+workspace folder without keeping a duplicate Session copy. Large Session
+attachments (50 MiB or more by default) expire automatically after 7 days,
+configurable in **Settings**.
+
+[![A conversation highlights Open Files tab, an inline image alongside a downloadable file card, Read file and Attachment Export tool calls, and the Upload to project panel.](docs/images/chat-attachments.png)](docs/images/chat-attachments.png)
+
+[Share files and manage attachment retention](docs/user/files-and-attachments.md#share-images-and-files-in-chat)
 
 ## Run the converter Graph
 

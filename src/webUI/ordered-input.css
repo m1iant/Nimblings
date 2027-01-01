@@ -296,3 +296,28 @@
 	font-weight: 400;
 	color: var(--color-muted, #5c667a);
 }
+
+.ordered-input-editor { flex-wrap: wrap; }
+.attachment-card, .attachment-note, .project-upload {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	max-width: 100%;
+	padding: 7px 10px;
+	box-sizing: border-box;
+	border-radius: 8px;
+	background: var(--color-surface-soft);
+	border: 1px solid var(--color-line);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+.attachment-card > span { min-width: 0; }
+.attachment-card small { display: block; color: var(--color-muted); }
+.attachment-card progress { width: 5rem; }
+.attachment-card[aria-disabled=true] { color: var(--color-muted); filter: grayscale(1); }
+.attachment-note, .project-upload, .ordered-input-error { flex-basis: 100%; margin-block: 4px; }
+.attachment-note { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.project-upload input { min-width: 0; max-width: 100%; }
+.project-upload button { white-space: normal; overflow-wrap: anywhere; }
+.composer:has(.project-upload, .attachment-card, .attachment-note) { max-height: 60dvh; overflow-y: auto; }

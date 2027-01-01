@@ -1,6 +1,7 @@
 import type { ToolInvocationRow } from "../../storage";
 import {
 	AGENT_SPAWN_TOOL_ID,
+	ATTACHMENT_EXPORT_TOOL_ID, ATTACHMENT_LIST_TOOL_ID,
 	FILE_READ_TOOL_ID,
 	FILE_UPDATE_TOOL_ID,
 	FILE_WRITE_TOOL_ID,
@@ -54,6 +55,7 @@ const common = { include_generic: false, input_value_strategy: "materialize" as 
 const TOOL_DETAIL_REGISTRATIONS: readonly ToolDetailRegistration[] = [
 	{ ...common, matches: isShellToolInvocation, plan: { detail_kind: "shell" }, build: b => b.shell() },
 	{ ...common, matches: isSearchToolInvocation, plan: { detail_kind: "search" }, build: b => b.search() },
+	{ ...common, matches: row => row.tool_id === ATTACHMENT_LIST_TOOL_ID || row.tool_id === ATTACHMENT_EXPORT_TOOL_ID, plan: { detail_kind: "tool", tool_renderer_hint: "generic" }, include_generic: true, build: b => b.tool() },
 	{ ...common, matches: row => row.tool_id === FILE_READ_TOOL_ID, plan: { detail_kind: "file_read" }, build: b => b.file_read() },
 	{ ...common, matches: row => isFileChangeTool(row.tool_id), plan: { detail_kind: "file_change" }, build: b => b.file_change() },
 	{ ...common, matches: row => row.tool_id === AGENT_SPAWN_TOOL_ID, plan: { detail_kind: "agent" }, build: b => b.agent() },

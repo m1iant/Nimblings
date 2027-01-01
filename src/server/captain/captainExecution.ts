@@ -36,7 +36,8 @@ import { baselineContextVersions, deliverTurnNotices, deliverRuntimeNoticesForTu
 import { turnScratchScopeKey } from "../../tools";
 import { ExecutionIntentionalYieldError, isExecutionIntentionalYieldError, SESSION_RUNTIME_CLOSING_MESSAGE } from "../../execution";
 import { isDurableModelCallIntentionalYieldError, modelFinalText, ModelEmptyResponseError } from "../../model";
-import { ModelContextBudgetError, type ModelContextBudgetDetail, contextToolResultSource, estimateContextItemTokens, estimateModelRequestFixedParts, estimateModelRequestInputTokens, estimateModelRequestProjectContextTokens, markToolResultBatch, markRequiredContextItem, type ModelInputItem, type ToolResultFollowupSnapshot } from "../../modelContext";
+import { createSessionImageResolver } from "../../storage";
+import { attachmentLabelTokens, ModelContextBudgetError, type ModelContextBudgetDetail, contextToolResultSource, estimateContextItemTokens, estimateModelRequestFixedParts, estimateModelRequestInputTokens, estimateModelRequestProjectContextTokens, markToolResultBatch, markRequiredContextItem, type ModelInputItem, type ToolResultFollowupSnapshot } from "../../modelContext";
 import { modelCompactionThreshold, modelInputTokenBudget, resolveModelLimits } from "../../core";
 import { readConversationModelOverride } from "../../config";
 import { projectedContextTokens, readConversationContextLedger, readLatestContextCheckpoint, readLatestResponseIds, readTurnContextLedger } from "../../storage";
@@ -141,6 +142,7 @@ function positiveIntegerOrDefault(value: unknown, fallback: number): number {
 
 export function estimateCaptainHistoryTokens(
 	history: readonly { text: string; content?: readonly ModelInputContentPart[] }[],
+	imageMissing?: import("../../core").InputImageResolver["imageMissing"],
 ): number {
 	return history.reduce((total, item) => {
 		let asciiScalars = 0;
@@ -151,7 +153,8 @@ export function estimateCaptainHistoryTokens(
 		}
 		// Conservative context budget, not a provider billing estimate.
 		const imageBudget = item.content?.reduce((sum, part) => sum +
-			(part.type === "image" ? Math.max(1024, Math.ceil(part.width * part.height / 512)) : 0), 0) ?? 0;
+			(part.type === "text" ? 0 : attachmentLabelTokens(part)) +
+			(part.type === "image" && !imageMissing?.(part) ? Math.max(1024, Math.ceil(part.width * part.height / 512)) : 0), 0) ?? 0;
 		return total + Math.ceil(asciiScalars / 4) + nonAsciiScalars + imageBudget + 8;
 	}, 0);
 }
@@ -632,7 +635,8 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 			{ ...this.requestInput, history: [], tools: probeToolSet.modelTools, skillCandidates: probeToolSet.skillCandidates, projectContext: this.currentProjectContext },
 		);
 		// The project instructions as the request carries them; the same estimator records them beside every call's usage.
-		const projectContextTokens = () => estimateModelRequestProjectContextTokens(probeRequest());
+		const { imageMissing } = createSessionImageResolver(input.input.context.db);
+		const projectContextTokens = () => estimateModelRequestProjectContextTokens(probeRequest(), imageMissing);
 		this.projectContextTokens = projectContextTokens;
 		/** Project-instruction size each call of this execution actually carried, by model call id. */
 		this.projectContextTokensByCall = new Map<string, number>();
@@ -668,7 +672,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 			return { ...built, input: built.input.filter((item) => item.kind !== "reasoning"
 				|| (item.reasoning?.model_id === effectiveCaptainModel.model_id && item.reasoning.provider_id === effectiveCaptainModel.provider_id)) };
 		};
-		const fullRequestEstimate = () => estimateModelRequestInputTokens(fullRequest());
+		const fullRequestEstimate = () => estimateModelRequestInputTokens(fullRequest(), imageMissing);
 		const unseenToolResults = () => readToolResultInputVisibility(input.input.context.db, this.conversationId, fullRequest().input).unseen;
 		/** Context the model will hold on the next call: last real usage plus what was added since, else the full estimate. */
 		const projectedNextCallTokens = (addedItems: readonly { text: string; content?: readonly ModelInputContentPart[] }[], addedResults: readonly ModelInputItem[]) => {
@@ -683,10 +687,10 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 			return projectedContextTokens({
 				ledger: projectContextGrowth === undefined ? undefined : ledger,
 				modelId: effectiveCaptainModel.model_id,
-				addedTokens: estimateCaptainHistoryTokens(addedItems) + addedResults.reduce((sum, item) => {
+				addedTokens: estimateCaptainHistoryTokens(addedItems, imageMissing) + addedResults.reduce((sum, item) => {
 					// Keep the original-result estimate; provider projection may cap this result's text.
 					const source = contextToolResultSource(item);
-					return sum + (source ? estimateToolFollowupTokens([source]) : estimateContextItemTokens(item));
+					return sum + (source ? estimateToolFollowupTokens([source]) : estimateContextItemTokens(item, imageMissing));
 				}, 0) + (projectContextGrowth ?? 0),
 				fullEstimateTokens: fullRequestEstimate,
 			});
@@ -786,7 +790,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 		this.compactContext = compactContext;
 		// When the fixed parts plus the current message cannot fit the window, the budget check refuses the call
 		// before any model or tool work; compacting first would not help.
-		const fixedPartsFit = () => estimateModelRequestFixedParts(probeRequest()).total_tokens
+		const fixedPartsFit = () => estimateModelRequestFixedParts(probeRequest(), { imageMissing }).total_tokens
 			<= modelInputTokenBudget(modelLimits, this.captainAgentService.inference?.max_tokens);
 		const compactionDue = (): boolean => {
 			if (!fixedPartsFit()) return false;
@@ -799,7 +803,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 				unseenToolResults(),
 			);
 			// At every call boundary, use real usage when available and the full-request estimate otherwise.
-			return projected.tokens >= compactionThresholdTokens && compactionWorthwhile(fullRequest(), compactionThresholdTokens);
+			return projected.tokens >= compactionThresholdTokens && compactionWorthwhile(fullRequest(), compactionThresholdTokens, imageMissing);
 		};
 		this.compactionDue = compactionDue;
 		return { kind: "proceed" };

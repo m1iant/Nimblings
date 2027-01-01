@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { createInputDraft, settleDraftImageUpload, type InputDraft } from "./orderedInputDraft";
+import { createInputDraft, watchDraftUpload, type InputDraft } from "./orderedInputDraft";
 import { type ConversationInputCell } from "./conversationInputStore";
 import { useInputCell } from "./useConversationInputStore";
 
@@ -18,20 +18,13 @@ export function observeInputUploads<T>(
 		const draft = select(cell.get().value);
 		if (!draft) return;
 		for (const part of draft.parts) {
-			if (
-				part.type !== "image" ||
-				part.source !== "upload" ||
-				part.status !== "uploading" ||
-				requests.has(part.request)
-			)
-				continue;
-			const request = part.request;
-			requests.add(request);
-			void request.then((outcome) => {
+			const upload = watchDraftUpload(part, requests);
+			if (!upload) continue;
+			void upload.settle.then((apply) => {
 				const current = cell.get().value;
 				const latest = select(current);
 				if (latest?.id !== draft.id) return;
-				const next = settleDraftImageUpload(latest, part.id, request, outcome);
+				const next = apply(latest);
 				if (next !== latest) cell.set(replace(current, next), false);
 			});
 		}

@@ -649,6 +649,7 @@ describe("Nimblings coverage gate", () => {
 			...portfolio.additional_replay_exclusions,
 		]));
 		expect(portfolio.profiles["e2e-general"].test_files).toEqual([
+			"src/test/cases/e2e/webUI/attachments.e2e.ts",
 			"src/test/cases/e2e/webUI/agentTurnSteer.e2e.ts",
 			"src/test/cases/e2e/webUI/backgroundRowLayout.e2e.ts",
 			"src/test/cases/e2e/webUI/recordingPageIssues.e2e.ts",
@@ -663,6 +664,7 @@ describe("Nimblings coverage gate", () => {
 			"src/test/cases/e2e/webUI/graphAINodeEditor.e2e.ts",
 			"src/test/cases/e2e/webUI/graphFlowCompact.e2e.ts",
 			"src/test/cases/e2e/webUI/flowRunBlocking.e2e.ts",
+			"src/test/cases/e2e/webUI/folderTransferAndConcurrency.e2e.ts",
 			"src/test/cases/e2e/webUI/identityAvatar.e2e.ts",
 			"src/test/cases/e2e/webUI/inputVisibility.e2e.ts",
 			"src/test/cases/e2e/webUI/liveReconnectTree.e2e.ts",
@@ -684,6 +686,7 @@ describe("Nimblings coverage gate", () => {
 			"src/test/cases/e2e/webUI/uiStabilization.e2e.ts",
 			"src/test/cases/e2e/webUI/uiStatusDelegation.e2e.ts",
 			"src/test/cases/e2e/webUI/webui.e2e.ts",
+			"src/test/cases/e2e/webUI/workspaceFiles.e2e.ts",
 		]);
 		expect(
 			classifyTestSuiteSourceKind(

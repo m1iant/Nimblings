@@ -9,13 +9,14 @@ import type { JsonValue } from "../../core";
 import { MAX_INLINE_OUTPUT_PAYLOAD_BYTES, filePathRefusal, refusalWithAdvice } from "../../core";
 import { writeToolArtifact } from "../outputPayloadPolicy";
 import {
+	ATTACHMENT_EXPORT_TOOL_ID,
 	FILE_READ_TOOL_ID,
 	FILE_UPDATE_TOOL_ID,
 	FILE_WRITE_TOOL_ID,
 	IMAGE_READ_TOOL_ID,
 } from "../toolIds";
 import type { ToolExecutionContext, ToolResult } from "../types";
-import { targetsControlDirectory, fileActionPolicyAllowsRealPath, fileActionPolicyAllowsPath, fileActionPolicyDeniedPatterns } from "./filePathPolicy";
+import { targetsRuntimeStorage, targetsControlDirectory, fileActionPolicyAllowsRealPath, fileActionPolicyAllowsPath, fileActionPolicyDeniedPatterns } from "./filePathPolicy";
 import {
 	objectArg,
 	optionalBoolean,
@@ -63,9 +64,7 @@ export type TextReplacement = {
 	replace_all: boolean;
 };
 
-export type FileReadInput = {
-	path: string;
-	cwd?: string;
+export type FileReadInput = ImageReadInput & {
 	start_line: number;
 	max_lines: number;
 	max_bytes: number;
@@ -139,8 +138,7 @@ export function validateFileReadInput(value: JsonValue): FileReadInput {
 		throw { code: "tool_input_invalid", message: "start_byte requires expected_sha256 (64 hexadecimal characters) and cannot be combined with start_line.", retryable: false };
 	}
 	return {
-		path: requiredString(record, "path", FILE_READ_TOOL_ID),
-		cwd: optionalString(record, "cwd", FILE_READ_TOOL_ID),
+		...readLocator(record, FILE_READ_TOOL_ID),
 		start_line: optionalPositiveInteger(record, "start_line", 1),
 		max_lines: optionalPositiveInteger(record, "max_lines", DEFAULT_MAX_LINES),
 		max_bytes: optionalPositiveInteger(record, "max_bytes", DEFAULT_MAX_BYTES),
@@ -149,14 +147,19 @@ export function validateFileReadInput(value: JsonValue): FileReadInput {
 	};
 }
 
-export type ImageReadInput = { path: string; cwd?: string };
+export type ImageReadInput = { path: string; cwd?: string } | { artifact_id: string };
+function readLocator(record: Record<string, JsonValue>, id: string): ImageReadInput {
+	if ("artifact_id" in record) {
+		if ("path" in record || "cwd" in record)
+			throw { code: "tool_input_invalid", message: "Provide either path (with optional cwd) or artifact_id.", retryable: false };
+		return { artifact_id: requiredString(record, "artifact_id", id) };
+	}
+	return { path: requiredString(record, "path", id), cwd: optionalString(record, "cwd", id) };
+}
 
 export function validateImageReadInput(value: JsonValue): ImageReadInput {
 	const record = objectArg(value, IMAGE_READ_TOOL_ID);
-	return {
-		path: requiredString(record, "path", IMAGE_READ_TOOL_ID),
-		cwd: optionalString(record, "cwd", IMAGE_READ_TOOL_ID),
-	};
+	return readLocator(record, IMAGE_READ_TOOL_ID);
 }
 
 export function validateFileWriteInput(value: JsonValue): FileWriteInput {
@@ -190,7 +193,7 @@ export function validateFileUpdateInput(value: JsonValue): FileUpdateInput {
 }
 
 export function resolveFileReadAccessTarget(
-	readInput: Pick<FileReadInput, "path" | "cwd">,
+	readInput: { path: string; cwd?: string },
 	input: FileSystemToolHandlersInput,
 ): FileAccessTarget {
 	return {
@@ -215,19 +218,15 @@ export async function resolveFileToolAccessPlan(
 	value: JsonValue,
 	input: FileSystemToolHandlersInput,
 ): Promise<FileToolAccessPlan | undefined> {
-	if (toolId === IMAGE_READ_TOOL_ID) {
-		return {
-			targets: [
-				resolveFileReadAccessTarget(validateImageReadInput(value), input),
-			],
-		};
+	if (toolId === IMAGE_READ_TOOL_ID || toolId === FILE_READ_TOOL_ID) {
+		const read = toolId === IMAGE_READ_TOOL_ID ? validateImageReadInput(value) : validateFileReadInput(value);
+		return { targets: "artifact_id" in read ? [] : [resolveFileReadAccessTarget(read, input)] };
 	}
-	if (toolId === FILE_READ_TOOL_ID) {
-		return {
-			targets: [
-				resolveFileReadAccessTarget(validateFileReadInput(value), input),
-			],
-		};
+	if (toolId === ATTACHMENT_EXPORT_TOOL_ID) {
+		const args = objectArg(value, toolId);
+		return { targets: [await resolveFileMutationAccessTarget({
+			path: requiredString(args, "path", toolId), cwd: optionalString(args, "cwd", toolId),
+		}, input)] };
 	}
 	if (toolId === FILE_WRITE_TOOL_ID) {
 		return {
@@ -381,6 +380,8 @@ export async function filePathPolicyFailure(
 	path: string,
 	input: FileSystemToolHandlersInput,
 ): Promise<ToolResult | undefined> {
+	if (action === "read" && await targetsRuntimeStorage(path))
+		return toolFailure("file_read_denied", "Runtime storage is private. Use attachment.list and an accessible artifact_id.");
 	if (action === "write") {
 		if (await targetsControlDirectory(path)) {
 			return toolFailure(

@@ -358,7 +358,7 @@ function TeammateFirstMessageComposer(props: {
 				No conversation yet. Message {props.teammateName} directly, or let a Graph node assign it work; everything lands in the same conversation.
 			</div>
 			<form className="composer ordered-conversation-composer agent-message-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-				<OrderedInputEditor
+				<OrderedInputEditor draftScope={teammateFirstMessageDraftScope(props.sessionId, props.teammateId)} sessionId={props.sessionId}
 					value={draft}
 					onChange={setDraft}
 					externalUploads

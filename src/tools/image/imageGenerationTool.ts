@@ -353,6 +353,20 @@ async function loadArtifactReference(
 	artifactId: string,
 	context: ToolExecutionContext,
 ): Promise<ImageReference> {
+	if (context.attachments) {
+		const meta = context.attachments.resolve(artifactId);
+		if (!meta) throw new ImageGenerationError({ code: "attachment_not_accessible", message: "Reference attachment unavailable." });
+		if (meta.size_bytes > IMAGE_REFERENCE_MAX_BYTES)
+			throw new ImageGenerationError({ code: "image_reference_too_large", message: "Reference image exceeds the byte limit." });
+		let bytes: Uint8Array;
+		try { bytes = await context.attachments.readBytes(artifactId, IMAGE_REFERENCE_MAX_BYTES); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "attachment_content_missing")
+				throw new ImageGenerationError({ code: "attachment_content_missing", message: "Reference image expired or missing. Ask for another upload." });
+			throw new ImageGenerationError({ code: "attachment_content_invalid", message: "Cannot verify the reference image." });
+		}
+		return validatedArtifactReference({ ...meta, bytes });
+	}
 	if (!context.readArtifact) {
 		throw new ImageGenerationError({
 			code: "image_artifact_reader_unavailable",

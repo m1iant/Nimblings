@@ -175,6 +175,8 @@ describe("conversation input UI state boundaries", () => {
 		const hasUnifiedQueue = actorKind === "teammate" || actorKind === "nimbling";
 		expect(html.includes('class="conversation-queue-panel"')).toBe(hasUnifiedQueue);
 		if (hasUnifiedQueue) {
+			expect(html.includes("session-file-input")).toBe(actorKind === "teammate");
+			expect(html.includes("Upload to project")).toBe(actorKind === "teammate");
 			expect(html.match(/class="conversation-queue-panel"/g)).toHaveLength(1);
 			expect(html.indexOf('class="conversation-queue-panel"')).toBeLessThan(html.indexOf("ordered-conversation-composer"));
 			for (const forbidden of [{ ...page, conversation: { ...page.conversation, status: "closed" as const } }, { ...page, conversation: { ...page.conversation, accepts_messages: false } }])

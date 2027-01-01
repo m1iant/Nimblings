@@ -472,7 +472,7 @@ describe("Queue management Node HTTP and read DTOs without a listener", () => {
 				ctx.db,
 				required(replacement.input_item_id),
 			)?.parts.map((part) =>
-				part.type === "image" ? part.artifact_id : part.text,
+				part.type === "text" ? part.text : part.artifact_id,
 			),
 		).toEqual([
 			required(source.images[1]).artifact_id,

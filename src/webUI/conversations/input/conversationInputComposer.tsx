@@ -41,6 +41,7 @@ export function composerDraftScope(
 }
 
 export function ConversationInputComposer(props: {
+	allowAttachments?: boolean;
 	sessionId: string;
 	target: OrderedSendInput["target"];
 	requestedBy: CommandRequestedBy;
@@ -70,11 +71,11 @@ export function ConversationInputComposer(props: {
 			legacyTextKey,
 		}),
 	);
-	observeComposerDraftPersistence(scope, draftState.cell, { legacyTextKey });
+	observeComposerDraftPersistence(scope, draftState.cell, { legacyTextKey, allowAttachments: props.allowAttachments });
 	const draft = draftState.value;
 	const { controller } = usePendingSends();
 	const [error, setError] = useState<string>();
-	const summary = inputDraftSummary(draft);
+	const summary = inputDraftSummary(draft, undefined, props.allowAttachments);
 	const submit = () => {
 		if (!summary.ready || props.disabled) return;
 		const submitted = draftState.cell.get();
@@ -89,13 +90,13 @@ export function ConversationInputComposer(props: {
 		if (
 			submitted.value.parts.some(
 				(part) =>
-					part.type === "image" &&
+					(part.type === "image" || part.type === "file") &&
 					part.source !== "retained" &&
 					part.status === "ready" &&
 					isUploadTokenConsumed(part.uploaded.upload_token),
 			)
 		) {
-			setError("An attached image was already sent in another tab. Re-attach the image before sending.");
+			setError("An attachment was already sent in another tab. Re-attach it before sending.");
 			return;
 		}
 		try {
@@ -103,7 +104,7 @@ export function ConversationInputComposer(props: {
 					props.sessionId,
 					props.requestedBy,
 				);
-				const inputContent = draftToConversationInput(submitted.value);
+				const inputContent = draftToConversationInput(submitted.value, props.allowAttachments);
 				const prepared = prepareOrderedSend(context, {
 					target: props.target,
 					inputContent,
@@ -113,7 +114,7 @@ export function ConversationInputComposer(props: {
 				controller.enqueue({ prepared, target: props.target, requestedBy: props.requestedBy, draft: submitted.value, immediatePresentation: Boolean(props.immediatePresentation && !hasEarlierPendingSend) });
 				props.onSubmitted?.();
 				if (props.immediatePresentation && !hasEarlierPendingSend)
-					props.onOptimisticSubmit?.(summary.text || "Image attachment", prepared.clientCommandId);
+					props.onOptimisticSubmit?.(summary.optimisticText, prepared.clientCommandId);
 				// Ownership moves to the queue before the composer is cleared. Later receipts do not touch it.
 				draftState.cell.clearIfRevision(submitted.revision, createInputDraft());
 				setError(undefined);
@@ -127,7 +128,7 @@ export function ConversationInputComposer(props: {
 				submit();
 			}}
 		>
-			<OrderedInputEditor
+			<OrderedInputEditor draftScope={scope} allowAttachments={props.allowAttachments} sessionId={props.sessionId}
 				value={draft}
 				onChange={draftState.set}
 				externalUploads
@@ -158,9 +159,9 @@ export function ConversationInputComposer(props: {
 					{queueActionUnavailableText(props.blockedReason)}
 				</p>
 			) : null}
-			{summary.error || error ? (
+			{error && error !== summary.error ? (
 				<p className="command-error" role="alert">
-					{summary.error ?? error}
+					{error}
 				</p>
 			) : null}
 		</form>

@@ -24,7 +24,7 @@ describe("graph-free Conversation controls", () => {
 			resolve_channel: () => owner(channel), resolve_turn: () => activeTurn });
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(request.mock.calls[0]![0]).toEqual({ method: "POST", path: channel === "captain" ? "/sessions/session/captain-turns" : "/sessions/session/conversations/conversation/agent-messages", body: {
-			client_command_id: "normalized-guide-enqueue:control", payload: channel === "captain" ? { conversation_id: "conversation", requested_by: { actor_id: "actor_captain", conversation_id: "conversation" }, input_content: { parts: [{ type: "text", text: "  first five\n" }] } } : { message: "  first five\n" },
+			client_command_id: "normalized-guide-enqueue:control", payload: channel === "captain" ? { conversation_id: "conversation", requested_by: { actor_id: "actor_captain", conversation_id: "conversation" }, input_content: { parts: [{ type: "text", text: "  first five\n" }] } } : { command_result: true, requested_by: { actor_id: "editor-actor", conversation_id: "conversation" }, input_content: { parts: [{ type: "text", text: "  first five\n" }] } },
 		} });
 		expect(read).toHaveBeenCalledWith(expect.objectContaining({ method: "GET", path: "/sessions/session/queue?queue_scope=conversation%3Aconversation&limit=30" }));
 		expect(request.mock.calls[1]![0]).toEqual({ method: "POST", path: "/sessions/session/queue/guide", body: { client_command_id: "normalized_control", payload: {
@@ -67,7 +67,7 @@ describe("graph-free Conversation controls", () => {
 		const next = { ...action("conversation.message.submit", "editor", { mode: "queue", text: "Finish the check." }), target: { ref: { type: "conversation", scope: "for_channel", channel_id: "editor" } } } as WebUIAction;
 		const request = vi.fn(async (ignoredRequest: AppServerRequest) => ({ status: "accepted" }));
 		await executeConversationAction({ action: next, session_id: "session", request, resolve_channel: () => owner("editor"), resolve_turn: () => { throw new Error("A fresh message does not address the interrupted Turn."); } });
-		expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/sessions/session/conversations/conversation/agent-messages", body: expect.objectContaining({ payload: { message: "Finish the check." } }) }));
+		expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: "/sessions/session/conversations/conversation/agent-messages", body: expect.objectContaining({ payload: { command_result: true, requested_by: { actor_id: "editor-actor", conversation_id: "conversation" }, input_content: { parts: [{ type: "text", text: "Finish the check." }] } } }) }));
 	});
 });
 

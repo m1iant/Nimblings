@@ -12,6 +12,10 @@ export const displayPartsSchema = z
 	.array(
 		z.discriminatedUnion("type", [
  storedRestartReportPartSchema,
+			z.object({
+				type: z.literal("file"), artifact_id: idSchema, available: z.boolean().optional(), filename: z.string().min(1),
+				content_url: z.string(), mime: z.string().min(1), size_bytes: z.number().int().nonnegative(),
+			}).strict(),
 			z
 				.object({
 					type: z.literal("text"),
@@ -21,6 +25,8 @@ export const displayPartsSchema = z
 			z
 				.object({
 					type: z.literal("image"),
+					available: z.boolean().optional(), size_bytes: z.number().int().positive().optional(),
+					filename: z.string().optional(),
 					artifact_id: z.string().min(1),
 					content_url: z.string(),
 					mime: imageMime,
@@ -157,6 +163,7 @@ const queuePageSchema = z
 	.strict();
 const editImageSchema = z
 	.object({
+		filename: z.string().optional(),
 		source_item_id: idSchema,
 		part_ordinal: sequenceSchema.max(127),
 		artifact_id: z.string().min(1),
@@ -182,6 +189,9 @@ const queueEditSchema = z
 		effective_position: z.number().int().positive(),
 		input_content: z.unknown(),
 		images: z.array(editImageSchema).max(5),
+		files: z.array(editImageSchema.omit({ width: true, height: true, detail: true }).extend({
+			type: z.literal("file"), filename: z.string().min(1), mime: z.string().min(1), size_bytes: z.number().int().nonnegative(),
+		})).max(128).optional(),
 	})
 	.strict();
 export function assertContentUrls(
@@ -331,11 +341,17 @@ export function readQueueEdit(
 			const inputContent = parseQueueEditContent(row.input_content);
 			for (const image of row.images)
 				assertContentUrls(input.sessionId, [{ ...image, type: "image" }]);
+			const files = row.files ?? [];
+			assertContentUrls(input.sessionId, files);
+			const retainedFiles = inputContent.parts.filter(p => p.type === "retained_file");
+			if (files.length !== retainedFiles.length || retainedFiles.some(p => !files.some(f =>
+				f.source_item_id === p.source_item_id && f.part_ordinal === p.part_ordinal && f.artifact_id === p.artifact_id)))
+				throw new Error();
 			const retained = inputContent.parts.filter(
 				(p) => p.type === "retained_image",
 			);
 			if (
-				inputContent.parts.some((p) => p.type === "image") ||
+				inputContent.parts.some((p) => p.type === "image" || p.type === "file") ||
 				retained.length !== row.images.length ||
 				retained.some(
 					(p) =>

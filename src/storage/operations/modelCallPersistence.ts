@@ -10,6 +10,7 @@ import {
 	parseModelInputContent,
 	parseToolResultImages,
 	type ModelInputImagePart,
+	type ModelInputFilePart,
 } from "../../core";
 import { getModelRequestRecordingNormalizationAuthority, markModelRequestForRecordingNormalization, type ModelRequest } from "../../modelContext";
 import {
@@ -73,8 +74,8 @@ export function linkModelInputImagesInTx(tx: StorageTransaction, modelCallId: st
 		}
 		if (!item.content) continue;
 		for (const part of parseModelInputContent(item.content)) {
-			if (part.type !== "image") continue;
-			assertNormalizedInputImage(tx, part);
+			if (part.type === "text") continue;
+			assertNormalizedInputAttachment(tx, part);
 			linkNormalizedArtifactInTx(tx, part.artifact_id, {
 				operation_id: modelCallId, role: "input", ordinal: ordinal++,
 			});
@@ -82,7 +83,7 @@ export function linkModelInputImagesInTx(tx: StorageTransaction, modelCallId: st
 	}
 }
 
-function assertNormalizedInputImage(tx: StorageReader, image: ModelInputImagePart): void {
+function assertNormalizedInputAttachment(tx: StorageReader, image: ModelInputImagePart | ModelInputFilePart): void {
 	const part = readAcceptedInputContentSync(tx, image.source_item_id)?.parts[image.part_ordinal];
 	if (!part || stableJson(part) !== stableJson(image)) {
 		throw new Error("Model image is not an exact accepted input part.");

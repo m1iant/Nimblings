@@ -1,3 +1,4 @@
+import { assertConversationAttachmentsAllowedInTx, assertReusableInputAllowedInTx } from "./conversationAttachmentPolicy";
 import { required } from "../writeChecks";
 import { claimCaptainReportPendingInTx, assertCaptainReportBoundarySync } from "../notices/captainReportPending";
 import { restartReportBypassesReopenHoldSync } from "../reopening/reopenReportInput";
@@ -160,12 +161,11 @@ export function submitCommandWithAcceptedUserInputArtifacts(
 	return submitCommandOwned(db, request, {
 		aiNodeAdmissionTarget: options.aiNodeAdmissionTarget,
 		allow_attachment_only_input: true,
-		request_hash_extension: (tx) => ({
-			accepted_user_input_artifacts: readAcceptedUserInputArtifactDescriptors(
-				tx,
-				artifacts,
-			),
-		}),
+		request_hash_extension: (tx) => {
+			if (!readCommandByClientIdSync(tx, request.client_command_id))
+				assertConversationAttachmentsAllowedInTx(tx, request.conversation_id, undefined, artifacts.some(a => a.role === "attachment"));
+			return { accepted_user_input_artifacts: readAcceptedUserInputArtifactDescriptors(tx, artifacts) };
+		},
 		afterAccepted: (tx, command) => {
 			if (!command.input_item_id) {
 				throw new Error("Accepted user input Command is missing its Item.");
@@ -289,6 +289,7 @@ function submitCommandInTx(
 	const queueSeq = nextQueueSequence(tx, shape.queue_scope);
 	let inputItemId: string | undefined;
 	if ("input" in request) {
+		assertConversationAttachmentsAllowedInTx(tx, request.conversation_id, request.input.json);
 		const attachmentOnly =
 			request.input.text === undefined && request.input.json === undefined;
 		assertAcceptedInput(
@@ -446,7 +447,12 @@ export function applyQueuedCommand(
 			applicationCommand.command_type === "captain.send_message" ||
 			applicationCommand.command_type === "ainode.send_message"
 		) {
-			effect = applyQueuedSend(tx, applicationCommand, serverIds.turn_id, now);
+			try {
+				effect = applyQueuedSend(tx, applicationCommand, serverIds.turn_id, now);
+			} catch (error) {
+				if (!(error instanceof CommandAdmissionRejectedError) || error.code !== "nimbling_attachments_unsupported") throw error;
+				return failQueuedCommandInTx(tx, command, error.code, error.message, now);
+			}
 		} else if (command.command_type === "graph.run") {
 			effect = applyQueuedFlowRun(tx, command, serverIds.flow_run_id, now);
 		} else {
@@ -513,6 +519,7 @@ export function applyIdleConversationQueuedSends(
 	db: SessionDbHandle,
 	input: { now?: string; ids?: { next(prefix: string): string } } = {},
 ): CommandRecord[] {
+	failLegacyNimblingSteers(db, input.now ?? nowIso());
 	// Every queued input of a non-Captain Conversation: AINode-page messages and
 	// Guide input turned back into the queue. Captain keeps its own dispatcher.
 	const scopes = db.sqlite
@@ -543,29 +550,32 @@ export function applyIdleConversationQueueHead(
 	queueScope: string,
 	input: { now?: string; ids?: { next(prefix: string): string } } = {},
 ): CommandRecord | undefined {
-	const head = readAutomaticConversationInputCommandIdSync(db, queueScope);
-	if (!head) return undefined;
-	// A chat message sent earlier from the Teammate page is answered first.
-	const olderChat = db.sqlite
-		.prepare(`
-			SELECT 1 FROM commands command
-			JOIN conversation_items head_item ON head_item.item_id=command.input_item_id
-			JOIN conversation_items chat ON chat.conversation_id=head_item.conversation_id
-			WHERE command.command_id=? AND chat.item_id GLOB 'item_agent_direct_*'
-			  AND NOT EXISTS(SELECT 1 FROM conversations c JOIN actors a ON a.actor_id=c.owner_actor_id WHERE c.conversation_id=chat.conversation_id AND a.actor_kind='nimbling')
-			  AND chat.item_ordinal < head_item.item_ordinal
-			  AND NOT EXISTS (SELECT 1 FROM turns used WHERE used.input_item_id=chat.item_id)
-			LIMIT 1
-		`)
-		.get(head);
-	if (olderChat) return undefined;
-	const command = applyQueuedCommand(
-		db,
-		head,
-		{ turn_id: input.ids?.next("turn") },
-		input.now ?? nowIso(),
-	);
-	return command.status === "applied" ? command : undefined;
+	for (;;) {
+		const head = readAutomaticConversationInputCommandIdSync(db, queueScope);
+		if (!head) return undefined;
+		// A chat message sent earlier from the Teammate page is answered first.
+		const olderChat = db.sqlite
+			.prepare(`
+				SELECT 1 FROM commands command
+				JOIN conversation_items head_item ON head_item.item_id=command.input_item_id
+				JOIN conversation_items chat ON chat.conversation_id=head_item.conversation_id
+				WHERE command.command_id=? AND chat.item_id GLOB 'item_agent_direct_*'
+				  AND NOT EXISTS(SELECT 1 FROM conversations c JOIN actors a ON a.actor_id=c.owner_actor_id WHERE c.conversation_id=chat.conversation_id AND a.actor_kind='nimbling')
+				  AND chat.item_ordinal < head_item.item_ordinal
+				  AND NOT EXISTS (SELECT 1 FROM turns used WHERE used.input_item_id=chat.item_id)
+				LIMIT 1
+			`)
+			.get(head);
+		if (olderChat) return undefined;
+		const command = applyQueuedCommand(
+			db,
+			head,
+			{ turn_id: input.ids?.next("turn") },
+			input.now ?? nowIso(),
+		);
+		if (command.status === "failed" && command.failure_code === "nimbling_attachments_unsupported") continue;
+		return command.status === "applied" ? command : undefined;
+	}
 }
 
 /** Caller owns exact active/idle scope checks; deliberately ignores automatic Head/Hold. */
@@ -616,6 +626,25 @@ function settleQueuedApplicationInTx(
 		payload: { command_type: command.command_type, ...reopenReminderSnapshotInTx(tx, effect.applied_turn_id) },
 	});
 	return requiredCommand(readCommandByIdSync(tx, commandId), commandId);
+}
+
+function failLegacyNimblingSteers(db: SessionDbHandle, at: string) {
+	const pending = db.sqlite.prepare(`SELECT q.command_id FROM commands q
+		JOIN conversations c ON c.conversation_id=q.target_conversation_id
+		JOIN actors a ON a.actor_id=c.owner_actor_id AND a.actor_kind='nimbling'
+		WHERE q.command_type='turn.steer' AND q.status='queued'`).all() as { command_id:string }[];
+	if (!pending.length) return;
+	immediate(db, tx => {
+		for (const {command_id} of pending) {
+			const command = readCommandByIdSync(tx,command_id);
+			if (command?.status !== "queued" || !command.input_item_id || !command.target_conversation_id) continue;
+			try { assertReusableInputAllowedInTx(tx,command.target_conversation_id,command.input_item_id); }
+			catch (error) {
+				if (!(error instanceof CommandAdmissionRejectedError) || error.code !== "nimbling_attachments_unsupported") throw error;
+				failQueuedCommandInTx(tx,command,error.code,error.message,at);
+			}
+		}
+	});
 }
 
 function failQueuedCommandInTx(
@@ -816,6 +845,8 @@ function applyQueuedSend(
         assertCaptainReportBoundarySync(tx, command.target_conversation_id!, command.target_turn_id!, command.expected_retryable_event_seq!);
         return applyTurnRetry(tx,{client_command_id:command.client_command_id,command_type:"turn.retry_interrupted",conversation_id:command.target_conversation_id!,turn_id:command.target_turn_id!,server_ids:{turn_id:turnId}},at);
     }
+	if (command.input_item_id && command.target_conversation_id && command.command_type === "ainode.send_message")
+		assertReusableInputAllowedInTx(tx, command.target_conversation_id, command.input_item_id);
 	const owner = tx.sqlite
 		.prepare(`
 			SELECT c.owner_actor_id, c.owner_discriminator, a.teammate_id,

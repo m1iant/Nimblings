@@ -1,3 +1,4 @@
+import { randomUuid } from "../../data/randomUuid";
 import type { TransportConversationInput } from "../../../core";
 import type { ConversationPageDTO } from "../../../server";
 import { ReportComposerOptions } from "../../sessions/restartReportAttachment";
@@ -36,7 +37,7 @@ export function agentMessagePayload(
 	options: { trimText?: boolean } = {},
 ): { message: string } | { input_content: TransportConversationInput } {
 	const hasRichParts = draft.parts.some(
-		(part) => part.type === "image" || part.type === "restart_report",
+		(part) => part.type === "file" || part.type === "image" || part.type === "restart_report",
 	);
 	if (hasRichParts) return { input_content: draftToConversationInput(draft) };
 	const text = inputDraftSummary(draft).text;
@@ -201,8 +202,8 @@ export function AgentMessageComposer(props: {
 	const latestDraftRef = useRef(currentDraft);
 	latestDraftRef.current = currentDraft;
 	const hasReport = currentDraft.parts.some((part) => part.type === "restart_report");
-	const summary = inputDraftSummary(currentDraft);
-	const useOrderedEditor = props.allowImages !== false || hasReport;
+	const summary = inputDraftSummary(currentDraft, undefined, props.allowImages);
+	const useOrderedEditor = props.allowImages !== false || hasReport || currentDraft.parts.some(p => p.type === "image" || p.type === "file");
 	const [sending, setPending] = useState(false);
 	const sendingRef = useRef(false);
 	const pending = sending || sharedDraft?.pending === true;
@@ -223,18 +224,18 @@ export function AgentMessageComposer(props: {
 	};
 	const send = async () => {
 		const draftToSend = latestDraftRef.current;
-		const sendSummary = inputDraftSummary(draftToSend);
+		const sendSummary = inputDraftSummary(draftToSend, undefined, props.allowImages);
 		if (!sendSummary.ready || sendingRef.current || pending || props.disabled) return;
 		sendingRef.current = true;
 		restoreFocusRef.current = Boolean(formRef.current?.contains(document.activeElement));
 		setPending(true);
 		setError(undefined);
-		const requestId = requestIdRef.current ?? crypto.randomUUID();
+		const requestId = requestIdRef.current ?? randomUuid();
 		requestIdRef.current = requestId;
 		const sendHasReport = draftToSend.parts.some((part) => part.type === "restart_report");
 		const sendUseOrderedEditor = props.allowImages !== false || sendHasReport;
 		const optimisticText =
-			sendSummary.text || (sendHasReport ? "Reopen report" : "Image attachment");
+			sendSummary.optimisticText;
 		const showOptimistic = props.immediatePresentation !== false;
 		if (showOptimistic) props.onSubmitted?.(optimisticText, requestId);
 		try {
@@ -270,6 +271,7 @@ export function AgentMessageComposer(props: {
 			setPending(false);
 		}
 	};
+	const alertMessage = useOrderedEditor ? (error === summary.error ? undefined : error) : summary.error ?? error;
 	return (
 		<form
 			ref={formRef}
@@ -280,7 +282,7 @@ export function AgentMessageComposer(props: {
 			}}
 		>
 			{useOrderedEditor ? (
-				<OrderedInputEditor
+				<OrderedInputEditor draftScope={scope} allowAttachments={props.allowImages} sessionId={props.sessionId}
 					value={currentDraft}
 					onChange={updateDraft}
 					externalUploads
@@ -296,6 +298,7 @@ export function AgentMessageComposer(props: {
 				/>
 			) : (
 				<textarea
+					// biome-ignore lint/a11y/noAutofocus: Opening the agent composer explicitly moves focus to its message field.
 					autoFocus
 					aria-label="Message this Agent"
 					value={summary.text}
@@ -349,9 +352,9 @@ export function AgentMessageComposer(props: {
 			{props.blockedReason ? (
 				<p className="muted">{queueActionUnavailableText(props.blockedReason)}</p>
 			) : null}
-			{summary.error || error ? (
+			{alertMessage ? (
 				<p className="command-error" role="alert">
-					{summary.error ?? error}
+					{alertMessage}
 				</p>
 			) : null}
 		</form>

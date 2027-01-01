@@ -300,10 +300,18 @@ function withIndexLock<T>(
 	lockTimeoutMs: number,
 	fn: () => T,
 ): T {
-	const lockDir = join(workspacesDir, "index.json.lock");
+	const release = acquireDirectoryLock(workspacesDir, "index.json.lock", lockTimeoutMs);
+	if (!release) throw new WorkspaceIndexError("workspace_index_lock_timeout",
+		"Timed out waiting for workspace index lock at " + join(workspacesDir, "index.json.lock") + ".");
+	try { return fn(); } finally { release(); }
+}
+
+/** Atomic directory publication with a unique owner token. Zero timeout never waits for live owners. */
+export function acquireDirectoryLock(workspacesDir: string, name: "index.json.lock" | "attachment-sweep.lock", lockTimeoutMs = 0) {
+	const lockDir = join(workspacesDir, name);
 	const token = randomBytes(12).toString("hex");
 	const ownerFileName = `owner-${token}.json`;
-	const stageDir = createStagedLockDir(workspacesDir, token, ownerFileName);
+	const stageDir = createStagedLockDir(workspacesDir, token, ownerFileName, name);
 	const deadline = Date.now() + lockTimeoutMs;
 	let delayMs = LOCK_RETRY_MIN_MS;
 	let acquired = false;
@@ -326,10 +334,8 @@ function withIndexLock<T>(
 				}
 				if (tryReclaimDeadLockDir(lockDir)) continue;
 				if (Date.now() >= deadline) {
-					throw new WorkspaceIndexError(
-						"workspace_index_lock_timeout",
-						`Timed out waiting for workspace index lock at ${lockDir}.`,
-					);
+					tryRemoveDirRecursive(stageDir);
+					return undefined;
 				}
 				sleepSync(delayMs);
 				delayMs = Math.min(LOCK_RETRY_MAX_MS, delayMs * 2);
@@ -340,21 +346,18 @@ function withIndexLock<T>(
 		throw error;
 	}
 
-	try {
-		return fn();
-	} finally {
-		releaseOwnedLockDir(lockDir, ownerFileName);
-	}
+	return () => releaseOwnedLockDir(lockDir, ownerFileName);
 }
 
 function createStagedLockDir(
 	workspacesDir: string,
 	token: string,
 	ownerFileName: string,
+	name: string,
 ): string {
 	const stageDir = join(
 		workspacesDir,
-		`index.json.lock.stage.${process.pid}.${token}`,
+		`${name}.stage.${process.pid}.${token}`,
 	);
 	mkdirSync(stageDir, { mode: 0o700 });
 	const ownerPath = join(stageDir, ownerFileName);

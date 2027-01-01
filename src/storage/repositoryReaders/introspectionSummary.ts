@@ -117,10 +117,11 @@ export function messageBody(row: Record<string, JsonValue>): {
 			text: conversationInputText(stored.parts),
 			body,
 			attachments: stored.parts.flatMap((part, ordinal) =>
-				part.type === "image"
+				part.type === "image" || part.type === "file"
 					? [
 							json({
 								artifact_id: part.artifact_id,
+								...(part.filename ? { filename: part.filename } : {}),
 								mime: part.mime,
 								size_bytes: part.size_bytes,
 								part_ordinal: ordinal,

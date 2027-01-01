@@ -72,7 +72,7 @@ export function submitAgentDirectMessage(input: {
 	if (ownerKind?.actor_kind === "teammate" || ownerKind?.actor_kind === "nimbling")
 		return submitQueuedAgentDirectMessage(input, ownerKind.actor_kind);
 	if (input.inputContent?.parts.some(part => part.type === "restart_report") && ownerKind?.actor_kind !== "teammate") throw new AgentDirectMessageError("restart_report_recipient", "Send a reopen report to Captain or a Teammate.");
-	if (input.inputContent?.parts.some(part => part.type === "image")) throw new AgentDirectMessageError("input_images_unsupported", "Images can be sent to Captain, Teammates, Nimblings, or AI Nodes.");
+	if (input.inputContent?.parts.some(part => part.type === "image" || part.type === "file")) throw new AgentDirectMessageError("input_images_unsupported", "Images and files can be sent to Captain, Teammates, or AI Nodes.");
 	const text = input.text.trim();
 	if ((!text && !input.inputContent) || text.length > 100_000) throw new AgentDirectMessageError("invalid_message", "Message must contain 1–100,000 characters.");
 	if (!input.clientCommandId || input.clientCommandId.length > 200) throw new AgentDirectMessageError("invalid_client_command_id", "A valid client command ID is required.");

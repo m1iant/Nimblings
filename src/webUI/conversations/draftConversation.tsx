@@ -1,3 +1,4 @@
+import { OpenWorkspaceFilesLink } from "../components/openWorkspaceFilesLink";
 import { useImmediateConversationInputs } from "./input/conversationSendPresentation";
 import { inputDraftSummary } from "./input/orderedInputDraft";
 import { OptimisticConversationInputRow, mergeOptimisticConversationInputs } from "./pageConversationTranscript";
@@ -39,7 +40,7 @@ export function DraftConversation(props: {
 	const accepted = useAcceptedConversationInputs();
 	const acceptedInputs = accepted.inputs.filter(input => input.job.sessionId === props.sessionId && input.job.queueScope === queueScope).map(input => ({
 		kind: "conversation_input" as const, inputId: `optimistic-input-${input.job.id}`, clientCommandId: input.job.id,
-		text: inputDraftSummary(input.job.draft).text || "Image attachment", submittedAt: input.job.createdAt,
+		text: inputDraftSummary(input.job.draft).optimisticText, submittedAt: input.job.createdAt,
 	}));
 	const visibleInputs = mergeOptimisticConversationInputs([...immediate.visible, ...acceptedInputs]).filter(input => !hold.value && !pendingJobs.some(job => job.id === input.clientCommandId && (job.error || job.cancelRequested)));
 	const pending = pendingJobs.filter(job => !visibleInputs.some(input => input.clientCommandId === job.id));
@@ -53,6 +54,7 @@ export function DraftConversation(props: {
 					<WorkspaceBrand title="New conversation" />
 				</div>
 				<nav className="tree-nav" aria-label="Workspace">
+					<OpenWorkspaceFilesLink />
 					<button type="button" className="text-button" onClick={props.onNew}>
 						<Plus size={16} /> New conversation
 					</button>

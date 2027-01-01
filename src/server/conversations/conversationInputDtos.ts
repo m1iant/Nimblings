@@ -1,3 +1,4 @@
+import { probeArtifactContentSync, type SessionDbHandle } from "../../storage";
 import type {
 	InputImageDetail,
 	InputImageMime,
@@ -10,8 +11,12 @@ import { artifactContentPath } from "../readModel/contentUrls";
 export type ConversationInputDisplayPart =
 	| { type: "text"; text: string }
 	| StoredRestartReportPart
+	| { type: "file"; available?: boolean; filename: string; mime: string; size_bytes: number; artifact_id: string; content_url: string }
 	| {
 			type: "image";
+			available?: boolean;
+			size_bytes?: number;
+			filename?: string;
 			artifact_id: string;
 			content_url: string;
 			mime: InputImageMime;
@@ -21,14 +26,22 @@ export type ConversationInputDisplayPart =
 	  };
 
 export function conversationInputDisplayParts(
-	sessionId: string,
+	sessionId: string, db: SessionDbHandle,
 	parts: readonly (ModelInputContentPart | StoredConversationInput["parts"][number])[],
 ): ConversationInputDisplayPart[] {
+	function availability(id: string) {
+		try { probeArtifactContentSync(db, id); return {}; }
+		catch { return { available: false }; }
+	}
 	return parts.map((part) =>
-		part.type !== "image"
+		part.type === "file"
+			? { type: "file", ...availability(part.artifact_id), filename: part.filename, mime: part.mime, size_bytes: part.size_bytes,
+				artifact_id: part.artifact_id, content_url: artifactContentPath(sessionId, part.artifact_id) }
+			: part.type !== "image"
 			? { ...part }
 			: {
-					type: "image",
+					type: "image", ...availability(part.artifact_id), size_bytes: part.size_bytes,
+					...(part.filename ? { filename: part.filename } : {}),
 					artifact_id: part.artifact_id,
 					content_url: artifactContentPath(sessionId, part.artifact_id),
 					mime: part.mime,

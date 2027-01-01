@@ -1,3 +1,4 @@
+import { resolveAttachmentRetention } from "./attachmentRetention";
 import { createHash } from "node:crypto";
 import {
 	closeSync,
@@ -339,6 +340,16 @@ export async function readConfigFile(
 			});
 			return { path, exists: true, revision, value: undefined, diagnostics };
 		}
+		if (value.attachments !== undefined) {
+			try {
+				if (scope !== "global") throw new Error("Attachment retention is global only.");
+				resolveAttachmentRetention(value.attachments);
+			} catch (error) {
+				diagnostics.push({ code: scope + "_config.attachments_invalid",
+					message: (error as Error).message, path: "attachments" });
+				delete value.attachments;
+			}
+		}
 		const reservedPaths = findForbiddenConfigKeys(value);
 		const secretPaths = findPlaintextSecrets(value);
 		if (reservedPaths.length > 0 || secretPaths.length > 0) {
@@ -449,6 +460,9 @@ export function mergeHydratedConfigLayers(input: {
 		input.globalValue,
 		input.projectEffectiveValue,
 	);
+	// A workspace must never set the deletion policy for other workspaces.
+	if (input.globalValue.attachments === undefined) delete merged.attachments;
+	else merged.attachments = input.globalValue.attachments;
 	const projectModels = isConfigRecord(input.projectMergedFiles.models)
 		? input.projectMergedFiles.models
 		: undefined;

@@ -3,7 +3,7 @@ import { type ModelRequest, estimateModelRequestInputTokens, estimateModelReques
 import { publishModelTextContentDelta } from "../contentDelta";
 import { failedResponse, fatalAdapterError } from "../errors";
 import { DurableModelCallIntentionalYieldError, isDurableModelCallIntentionalYieldError } from "../intentionalYield";
-import { type ResolvedModelImages, prepareModelInputImages, safeImageDebugHooks, safeImageProviderError } from "../modelInputImages";
+import { attachmentStatus, type ResolvedModelImages, prepareModelInputImages, safeImageDebugHooks, safeImageProviderError } from "../modelInputImages";
 import { assertModelResponseToolInputAdmission } from "../modelResponseAdmission";
 import { applyModelOutputContractValidation } from "../outputContractValidation";
 import type { ModelError, ModelResponse, ModelStreamEvent } from "../response";
@@ -119,7 +119,7 @@ async function* streamDurableModelCall(
 		const response = withEstimatedInputTokens(applyModelOutputContractValidation(
 			dispatchInput.request,
 			finalizeModelStreamState(finalizer),
-		), dispatchInput.request);
+		), dispatchInput.request, part => attachmentStatus({ request: dispatchInput.request, resolvedImages }, part) === "missing");
 		assertModelResponseToolInputAdmission(response);
 		modelSide = false;
 		if (response.status !== "completed") throwIfHostClosing(input);
@@ -262,11 +262,11 @@ export function throwIfHostClosing(input: DurableStreamModelCallInput): void {
 }
 
 /** Record the application estimate beside the provider's real usage so later calls can calibrate. */
-function withEstimatedInputTokens(response: ModelResponse, request: ModelRequest): ModelResponse {
+function withEstimatedInputTokens(response: ModelResponse, request: ModelRequest, imageMissing?: import("../../core").InputImageResolver["imageMissing"]): ModelResponse {
 	if (response.status !== "completed" || !response.usage || response.usage.input_tokens === undefined) return response;
 	return { ...response, usage: { ...response.usage,
-		estimated_input_tokens: estimateModelRequestInputTokens(request),
-		estimated_project_context_tokens: estimateModelRequestProjectContextTokens(request) } };
+		estimated_input_tokens: estimateModelRequestInputTokens(request, imageMissing),
+		estimated_project_context_tokens: estimateModelRequestProjectContextTokens(request, imageMissing) } };
 }
 
 /** Content-free phase transitions; repeated chunks never become durable token writes. */
@@ -304,7 +304,7 @@ export async function generateDurableModel(
 	return withEstimatedInputTokens(applyModelOutputContractValidation(
 		input.request,
 		finalizeModelStreamState(finalizer),
-	), input.request);
+	), input.request, input.imageResolver?.imageMissing);
 }
 
 async function persistTerminalResponse(

@@ -79,6 +79,7 @@ const CONFIG_SECTION_KEYS = new Set([
 	"skills",
 	"models",
 	"runtime_limits",
+	"attachments",
 	"image_generation",
 	"mcp",
 ]);

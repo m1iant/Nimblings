@@ -52,7 +52,7 @@ export function appServerForwardPlugin(input: {
 	};
 }
 
-async function forward(
+export async function forward(
 	target: string,
 	keepHost: boolean,
 	request: IncomingMessage,
@@ -71,8 +71,15 @@ async function forward(
 		}
 		if (keepHost && request.headers.host) headers.set("host", request.headers.host);
 		const method = request.method ?? "GET";
-		const [path = "/"] = (request.url ?? "/").split("?", 1);
-		const file = /^\/workspace\/(?:explorer\/)?files\//.test(path);
+		const [raw = "/"] = (request.url ?? "/").split("?", 1);
+		let path = raw;
+		try {
+			path = "/" + new URL(raw,"http://server.local").pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/");
+		} catch { /* Let the upstream router reject malformed escapes. */ }
+		const file = path === "/workspace/explorer/archive" ||
+			/^\/sessions\/[^/]+\/messages\/[^/]+\/attachments\.zip\/?$/.test(path) ||
+			/^\/workspace\/(?:explorer\/)?files\//.test(path) ||
+			/^\/sessions\/[^/]+\/artifacts\/[^/]+\/content\/?$/.test(path);
 		if (file) headers.set("accept-encoding", "identity");
 		let body: Buffer<ArrayBuffer> | undefined;
 		if (method !== "GET" && method !== "HEAD") {
@@ -103,7 +110,8 @@ async function forward(
 		const cookies = upstream.headers.getSetCookie();
 		if (cookies.length) outgoing["set-cookie"] = cookies;
 		const length = upstream.headers.get("content-length");
-		if ((file || method === "HEAD") && length !== null && !upstream.headers.has("content-encoding")) {
+		const streaming = file || upstream.headers.get("content-type")?.toLowerCase().includes("application/zip");
+		if ((streaming || method === "HEAD") && length !== null && !upstream.headers.has("content-encoding")) {
 			outgoing["content-length"] = length;
 		}
 		if (method === "HEAD") {
@@ -113,7 +121,7 @@ async function forward(
 			response.end();
 			return;
 		}
-		if (!file && !upstream.headers.get("content-type")?.startsWith("text/event-stream")) {
+		if (!streaming && !upstream.headers.get("content-type")?.startsWith("text/event-stream")) {
 			const bytes = new Uint8Array(await upstream.arrayBuffer());
 			if (bytes.byteLength) outgoing["content-length"] = String(bytes.byteLength);
 			response.writeHead(upstream.status, outgoing);
@@ -128,7 +136,7 @@ async function forward(
 			const { done, value } = await reader.read();
 			if (done) break;
 			// A browser that leaves while the buffer is full never drains; its close ends the wait.
-			if (!response.write(value)) await new Promise<void>(resolve => {
+			if (!response.write(value) && !upstreamAbort.signal.aborted) await new Promise<void>(resolve => {
 				const done = () => {
 					response.off("drain", done);
 					response.off("close", done);
@@ -139,7 +147,10 @@ async function forward(
 				response.once("close", done);
 				request.once("aborted", done);
 			});
-			if (response.destroyed || request.aborted) return;
+			if (upstreamAbort.signal.aborted || response.destroyed || request.aborted) {
+				await reader.cancel();
+				return;
+			}
 		}
 		onUpstream?.("end");
 		response.end();
@@ -153,9 +164,9 @@ async function forward(
 	}
 }
 
-function requestBodyLimit(method: string, path: string): number {
+export function requestBodyLimit(method: string, path: string): number {
 	const mib = 1024 * 1024;
-	if (method === "PATCH" && path.startsWith("/workspace/explorer/uploads/")) return 5 * mib;
+	if (method === "PATCH" && (path.startsWith("/workspace/explorer/uploads/") || /^\/sessions\/[^/]+\/input-uploads\/[^/]+\/?$/.test(path))) return 5 * mib;
 	if (method === "POST" && /^\/sessions\/[^/]+\/input-images$/.test(path)) return 24 * mib;
 	return 16 * mib;
 }

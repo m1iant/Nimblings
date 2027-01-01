@@ -1,9 +1,11 @@
+import { scheduleUpload } from "../../files/chunkedUploadTransfer";
 import { z } from "zod";
 import { CONVERSATION_INPUT_LIMITS, type InputImageMime } from "../../../core";
 import { idSchema, failure, requestJson, enc, httpFailure } from "./conversationInputTransport";
 
 export type InputImageUploadDTO = Readonly<{
 	status: "staged";
+	filename?: string;
 	session_id: string;
 	artifact_id: string;
 	upload_token: string;
@@ -17,6 +19,7 @@ export type InputImageUploadDTO = Readonly<{
 const imageUploadSchema = z
 	.object({
 		status: z.literal("staged"),
+		filename: z.string().optional(),
 		session_id: idSchema,
 		artifact_id: z.string().min(1).max(4096),
 		upload_token: z.string().min(1).max(4096),
@@ -54,18 +57,19 @@ export async function uploadConversationImage(input: {
 				: "input_invalid",
 			"none",
 		);
-	const { response, body } = await requestJson(
+	const { response, body } = await scheduleUpload("session:" + input.sessionId, input.signal ?? new AbortController().signal, () => requestJson(
 		`/sessions/${enc(input.sessionId)}/input-images`,
 		"upload",
 		{
 			method: "POST",
 			headers: {
+				...("name" in input.image && typeof input.image.name === "string" ? { "x-input-filename": encodeURIComponent(input.image.name) } : {}),
 				"content-type": input.image.type || "application/octet-stream",
 			},
 			body: input.image,
 		},
 		input,
-	);
+	));
 	if (!response.ok) throw httpFailure("upload", response.status, body);
 	const parsed = imageUploadSchema.safeParse(body);
 	if (!parsed.success || parsed.data.session_id !== input.sessionId)

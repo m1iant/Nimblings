@@ -13,6 +13,7 @@ import {
 	validateImageReadInput,
 } from "./filesystemToolSupport";
 import { virtualPath } from "./virtualPath";
+import { attachmentFailure } from "./attachmentList";
 import { toolFailure } from "./toolActionResult";
 import { inspectToolImageBytes, persistToolResultImage } from "./mcpImages";
 
@@ -43,8 +44,8 @@ export function imageReadHandler(
 			description: IMAGE_READ_TOOL_DESCRIPTION,
 			input_schema: {
 				type: "object",
-				required: ["path"],
 				properties: {
+					artifact_id: { type: "string" },
 					path: { type: "string" },
 					cwd: { type: "string" },
 				},
@@ -60,8 +61,21 @@ export function imageReadHandler(
 				return toolFailure(
 					"image_input_unsupported",
 					"The current model does not accept images, so image.read cannot show this file to it. Describe the check you need to the user instead, or ask them to switch this conversation to a model that reads images.",
-					{ path: readInput.path },
+					{ ...readInput },
 				);
+			}
+			if ("artifact_id" in readInput) {
+				if (!context.attachments) return attachmentFailure();
+				const id = readInput.artifact_id;
+				let image: ReturnType<typeof inspectToolImageBytes>;
+				try {
+					const bytes = await context.attachments.readBytes(id, CONVERSATION_INPUT_LIMITS.maxImageBytes);
+					image = inspectToolImageBytes(Buffer.from(bytes));
+				} catch (error) { return attachmentFailure(error); }
+				const part = await persistToolResultImage(image, context, 0, "tool.image.read.snapshot");
+				const summary = `Read attachment ${id} (${image.width}×${image.height} ${image.mime}).`;
+				return { ok: true, summary, modelText: summary, images: [part], contentRefs: [part.artifact_id],
+					structured: { kind: "image.read", artifact_id: id, mime: image.mime, width: image.width, height: image.height, size_bytes: image.bytes.length } };
 			}
 			const path =
 				virtualPath(readInput, context) ??

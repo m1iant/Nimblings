@@ -1,5 +1,9 @@
-import { Check, Code2, Copy, Download, ExternalLink, Eye, FileText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { WorkspaceImageViewer } from "./workspaceImageViewer";
+import { useWorkspaceEdit, type EditProps } from "../files/useWorkspaceEdit";
+import { Check, Code2, Copy, Download, ExternalLink, Eye, FileText, Info, LocateFixed, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { downloadFile } from "../files/explorerClient";
+import { loadPreview, previewMode, type Preview } from "../files/filePreview";
 import {
 	isBareWorkspaceFileReference,
 	workspaceFileExtension,
@@ -9,29 +13,26 @@ import {
 import { MessageContent } from "./messageMarkdown";
 import { SourceCodeViewer } from "./sourceCodeViewer";
 import "./workspace-file-viewer.css";
-
-const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
-const IMAGE_EXTENSIONS = new Set(["svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp"]);
 const MARKDOWN_EXTENSIONS = new Set(["md", "mdx"]);
+const SVG_RASTER_MAX_EDGE = 4096;
+
+type SvgPreviewState =
+	| { status: "idle" }
+	| { status: "ready"; url: string; width: number; height: number }
+	| { status: "error"; message: string };
 
 export type WorkspaceFileViewerTarget = {
 	path: string;
 	line?: number;
 };
-
-export type WorkspaceFileViewerState =
-	| { status: "loading" }
-	| { status: "error"; title: string; message: string }
-	| { status: "binary"; sizeBytes: number; contentType: string; reason: string; isImage: boolean }
-	| { status: "text"; content: string; sizeBytes: number; contentType: string };
-
+export type WorkspaceFileViewerState = Preview;
 export function parseWorkspaceFileViewerLocation(
 	search: string,
 ): WorkspaceFileViewerTarget | undefined {
 	const params = new URLSearchParams(search);
 	const rawFile = params.get("file");
 	if (rawFile === null) return undefined;
-	const trimmed = rawFile.trim();
+	const path = params.get("files") === "1" ? rawFile : rawFile.trim();
 	const rawLine = params.get("line");
 	let line: number | undefined;
 	if (rawLine !== null && rawLine.trim().length > 0) {
@@ -40,269 +41,243 @@ export function parseWorkspaceFileViewerLocation(
 			if (Number.isSafeInteger(parsed) && parsed >= 1) line = parsed;
 		}
 	}
-	return { path: trimmed, ...(line !== undefined ? { line } : {}) };
+	return { path, ...(line !== undefined ? { line } : {}) };
 }
 
-export function WorkspaceFileViewerPage(props: {
-	path: string;
-	line?: number;
-	initialState?: WorkspaceFileViewerState;
-}) {
-	const validPath = isBareWorkspaceFileReference(props.path);
-	const ext = validPath ? workspaceFileExtension(props.path) : "";
-	const isMarkdown = MARKDOWN_EXTENSIONS.has(ext);
-	const isImage = IMAGE_EXTENSIONS.has(ext);
-	const [showMarkdownSource, setShowMarkdownSource] = useState(
-		() => props.line !== undefined,
-	);
+type ViewerProps = WorkspaceFileViewerTarget & EditProps & {
+	initialState?: Preview;
+	accessMode?: "reference" | "explorer";
+	treeToggle?: ReactNode;
+	chatLink?: ReactNode;
+	workspaceName?: string;
+	onReload?: () => void;
+	onReveal?: (path: string) => void;
+	onDirectory?: (path: string) => void;
+};
+
+export function WorkspaceFileViewerPage(props: ViewerProps) {
+	const [revision, setRevision] = useState(0);
+	return <WorkspaceFileViewer reload={() => {
+		props.onReload?.();
+		setRevision(value => value + 1);
+	}} key={JSON.stringify([props.accessMode, props.path, props.line, revision])} {...props} />;
+}
+
+function plainText(content: string, line?: number) {
+	if (!line) return content;
+	let start = 0;
+	for (let n = 1; n < line; n++) {
+		start = content.indexOf("\n", start) + 1;
+		if (!start) return content;
+	}
+	const next = content.indexOf("\n", start);
+	const end = next < 0 ? content.length : next;
+	return <>{content.slice(0, start)}<mark ref={node => node?.scrollIntoView?.({ block: "center" })}>{content.slice(start, end)}</mark>{content.slice(end)}</>;
+}
+
+function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle, chatLink, workspaceName, onDirectory, onReveal, reload, ...editProps }: ViewerProps & { reload(): void }) {
+	const explorer = accessMode === "explorer";
+	const valid = explorer
+		? path.split("/").every(part => part && part !== "." && part !== ".." && !part.includes("\\"))
+		: isBareWorkspaceFileReference(path);
+	const parts = path.split("/");
+	const filename = parts.at(-1) || "File";
+	const language = workspaceFileLanguage(path);
+	const extension = workspaceFileExtension(path);
+	const markdown = MARKDOWN_EXTENSIONS.has(extension);
+	const svg = extension === "svg";
+	const [source, setSource] = useState(line !== undefined);
 	const [copied, setCopied] = useState(false);
-	const [state, setState] = useState<WorkspaceFileViewerState>(() =>
-		props.initialState
-			? props.initialState
-			: validPath
-				? { status: "loading" }
-				: {
-						status: "error",
-						title: "Invalid workspace file path",
-						message: "Only normalized relative paths inside the current workspace can be opened.",
-					},
-	);
-
-	const rawUrl = validPath ? workspaceFileRawUrl(props.path) : undefined;
-	const downloadUrl = validPath
-		? workspaceFileRawUrl(props.path, { download: true })
-		: undefined;
-	const filename = props.path.split("/").at(-1) || "File";
-
+	const [error, setError] = useState("");
+	const [state, setState] = useState<Preview>(initialState ?? (valid ? { status: "loading" } : {
+		status: "error", title: "Invalid workspace file path", message: "Only normalized relative paths inside the current workspace can be opened.",
+	}));
+	const edit = useWorkspaceEdit(path, explorer && valid, state, setState, reload, editProps);
+	const mode = useMemo(() => state.status === "text" ? previewMode(state.content, state.sizeBytes, state.truncated) : "normal", [state]);
+	const svgContent = svg && state.status === "text" && mode === "normal" && state.content.trim().length > 0 ? state.content : undefined;
+	const [svgPreview, setSvgPreview] = useState<SvgPreviewState>({ status: "idle" });
 	useEffect(() => {
-		if (typeof document !== "undefined") {
-			document.title = `${filename} · Nimblings`;
+		if (!svgContent) {
+			setSvgPreview({ status: "idle" });
+			return;
 		}
-	}, [filename]);
-
-	useEffect(() => {
-		if (props.initialState || !validPath || !rawUrl) return;
-		const controller = new AbortController();
-		setState({ status: "loading" });
-
-		void (async () => {
-			try {
-				const response = await fetch(rawUrl, { signal: controller.signal });
-				if (!response.ok) {
-					const title =
-						response.status === 404
-							? "File not found"
-							: response.status === 403
-								? "Access restricted"
-								: `Could not open file (HTTP ${response.status})`;
-					const message =
-						response.status === 404
-							? `${props.path} does not exist in the current workspace.`
-							: response.status === 403
-								? "This workspace path is protected and cannot be served."
-								: `The server returned HTTP ${response.status}.`;
-					setState({ status: "error", title, message });
-					return;
-				}
-
-				const contentType = response.headers.get("content-type") ?? "application/octet-stream";
-				const contentLengthHeader = response.headers.get("content-length");
-				const declaredSize =
-					contentLengthHeader && /^\d+$/.test(contentLengthHeader)
-						? Number.parseInt(contentLengthHeader, 10)
-						: undefined;
-
-				if (isImage && props.line === undefined) {
-					setState({
-						status: "binary",
-						sizeBytes: declaredSize ?? 0,
-						contentType,
-						reason: "Image preview",
-						isImage: true,
-					});
-					return;
-				}
-
-				if (declaredSize !== undefined && declaredSize > MAX_TEXT_PREVIEW_BYTES) {
-					setState({
-						status: "binary",
-						sizeBytes: declaredSize,
-						contentType,
-						reason: `This file is ${formatByteSize(declaredSize)}, which exceeds the ${formatByteSize(MAX_TEXT_PREVIEW_BYTES)} formatted preview limit.`,
-						isImage: false,
-					});
-					return;
-				}
-
-				const buffer = new Uint8Array(await response.arrayBuffer());
-				if (buffer.byteLength > MAX_TEXT_PREVIEW_BYTES) {
-					setState({
-						status: "binary",
-						sizeBytes: buffer.byteLength,
-						contentType,
-						reason: `This file is ${formatByteSize(buffer.byteLength)}, which exceeds the ${formatByteSize(MAX_TEXT_PREVIEW_BYTES)} formatted preview limit.`,
-						isImage: false,
-					});
-					return;
-				}
-
-				if (looksBinary(buffer, contentType)) {
-					setState({
-						status: "binary",
-						sizeBytes: buffer.byteLength,
-						contentType,
-						reason: "Binary file cannot be rendered as formatted text.",
-						isImage,
-					});
-					return;
-				}
-
-				const content = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
-				setState({
-					status: "text",
-					content,
-					sizeBytes: buffer.byteLength,
-					contentType,
-				});
-			} catch (error) {
-				if (controller.signal.aborted) return;
-				setState({
-					status: "error",
-					title: "Could not load file",
-					message: error instanceof Error ? error.message : String(error),
-				});
+		setSvgPreview({ status: "idle" });
+		let cancelled = false;
+		let pngUrl: string | undefined;
+		// Load the raw SVG strictly through a detached Image, revoke the SVG blob
+		// immediately, and expose only a rasterized image/png blob URL to the DOM.
+		const rawSvgUrl = URL.createObjectURL(new Blob([svgContent], { type: "image/svg+xml" }));
+		let rawRevoked = false;
+		const revokeRaw = () => {
+			if (!rawRevoked) {
+				rawRevoked = true;
+				URL.revokeObjectURL(rawSvgUrl);
 			}
-		})();
+		};
+		const img = new Image();
+		img.onload = () => {
+			revokeRaw();
+			if (cancelled) return;
+			try {
+				const width = img.naturalWidth || 300;
+				const height = img.naturalHeight || 150;
+				const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+				const scale = Math.min(dpr, SVG_RASTER_MAX_EDGE / Math.max(1, width), SVG_RASTER_MAX_EDGE / Math.max(1, height));
+				const canvas = document.createElement("canvas");
+				canvas.width = Math.max(1, Math.round(width * scale));
+				canvas.height = Math.max(1, Math.round(height * scale));
+				const ctx = canvas.getContext("2d");
+				if (!ctx) {
+					setSvgPreview({ status: "error", message: "SVG raster preview is unavailable in this browser." });
+					return;
+				}
+				ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+				canvas.toBlob(blob => {
+					if (cancelled) return;
+					if (!blob) {
+						setSvgPreview({ status: "error", message: "Could not render this SVG as an image." });
+						return;
+					}
+					try {
+						pngUrl = URL.createObjectURL(blob);
+						setSvgPreview({ status: "ready", url: pngUrl, width, height });
+					} catch {
+						setSvgPreview({ status: "error", message: "Could not render this SVG as an image." });
+					}
+				}, "image/png");
+			} catch {
+				if (!cancelled) {
+					setSvgPreview({ status: "error", message: "Could not render this SVG as an image." });
+				}
+			}
+		};
+		img.onerror = () => {
+			revokeRaw();
+			if (!cancelled) {
+				setSvgPreview({ status: "error", message: "This SVG could not be rendered as an image. Switch to Source to inspect the markup." });
+			}
+		};
+		img.src = rawSvgUrl;
+		return () => {
+			cancelled = true;
+			img.onload = null;
+			img.onerror = null;
+			revokeRaw();
+			if (pngUrl) URL.revokeObjectURL(pngUrl);
+		};
+	}, [svgContent]);
+	const renderable = (markdown && state.status === "text" && mode === "normal") || Boolean(svgContent);
 
-		return () => controller.abort();
-	}, [isImage, props.line, props.path, rawUrl, validPath]);
+	useEffect(() => { document.title = `${filename} · ${workspaceName || "Nimblings"}`; }, [filename, workspaceName]);
+	useEffect(() => {
+		if (!valid || initialState) return;
+		const controller = new AbortController();
+		let imageUrl: string | undefined;
+		setState({ status: "loading" });
+		void loadPreview(path, explorer, controller.signal, line).then(result => {
+			if (result.status === "binary" && result.imageUrl?.startsWith("blob:")) imageUrl = result.imageUrl;
+			if (!controller.signal.aborted) setState(result);
+			else if (imageUrl) URL.revokeObjectURL(imageUrl);
+		}).catch((cause: unknown) => {
+			if (!controller.signal.aborted) setState({ status: "error", title: "Could not load file", message: String(cause) });
+		});
+		return () => {
+			controller.abort();
+			if (imageUrl) URL.revokeObjectURL(imageUrl);
+		};
+	}, [valid, initialState, path, explorer, line]);
 
-	const copyPath = () => {
-		if (!validPath || typeof navigator === "undefined" || !navigator.clipboard) return;
-		void navigator.clipboard.writeText(props.path).then(() => {
+	async function action(kind: "copy" | "download") {
+		setError("");
+		try {
+			if (kind === "download") return await downloadFile(path);
+			await navigator.clipboard.writeText(path);
 			setCopied(true);
 			window.setTimeout(() => setCopied(false), 1500);
-		});
-	};
-
-	const sizeBytes =
-		state.status === "text" || state.status === "binary" ? state.sizeBytes : undefined;
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		}
+	}
 
 	return (
-		<div className="workspace-file-page">
+		<div className={edit.editor ? "workspace-file-page is-editing" : "workspace-file-page"}>
 			<header className="workspace-file-header">
 				<div className="workspace-file-identity">
-					<FileText size={16} className="workspace-file-icon" aria-hidden="true" />
-					<span className="workspace-file-path" title={props.path}>
-						{props.path || "(empty path)"}
+					{chatLink}
+					{treeToggle ?? <FileText size={16} aria-hidden="true" />}
+					<span className="workspace-file-path" title={path}>
+						{onDirectory && valid ? <>
+							<span className="workspace-file-ancestors">
+								<button type="button" onClick={() => onDirectory("")}>{workspaceName || "Workspace"}</button>
+								{parts.slice(0, -1).map((name, index) => {
+									const dir = parts.slice(0, index + 1).join("/");
+									return <span key={dir}> / <button type="button" onClick={() => onDirectory(dir)}>{name}</button></span>;
+								})}
+							</span>
+							<span className="workspace-file-sep" aria-hidden="true">/</span>
+							<strong className="workspace-file-filename">{filename}</strong>
+						</> : path || "(empty path)"}
 					</span>
-					{props.line !== undefined ? (
-						<span className="workspace-file-pill">L{props.line}</span>
-					) : null}
-					{sizeBytes !== undefined && sizeBytes > 0 ? (
-						<span className="workspace-file-pill">{formatByteSize(sizeBytes)}</span>
-					) : null}
+					{line && <span className="workspace-file-pill">L{line}</span>}
+					{"sizeBytes" in state && <span className="workspace-file-pill workspace-file-pill-size">{formatByteSize(state.sizeBytes)}</span>}
+					{language && <span className="workspace-file-pill workspace-file-pill-lang">{language}</span>}
 				</div>
-				{validPath && rawUrl && downloadUrl ? (
-					<div className="workspace-file-actions">
-						{isMarkdown && state.status === "text" ? (
-							<button
-								type="button"
-								className="workspace-file-action"
-								onClick={() => setShowMarkdownSource((value) => !value)}
-							>
-								{showMarkdownSource ? <Eye size={14} /> : <Code2 size={14} />}
-								{showMarkdownSource ? "Rendered" : "Source"}
-							</button>
-						) : null}
-						<button
-							type="button"
-							className="workspace-file-action"
-							onClick={copyPath}
-						>
-							{copied ? <Check size={14} /> : <Copy size={14} />}
-							{copied ? "Copied" : "Copy path"}
+				{valid && <div className="workspace-file-actions">
+					{explorer && onReveal && <button type="button" className="workspace-file-action" title="Reveal in Files"
+						aria-label="Reveal in Files" onClick={() => onReveal(path)}><LocateFixed size={15} /></button>}
+					{edit.controls}
+					{!edit.editor && <>
+						{renderable &&
+							<button type="button" className="workspace-file-action" onClick={() => setSource(value => !value)}>
+								{source ? <Eye size={14} /> : <Code2 size={14} />}<span>{source ? "Rendered" : "Source"}</span>
+							</button>}
+						<button type="button" className="workspace-file-action" title="Reload file" onClick={reload}><RefreshCw size={14} /><span>Reload</span></button>
+						<button type="button" className="workspace-file-action" title="Copy workspace path" onClick={() => void action("copy")}>
+							{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? "Copied" : "Copy path"}</span>
 						</button>
-						<a
-							className="workspace-file-action"
-							href={rawUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							<ExternalLink size={14} />
-							Open raw
-						</a>
-						<a className="workspace-file-action" href={downloadUrl} download={filename}>
-							<Download size={14} />
-							Download
-						</a>
-					</div>
-				) : null}
+						{explorer ? (
+							<button type="button" className={`workspace-file-action${state.status === "binary" && !state.isImage ? " workspace-file-action-primary" : ""}`}
+								title="Download file" onClick={() => void action("download")}><Download size={14} /><span>Download</span></button>
+						) : <>
+							<a className="workspace-file-action" href={workspaceFileRawUrl(path)} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /><span>Open raw</span></a>
+							<a className="workspace-file-action" href={workspaceFileRawUrl(path, { download: true })} download={filename}><Download size={14} /><span>Download</span></a>
+						</>}
+					</>}
+				</div>}
+				{error && <span role="alert">{error}</span>}
 			</header>
+			{edit.banner}
 			<main className="workspace-file-body">
-				{state.status === "loading" ? (
-					<section className="workspace-file-state">
-						<h2>Loading {filename}…</h2>
+				{edit.editor || (state.status === "loading" ? <section className="workspace-file-state" role="status">Loading {filename}…</section>
+				: state.status === "error" ? <section className="workspace-file-state" role="alert"><h2>{state.title}</h2><p>{state.message}</p></section>
+				: state.status === "binary" ? state.isImage && state.imageUrl
+					? <WorkspaceImageViewer key={state.imageUrl} src={state.imageUrl} alt={filename} />
+					: <section className="workspace-file-state">
+						<FileText size={22} className="workspace-file-state-icon" aria-hidden="true" />
+						<h2>{filename}</h2>
+						<p>{state.reason}</p>
 					</section>
-				) : state.status === "error" ? (
-					<section className="workspace-file-state" role="alert">
-						<h2>{state.title}</h2>
-						<p>{state.message}</p>
-					</section>
-				) : state.status === "binary" ? (
-					state.isImage && rawUrl ? (
-						<div className="workspace-file-media">
-							<img src={rawUrl} alt={filename} />
-							<a
-								className="workspace-file-action"
-								href={rawUrl}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								<ExternalLink size={14} />
-								Open native in browser
-							</a>
+				: mode !== "normal" ? <section className="files-plain-wrap" data-preview={mode}>
+					<p className="files-notice"><Info size={15} aria-hidden="true" /><span>{state.firstLine ? `Showing an excerpt from line ${state.firstLine}. Download for the full file.` : state.truncated ? "Showing the first 2 MiB. Download for the full file." : "Plain text preview for a large file."}</span></p>
+					<pre className="files-plain">{plainText(state.content, state.firstLine ? 1 : line)}</pre>
+				</section>
+				: markdown && !source ? (
+					<article className="workspace-file-markdown"><MessageContent text={state.content} baseDir={parentDirOf(path)} explorer={explorer} /></article>
+				) : svgContent && !source ? (
+					svgPreview.status === "ready" ? (
+						<WorkspaceImageViewer key={svgPreview.url} src={svgPreview.url} alt={filename}
+							displaySize={{ width: svgPreview.width, height: svgPreview.height }}
+							onDecodeError={() => setSvgPreview({ status: "error", message: "This SVG could not be rendered as an image. Switch to Source to inspect the markup." })} />
+					) : svgPreview.status === "error" ? (
+						<div className="workspace-file-state" role="alert">
+							<h2>SVG preview unavailable</h2>
+							<p>{svgPreview.message}</p>
+							<button type="button" className="workspace-file-action" onClick={() => setSource(true)}>
+								<Code2 size={14} /><span>View source</span>
+							</button>
 						</div>
-					) : (
-						<section className="workspace-file-state">
-							<h2>{filename}</h2>
-							<p>{state.reason}</p>
-							{rawUrl && downloadUrl ? (
-								<div className="workspace-file-actions">
-									<a
-										className="workspace-file-action"
-										href={rawUrl}
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<ExternalLink size={14} />
-										Open raw
-									</a>
-									<a
-										className="workspace-file-action"
-										href={downloadUrl}
-										download={filename}
-									>
-										<Download size={14} />
-										Download
-									</a>
-								</div>
-							) : null}
-						</section>
-					)
-				) : isMarkdown && !showMarkdownSource ? (
-					<article className="workspace-file-markdown">
-						<MessageContent text={state.content} baseDir={parentDirOf(props.path)} />
-					</article>
-				) : (
-					<div className="workspace-file-code">
-						<SourceCodeViewer
-							code={state.content}
-							language={workspaceFileLanguage(props.path)}
-							highlightLine={props.line}
-						/>
-					</div>
-				)}
+					) : <div className="workspace-file-state" role="status">Rendering SVG preview…</div>
+				) : <div className="workspace-file-code"><SourceCodeViewer code={state.content} language={language} highlightLine={line} /></div>)}
 			</main>
 		</div>
 	);
@@ -312,31 +287,6 @@ function parentDirOf(path: string): string | undefined {
 	const slash = path.lastIndexOf("/");
 	return slash > 0 ? path.slice(0, slash) : undefined;
 }
-
-function looksBinary(bytes: Uint8Array, contentType: string): boolean {
-	const lower = contentType.toLowerCase();
-	if (
-		lower.startsWith("image/") &&
-		!lower.includes("svg")
-	) {
-		return true;
-	}
-	if (
-		lower.startsWith("audio/") ||
-		lower.startsWith("video/") ||
-		lower.startsWith("font/") ||
-		lower.startsWith("application/pdf") ||
-		lower.startsWith("application/wasm")
-	) {
-		return true;
-	}
-	const sampleLength = Math.min(bytes.byteLength, 8_192);
-	for (let index = 0; index < sampleLength; index += 1) {
-		if (bytes[index] === 0) return true;
-	}
-	return false;
-}
-
 function formatByteSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

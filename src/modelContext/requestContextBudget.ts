@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { refreshProjectedReadProgress } from "./toolReadProgress";
-import { copyTurnSteerSelection, type ModelImagePart } from "../core";
+import { copyTurnSteerSelection, quoteAttachmentLabelValue, type ModelImagePart } from "../core";
 import {
 	getModelRequestRecordingNormalizationAuthority,
 	markModelRequestForRecordingNormalization,
@@ -59,7 +59,9 @@ function budgetErrorMessage(detail: ModelContextBudgetDetail): string {
 	return `The fixed request parts alone need approximately ${detail.protected_tokens} input tokens, more than the ${detail.budget_tokens}-token input budget of ${detail.model_id} (window ${detail.context_window_tokens}, ${detail.output_reserve_tokens} reserved for output). Fixed parts: ${breakdown}. Shrink the project instructions file, reduce attached images, or select a model with a larger context.`;
 }
 
+type ImageMissing = (image: ModelImagePart) => boolean;
 export type ContextBudgetOptions = {
+	imageMissing?: ImageMissing;
 	requiredItemIds?: readonly string[];
 	/** Per-model limits; defaults to `request.limits` or the built-in table. */
 	limits?: ModelLimits;
@@ -76,11 +78,11 @@ export function modelRequestInputBudget(request: ModelRequest, options: Pick<Con
 	return modelInputTokenBudget(requestModelLimits(request, options), request.inference?.max_tokens);
 }
 
-export function estimateModelRequestInputTokens(request: ModelRequest): number {
-	return fixedRequestTokens(request) + request.input.reduce((sum, item) => sum + estimateContextItemTokens(item), 0);
+export function estimateModelRequestInputTokens(request: ModelRequest, imageMissing?: ImageMissing): number {
+	return fixedRequestTokens(request) + request.input.reduce((sum, item) => sum + estimateContextItemTokens(item, imageMissing), 0);
 }
 
-export function estimateContextItemTokens(item: ModelInputItem): number {
+export function estimateContextItemTokens(item: ModelInputItem, imageMissing?: ImageMissing): number {
 	if (item.kind === "reasoning" && item.reasoning) {
 		// Encrypted reasoning expands to the original reasoning tokens on the provider side; the
 		// ciphertext length is the only size signal available here.
@@ -90,33 +92,34 @@ export function estimateContextItemTokens(item: ModelInputItem): number {
 	if (item.kind === "tool_result" && result && isNativeToolResult(result)) {
 		return 24 + estimateTextTokens(JSON.stringify(result.toolArguments ?? {}))
 			+ estimateTextTokens(toolResultProviderOutput(result))
-			+ (result.images ?? []).reduce((sum, image) => sum + imageTokens(image), 0);
+			+ (result.images ?? []).reduce((sum, image) => sum + imageTokens(image, imageMissing), 0);
 	}
 	if (item.content !== undefined) return 12 + item.content.reduce((sum, part) => sum +
-		(part.type === "text" ? estimateTextTokens(part.text) : imageTokens(part)), 0);
+		(part.type === "text" ? estimateTextTokens(part.text) : part.type === "file" ? attachmentLabelTokens(part) : imageTokens(part, imageMissing)), 0);
 	return 12 + estimateTextTokens(item.text) + estimateTextTokens(item.title ?? "")
-		+ (result?.images ?? []).reduce((sum, image) => sum + imageTokens(image), 0);
+		+ (result?.images ?? []).reduce((sum, image) => sum + imageTokens(image, imageMissing), 0);
 }
 
 /** Size of the project-instruction items a request carries; recorded beside each call's usage so later calls can measure growth. */
-export function estimateModelRequestProjectContextTokens(request: ModelRequest): number {
-	return request.input.reduce((sum, item) => item.layer === "session_project_context" ? sum + estimateContextItemTokens(item) : sum, 0);
+export function estimateModelRequestProjectContextTokens(request: ModelRequest, imageMissing?: ImageMissing): number {
+	return request.input.reduce((sum, item) => item.layer === "session_project_context" ? sum + estimateContextItemTokens(item, imageMissing) : sum, 0);
 }
 
 /** Sizes of the parts that history compaction can never remove. */
 export function estimateModelRequestFixedParts(
 	request: ModelRequest,
-	options: Pick<ContextBudgetOptions, "requiredItemIds"> = {},
+	options: Pick<ContextBudgetOptions, "requiredItemIds" | "imageMissing"> = {},
 ): ModelContextFixedParts & { total_tokens: number } {
+	const { imageMissing } = options;
 	let instructions = 0, context = 0, current = 0, images = 0;
 	const required = new Set(options.requiredItemIds);
 	const lastUser = request.input.findLast((item) => item.layer === "owning_actor_history" && item.role_hint === "user");
 	for (const item of request.input) {
-		const tokens = estimateContextItemTokens(item);
+		const tokens = estimateContextItemTokens(item, imageMissing);
 		if (item.layer === "owning_actor_history") {
 			if (item === lastUser || contextItemIsRequired(item) || (item.provenance?.ref !== undefined && required.has(item.provenance.ref))) {
 				current += tokens;
-				images += (item.content ?? []).filter((part) => part.type === "image").length;
+				images += (item.content ?? []).filter((part) => part.type === "image" && !imageMissing?.(part)).length;
 			}
 			continue;
 		}
@@ -148,6 +151,7 @@ function fixedInputFingerprint(request: ModelRequest): string {
  * make it fit (the caller compacts), otherwise the fixed parts or the current input alone are too large.
  */
 export function fitModelRequestToBudget(request: ModelRequest, options: ContextBudgetOptions = {}): ModelRequest {
+	const { imageMissing } = options;
 	const limits = requestModelLimits(request, options);
 	const reserve = outputReserveTokens(limits, request.inference?.max_tokens);
 	const budget = modelInputTokenBudget(limits, request.inference?.max_tokens);
@@ -155,7 +159,7 @@ export function fitModelRequestToBudget(request: ModelRequest, options: ContextB
 	const scaled = (tokens: number) => Math.ceil(tokens * calibration);
 	const refresh = (next: ModelRequest) => withProjectedInput(next, refreshProjectedReadProgress(next).input);
 	let fitted = refresh(withProjectedInput(request, reprojectToolResults(request, limits).input));
-	if (scaled(estimateModelRequestInputTokens(fitted)) <= budget) return fitted;
+	if (scaled(estimateModelRequestInputTokens(fitted, imageMissing)) <= budget) return fitted;
 	const ids = new Set(options.requiredItemIds);
 	const lastUser = fitted.input.findLast((item) =>
 		item.layer === "owning_actor_history" && item.role_hint === "user" && !contextItemIsKeptHistory(item));
@@ -170,10 +174,10 @@ export function fitModelRequestToBudget(request: ModelRequest, options: ContextB
 		|| (item.provenance?.ref !== undefined && ids.has(item.provenance.ref)) || item === lastUser || freshTools.has(item)
 		|| contextItemIsCurrentVisit(item);
 	const fixedParts = estimateModelRequestFixedParts(fitted, options);
-	const currentTokens = () => fixedRequestTokens(fitted) + fitted.input.filter(isCurrent).reduce((sum, item) => sum + estimateContextItemTokens(item), 0);
-	const historyTokens = () => fitted.input.filter((item) => !isCurrent(item)).reduce((sum, item) => sum + estimateContextItemTokens(item), 0);
+	const currentTokens = () => fixedRequestTokens(fitted) + fitted.input.filter(isCurrent).reduce((sum, item) => sum + estimateContextItemTokens(item, imageMissing), 0);
+	const historyTokens = () => fitted.input.filter((item) => !isCurrent(item)).reduce((sum, item) => sum + estimateContextItemTokens(item, imageMissing), 0);
 	const detail = (reason: ModelContextBudgetDetail["reason"], protectedTokens: number): ModelContextBudgetDetail => ({
-		estimated_input_tokens: scaled(estimateModelRequestInputTokens(fitted)), output_reserve_tokens: reserve,
+		estimated_input_tokens: scaled(estimateModelRequestInputTokens(fitted, imageMissing)), output_reserve_tokens: reserve,
 		budget_tokens: budget, context_window_tokens: limits.context_window, protected_tokens: protectedTokens,
 		history_tokens: historyTokens(), recoverable_history_tokens: historyTokens(),
 		fixed_parts: fixedParts, fixed_input_fingerprint: fixedInputFingerprint(fitted),
@@ -183,10 +187,10 @@ export function fitModelRequestToBudget(request: ModelRequest, options: ContextB
 		throw new ModelContextBudgetError(detail("fixed_input_exceeds_window", scaled(fixedParts.total_tokens)));
 	// A newly completed sibling must reach the model at least once: narrow the fresh results together
 	// before giving up; call IDs, arguments, status, images and file cursors stay authoritative.
-	const narrowed = narrowFreshToolBatch(fitted, [...fitted.input], freshTools, isCurrent, Math.floor(budget / calibration));
+	const narrowed = narrowFreshToolBatch(fitted, [...fitted.input], freshTools, isCurrent, Math.floor(budget / calibration), imageMissing);
 	if (narrowed !== fitted.input) {
 		fitted = refresh(withProjectedInput(fitted, narrowed));
-		if (scaled(estimateModelRequestInputTokens(fitted)) <= budget) return fitted;
+		if (scaled(estimateModelRequestInputTokens(fitted, imageMissing)) <= budget) return fitted;
 	}
 	if (scaled(currentTokens()) > budget)
 		throw new ModelContextBudgetError(detail("protected_input_exceeds_window", scaled(currentTokens())));
@@ -238,9 +242,9 @@ function narrowFreshToolBatch(
 	units: ModelInputItem[],
 	freshTools: Set<ModelInputItem>,
 	isProtected: (item: ModelInputItem) => boolean,
-	budget: number,
+	budget: number, imageMissing?: ImageMissing,
 ): ModelInputItem[] {
-	const cost = () => fixedRequestTokens(request) + units.filter(isProtected).reduce((sum, item) => sum + estimateContextItemTokens(item), 0);
+	const cost = () => fixedRequestTokens(request) + units.filter(isProtected).reduce((sum, item) => sum + estimateContextItemTokens(item, imageMissing), 0);
 	for (let maxBytes = MAX_TOOL_RESULT_PROJECTION_BYTES / 2; freshTools.size && cost() > budget && maxBytes >= 4096; maxBytes /= 2) {
 		units = units.map((item) => {
 			if (!freshTools.has(item)) return item;
@@ -248,7 +252,7 @@ function narrowFreshToolBatch(
 			if (!source) return item;
 			try {
 				const next = renderToolResultFollowups([source], maxBytes)[0];
-				if (!next || estimateContextItemTokens(next) >= estimateContextItemTokens(item)) return item;
+				if (!next || estimateContextItemTokens(next, imageMissing) >= estimateContextItemTokens(item, imageMissing)) return item;
 				next.provenance = item.provenance;
 				if (contextItemIsRequired(item)) markRequiredContextItem(next);
 				freshTools.delete(item);
@@ -272,6 +276,11 @@ function fixedRequestTokens(request: ModelRequest): number {
 }
 /** The request estimator's size of a text: 4 UTF-8 bytes per token. */
 export function estimateTextTokens(text: string): number { return Math.ceil(Buffer.byteLength(text, "utf8") / ESTIMATED_BYTES_PER_TOKEN); }
-function imageTokens(image: ModelImagePart): number {
-	return image.detail === "low" ? 1_024 : Math.max(1_024, Math.ceil(image.width * image.height / 512));
+export function attachmentLabelTokens(part: { filename?: string }): number {
+	return 24 + (part.filename ? estimateTextTokens(quoteAttachmentLabelValue(part.filename)) : 0);
+}
+
+function imageTokens(image: ModelImagePart, imageMissing?: ImageMissing): number {
+	if (imageMissing?.(image)) return attachmentLabelTokens(image);
+	return attachmentLabelTokens(image) + (image.detail === "low" ? 1_024 : Math.max(1_024, Math.ceil(image.width * image.height / 512)));
 }

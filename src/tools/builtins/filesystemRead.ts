@@ -1,23 +1,26 @@
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import type { JsonValue } from "../../core";
-import type { ToolCancellationToken, ToolResult } from "../types";
+import type { AccessibleArtifactFile, ToolCancellationToken, ToolResult } from "../types";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type FileReadInput } from "./filesystemToolSupport";
 import { toolFailure } from "./toolActionResult";
 
 /** Hash/count in chunks, retaining only one bounded output window. Own the FileHandle without a stream:
  * Bun 1.3.11 leaks its native descriptor when a stream and FileHandle share close ownership. */
-export async function readBoundedUtf8File(path: string, input: FileReadInput, cancellation?: ToolCancellationToken): Promise<ToolResult> {
+export async function readBoundedUtf8File(path: string, input: FileReadInput, cancellation?: ToolCancellationToken, attachment?: AccessibleArtifactFile): Promise<ToolResult> {
 	const cancelled = (): ToolResult | undefined => cancellation?.aborted
 		? toolFailure(`tool_${cancellation.reason ?? "cancelled"}`, "File read stopped before completion.", { path })
 		: undefined;
-	if (cancellation?.aborted) return cancelled()!;
-	let file: Awaited<ReturnType<typeof open>>;
-	try { file = await open(path, "r"); }
+	const binary = () => toolFailure("attachment_binary", "Export this binary attachment with attachment.export to @scratch/ and process it with shell.exec.");
+	const decoder = attachment ? new TextDecoder("utf-8", { fatal: true }) : undefined;
+	if (!attachment && cancellation?.aborted) return cancelled()!;
+	let file: Awaited<ReturnType<typeof open>> | undefined;
+	try { if (!attachment) file = await open(path, "r"); }
 	catch { return toolFailure("file_not_found", `File not found: ${path}. Check the path (a relative path resolves against cwd) or locate the file with tool:search.glob.`, { path, exists: false }); }
 	try {
 		if (cancellation?.aborted) return cancelled()!;
-		const before = await file.stat();
+		const snapshot = () => file ? file.stat() : { size: attachment!.metadata.size_bytes, isFile: () => true, mtimeMs: 0, ctimeMs: 0 };
+		const before = await snapshot();
 		if (!before.isFile()) return toolFailure("file_not_regular", `Not a regular file: ${path} (a directory or special file). Use tool:search.glob to list what is inside.`, { path, exists: true });
 		const maxBytes = Math.min(input.max_bytes, DEFAULT_MAX_BYTES);
 		const maxLines = Math.min(input.max_lines, DEFAULT_MAX_LINES);
@@ -29,11 +32,15 @@ export async function readBoundedUtf8File(path: string, input: FileReadInput, ca
 		const buffer = Buffer.allocUnsafe(DEFAULT_MAX_BYTES);
 		while (true) {
 			if (cancellation?.aborted) return cancelled()!;
-			const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
+			const bytesRead = attachment ? await attachment.read(buffer) : (await file!.read(buffer, 0, buffer.length, null)).bytesRead;
 			if (cancellation?.aborted) return cancelled()!;
 			if (bytesRead === 0) break;
 			const chunk = buffer.subarray(0, bytesRead);
 			hash.update(chunk);
+			if (decoder) {
+				if (chunk.includes(0) || (!offset && (chunk.subarray(0, 5).toString() === "%PDF-" || chunk.subarray(0, 4).equals(Buffer.from([80,75,3,4]))))) return binary();
+				try { decoder.decode(chunk, { stream: true }); } catch { return binary(); }
+			}
 			let chunkStart = startByte === undefined ? undefined : 0;
 			for (let index = 0; index < chunk.length; index++) {
 				const byte = chunk.readUInt8(index);
@@ -56,7 +63,8 @@ export async function readBoundedUtf8File(path: string, input: FileReadInput, ca
 			}
 			offset += chunk.length;
 		}
-		const after = await file.stat();
+		try { decoder?.decode(); } catch { return binary(); }
+		const after = await snapshot();
 		if (cancellation?.aborted) return cancelled()!;
 		if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || offset !== after.size)
 			return toolFailure("file_changed_during_read", "File changed while reading. Read the needed range again.", { path });
@@ -88,7 +96,7 @@ export async function readBoundedUtf8File(path: string, input: FileReadInput, ca
 		const rangeLines = preview.length === 0 ? 0 : preview.split(/\r\n|\n|\r/).length - (/\r$|\n$/.test(preview) ? 1 : 0);
 		const truncated = startByte > 0 || endByte < offset;
 		const structured: Record<string, JsonValue> = {
-			path, exists: true, encoding: "utf8", size_bytes: offset, line_count: offset ? line : 0,
+			...(attachment ? { artifact_id: attachment.metadata.artifact_id } : {}), path, exists: true, encoding: "utf8", size_bytes: offset, line_count: offset ? line : 0,
 			range: { start_line: startLine, line_count: rangeLines, start_byte: startByte, end_byte: endByte },
 			limits: { requested_max_bytes: input.max_bytes, effective_max_bytes: maxBytes,
 				requested_max_lines: input.max_lines, effective_max_lines: maxLines },
@@ -96,5 +104,5 @@ export async function readBoundedUtf8File(path: string, input: FileReadInput, ca
 			...(endByte < offset ? { continuation: { start_byte: endByte, expected_sha256: sourceHash } } : {}),
 		};
 		return { ok: true, summary: `Read ${rangeLines} line(s) from ${path}${truncated ? " (truncated)" : ""}.`, modelText: preview, structured };
-	} finally { await file.close(); }
+	} finally { await (attachment ?? file)?.close(); }
 }

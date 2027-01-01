@@ -445,7 +445,7 @@ export function assertQueueManagementAdmissionInTx(tx: StorageReader, request: Q
 				"Move requires another pending neighbor in the same queue.",
 			);
 	}
-	if (request.command_type === "queue.item.edit" && (!target || !isInput(target)))
+	if (request.command_type === "queue.item.edit" && (!target || !isInput(target) || !target.target_conversation_id || target.target_conversation_id !== owner.conversation_id))
 		rejectCommand("queue_edit_unsupported", "Only ordinary queued conversation inputs can be edited.");
 	return { owner, state, target };
 }

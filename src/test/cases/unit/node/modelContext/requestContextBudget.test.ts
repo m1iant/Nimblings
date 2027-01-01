@@ -79,11 +79,20 @@ describe("Final model request context budget", () => {
 		// Older history next to it is compacted, never trimmed away here.
 		expect(verdict(request([history("old ".repeat(180_000)), task(), projected]))).toBe("history_exceeds_budget");
 	});
+	it("charges only the escaped label for file attachments regardless of payload size", () => {
+		const cost = (filename: string, size_bytes: number) => size(request([{ ...task(), content: [{
+			type: "file", artifact_id: "artifact_file", source_item_id: "item_file", part_ordinal: 0,
+			filename, size_bytes, sha256: "a".repeat(64), mime: "application/octet-stream",
+		}] }]));
+		expect(cost("doc.pdf", 0)).toBe(cost("doc.pdf", 2 ** 32));
+		expect(cost("]".repeat(100), 0)).toBeGreaterThan(cost("a".repeat(100), 0));
+	});
+
 	it("counts authoritative images and text rather than duplicated readable fallback", () => {
 		const one = request([{ ...task(), text: "not sent".repeat(100_000), content: [{ type: "text", text: "sent" }, image] }]);
 		const two = request([{ ...task(), text: "tiny", content: [{ type: "text", text: "sent" }, image, image] }]);
 		expect(size(one)).toBeLessThan(3_000);
-		expect(size(two) - size(one)).toBe(Math.ceil(image.width * image.height / 512));
+		expect(size(two) - size(one)).toBe(24 + Math.ceil(image.width * image.height / 512));
 		expect(fit(one)).toBe(one);
 	});
 	it("delivers every fresh sibling as a truthful native pair when seven large pages exceed the budget", () => {
@@ -184,4 +193,12 @@ describe("Final model request context budget", () => {
 		expect(fit(original)).toBe(original);
 		expect(verdict(original, { calibration: 1.6 })).toBe("history_exceeds_budget");
 	});
+});
+
+it("charges only the label for a missing 32 megapixel attachment", () => {
+	const req = request([{ ...history("", "user"), content: [{ ...image, width: 8000, height: 4000 }] }]);
+	const missing = () => true;
+	expect(size(req) - size(req, missing)).toBe(62500);
+	expect(size(req, missing) - size(request([{ ...history("", "user"), content: [] }]))).toBe(24);
+	expect(() => fit(req, { imageMissing: missing, limits: resolveModelLimits({ model_id: "context" }, { context: { context_window: 16000 } }) })).not.toThrow();
 });

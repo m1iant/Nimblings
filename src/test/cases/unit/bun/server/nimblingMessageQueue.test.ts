@@ -1,12 +1,14 @@
 import { readConversationPage } from "../../../../../server";
 import { describe, expect, it } from "vitest";
-import { readAcceptedInputContentSync, readCommandByClientIdSync, readQueueScopeOwnerSync, readSessionExecutionStateSync, setArtifactStoreFailureInjectorForTesting, submitCommand, submitConversationInputCommand } from "../../../../../storage";
+import { ensureTeammateConversation, readCommandQueueStateSync, readCommandByClientIdSync, readQueueScopeOwnerSync, readSessionExecutionStateSync, setArtifactStoreFailureInjectorForTesting, submitCommand, submitConversationInputCommand } from "../../../../../storage";
 import { getQueuePageRoute } from "../../../../../server/conversations/queuePages";
 import { postQueueManagementRoute } from "../../../../../server/conversations/queueCommandHandlers";
 import { releaseHeldQueues } from "../../../../../webUI/sessions/sessionStopFlow";
 import { heldSessionControl } from "../../../../support/fixtures/server/interruptHeldNotice.support";
 import { acceptedNimblingCommand, manageNimblingQueue, nimblingCalls, nimblingQueue, sendNimbling, withIdleNimbling, withRunningNimbling } from "../../../../support/fixtures/server/nimblingInteraction.support";
-import { stageOrderedInputFixture, ORDERED_INPUT_PNG } from "../../../../support/fixtures/orderedInput.support";
+import { handleAppServerHttpMutationRequest } from "../../../../../server/http/mutationRouter";
+import { stageSmallInputFile } from "../../../../../storage/commands/inputUploadStaging";
+import { stageOrderedInputFixture } from "../../../../support/fixtures/orderedInput.support";
 import { waitUntil } from "../../../../support/common/wait";
 
 // REFACTOR-ASYNC-20261113 / B: red contract for the shared queue. No future imports,
@@ -124,28 +126,24 @@ describe("Nimbling messages use the shared command queue", () => {
 				world.assertSound();
 			});
 		});
-		it(`${origin}: ordered text/images survive command admission, cancellation of its neighbor and actual request assembly`, async () => {
+		it(`${origin}: rejects attached messages before publication and leaves tokens usable by a Teammate`, async () => {
 			await withIdleNimbling(`nimbling-parts-${origin}`, origin, async (world, owner) => {
-				await heldSessionControl(world, "pause");
-				try {
-					const content = await stageOrderedInputFixture(world.db);
-					const request = { command_type: "ainode.send_message" as const, client_command_id: "nimbling-parts", conversation_id: owner.conversationId, input: { text: "unused transport placeholder" }, now: world.now() };
-					const command = acceptedNimblingCommand(submitConversationInputCommand(world.db, request, content));
-					expect(submitConversationInputCommand(world.db, request, content).kind).toBe("idempotent");
-					const retained = readAcceptedInputContentSync(world.db, command.input_item_id!)!;
-					expect(retained.parts.map(part => part.type)).toEqual(["text", "image", "text", "image"]);
-					await sendNimbling(world, owner, "CANCEL NEIGHBOR", "cancel-neighbor");
-					const neighbor = readCommandByClientIdSync(world.db, "cancel-neighbor")!;
-					acceptedNimblingCommand(manageNimblingQueue(world, owner, { command_type: "queue.item.cancel", target_command_id: neighbor.command_id }));
-					await heldSessionControl(world, "continue"); await world.waitForAgentsIdle();
-					const call = nimblingCalls(world, owner).at(-1)!;
-					expect(call.request.input.find(item => item.provenance?.ref === command.input_item_id)?.content).toEqual(retained.parts);
-					expect(world.model.images[call.index]).toEqual([ORDERED_INPUT_PNG.toString("base64"), ORDERED_INPUT_PNG.toString("base64")]);
-					expect(readAcceptedInputContentSync(world.db, command.input_item_id!)).toEqual(retained);
-					expect(world.db.sqlite.prepare("SELECT parent_turn_id FROM turns WHERE input_item_id=?").get(command.input_item_id!)).toEqual({ parent_turn_id: owner.originTurnId });
-					world.assertSound();
-				} finally { if (readSessionExecutionStateSync(world.db).status !== "running") await heldSessionControl(world, "continue"); }
-			}, { imageInput: true });
+				const content = await stageOrderedInputFixture(world.db);
+				const file = stageSmallInputFile(world.db, Buffer.from("test"), { filename: "file.txt" });
+				const request = { command_type: "ainode.send_message" as const, client_command_id: "nimbling-parts", conversation_id: owner.conversationId, input: {}, now: world.now() };
+				const rejected = { code: "nimbling_attachments_unsupported" };
+				for (const input_content of [content, { parts: [{ type: "file" as const, artifact_id: file.artifact_id, upload_token: file.upload_token }] }]) {
+					expect(submitConversationInputCommand(world.db, request, input_content)).toMatchObject(rejected);
+					const response = await handleAppServerHttpMutationRequest(world.context, { method: "POST",
+						path: `/sessions/${world.context.sessionId}/conversations/${owner.conversationId}/agent-messages`,
+						body: JSON.stringify({ client_command_id: request.client_command_id, payload: { input_content } }) });
+					expect(JSON.parse(response.body)).toMatchObject(rejected);
+				}
+				expect(readCommandByClientIdSync(world.db, request.client_command_id)).toBeNull();
+				const teammate = ensureTeammateConversation(world.db, { teammate_id: "reviewer" });
+				expect(submitConversationInputCommand(world.db, { ...request, conversation_id: teammate.conversation_id, now: world.now() },
+					{ parts: [...content.parts, { type: "file", artifact_id: file.artifact_id, upload_token: file.upload_token }] }).kind).toBe("accepted");
+			});
 		});
 	}
 	it("a foreground delegated Nimbling retains Run now/Interrupt restrictions while accepting a queued follow-up", async () => {
@@ -164,19 +162,20 @@ describe("Nimbling messages use the shared command queue", () => {
 			world.assertSound();
 		});
 	});
-	it("duplicate IDs cannot publish a second Item when queue admission rolls back", async () => {
-		await withIdleNimbling("nimbling-send-rollback", "sidebar", async (world, owner) => {
-			expect(readQueueScopeOwnerSync(world.db, `conversation:${owner.conversationId}`), "rollback exercises an admitted Nimbling queue").toMatchObject({ kind: "ainode" });
+	it("Teammate duplicate IDs cannot publish a second Item when queue admission rolls back", async () => {
+		await withIdleNimbling("nimbling-send-rollback", "sidebar", async (world) => {
+			const owner = { conversationId: ensureTeammateConversation(world.db, { teammate_id: "reviewer" }).conversation_id };
+			expect(readQueueScopeOwnerSync(world.db, `conversation:${owner.conversationId}`), "rollback exercises a Teammate queue").toMatchObject({ kind: "ainode" });
 			await heldSessionControl(world, "pause");
 			try {
 				const content = await stageOrderedInputFixture(world.db), before = world.db.sqlite.prepare("SELECT COUNT(*) AS n FROM conversation_items").get();
 				const request = { command_type: "ainode.send_message" as const, client_command_id: "rolled-back-nimbling", conversation_id: owner.conversationId, input: { text: "ROLLBACK" } };
 				const transaction = world.db.transactionImmediate!;
 				world.db.transactionImmediate = fn => transaction(tx => {
-					setArtifactStoreFailureInjectorForTesting(tx, point => { if (point === "after_rename_before_sql_commit") throw new Error("Nimbling publication rollback"); });
+					setArtifactStoreFailureInjectorForTesting(tx, point => { if (point === "after_rename_before_sql_commit") throw new Error("Teammate publication rollback"); });
 					return fn(tx);
 				});
-				try { expect(() => submitConversationInputCommand(world.db, request, content)).toThrow("Nimbling publication rollback"); }
+				try { expect(() => submitConversationInputCommand(world.db, request, content)).toThrow("Teammate publication rollback"); }
 				finally { world.db.transactionImmediate = transaction; }
 				expect(world.db.sqlite.prepare("SELECT COUNT(*) AS n FROM conversation_items").get()).toEqual(before);
 				expect(readCommandByClientIdSync(world.db, request.client_command_id)).toBeNull();
@@ -185,7 +184,7 @@ describe("Nimbling messages use the shared command queue", () => {
 				expect(count).not.toEqual(before);
 				expect(submitConversationInputCommand(world.db, request, { parts: [{ type: "text", text: "CONFLICT" }] }).kind).toBe("conflict");
 				expect(world.db.sqlite.prepare("SELECT COUNT(*) AS n FROM conversation_items").get()).toEqual(count);
-				expect(nimblingQueue(world, owner).ordered_command_ids).toEqual([accepted.command_id]);
+				expect(readCommandQueueStateSync(world.db, `conversation:${owner.conversationId}`).ordered_command_ids).toEqual([accepted.command_id]);
 			} finally { if (readSessionExecutionStateSync(world.db).status !== "running") await heldSessionControl(world, "continue"); }
 		});
 	});

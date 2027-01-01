@@ -1,5 +1,8 @@
 import {
+	AttachmentContentMissingError,
+	type ModelAttachmentPart,
 	conversationInputText,
+	isAttachmentInputPart,
 	inspectInputImage,
 	parseModelInputContent,
 	parseStoredConversationInput,
@@ -8,7 +11,9 @@ import {
 	type ModelInputContentPart,
 	type StoredConversationInput,
 } from "../../core";
-import { getArtifactSync, readArtifactBytesSync } from "../operations/artifactStore";
+import { ArtifactFactError } from "../operations/artifactFactReader";
+import { probeArtifactContentSync, readNodeInputArtifactSync } from "../operations/artifactContentFactReader";
+import { getArtifactSync } from "../operations/artifactStore";
 import type { SessionDbHandle, StorageTransaction, StorageReader } from "../types";
 import { assertNormalizedToolResultImage } from "../operations/toolResultImages";
 
@@ -57,7 +62,7 @@ export function readAcceptedInputContentSync(
 		)
 		.all(itemId) as { artifact_id: string; ordinal: number }[];
 	if (
-		links.length !== stored.parts.filter((part) => part.type === "image").length
+		links.length !== stored.parts.filter(isAttachmentInputPart).length
 	)
 		throw new Error("Input image link count is inconsistent.");
 	const parts: ModelInputContentPart[] = stored.parts.map((part, ordinal) => {
@@ -75,6 +80,7 @@ export function readAcceptedInputContentSync(
 			link.artifact_id !== part.artifact_id ||
 			!artifact ||
 			artifact.storage_kind !== "file" ||
+			artifact.artifact_kind !== (part.type === "image" ? "user_input_image" : "user_input_file") ||
 			artifact.sha256 !== part.sha256 ||
 			artifact.mime !== part.mime ||
 			artifact.size_bytes !== part.size_bytes ||
@@ -95,7 +101,7 @@ export function readAcceptedInputContentSync(
 export function createSessionImageResolver(
 	db: StorageReader,
 ): InputImageResolver {
-	return async (image) => {
+	function verify(image: ModelAttachmentPart) {
 		if ("source_tool_invocation_id" in image) {
 			parseToolResultImages([image]);
 			assertNormalizedToolResultImage(db, image);
@@ -104,7 +110,7 @@ export function createSessionImageResolver(
 			const content = readAcceptedInputContentSync(db, image.source_item_id);
 			const original = content?.parts[image.part_ordinal];
 			if (
-				original?.type !== "image" ||
+				original?.type !== image.type ||
 				Object.keys(image).some(
 					(key) =>
 						image[key as keyof typeof image] !==
@@ -115,8 +121,17 @@ export function createSessionImageResolver(
 					"Image locator does not match this Session's accepted input.",
 				);
 		}
-		const bytes = readArtifactBytesSync(db, image.artifact_id);
-		if (!bytes) throw new Error("Accepted image content is unavailable.");
+	}
+	const resolve: InputImageResolver = async (image) => {
+		verify(image);
+		let bytes: Uint8Array;
+		try {
+			bytes = readNodeInputArtifactSync(db, image.artifact_id, image.size_bytes).bytes;
+		} catch (error) {
+			if (error instanceof ArtifactFactError && error.code === "artifact_content_missing")
+				throw new AttachmentContentMissingError("Image content is missing.");
+			throw error;
+		}
 		const actual = inspectInputImage(bytes);
 		if (
 			actual.mime !== image.mime ||
@@ -125,7 +140,7 @@ export function createSessionImageResolver(
 		)
 			throw new Error("Accepted image dimensions or MIME changed.");
 		return {
-			bytes,
+			bytes: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
 			artifact_id: image.artifact_id,
 			sha256: image.sha256,
 			mime: image.mime,
@@ -134,4 +149,20 @@ export function createSessionImageResolver(
 			part_ordinal: image.part_ordinal,
 		};
 	};
+	// Budgeting needs only presence. Authority is verified separately for every wire part.
+	function missing(part: ModelAttachmentPart) {
+		try {
+			probeArtifactContentSync(db, part.artifact_id);
+			return false;
+		} catch (error) {
+			if (error instanceof ArtifactFactError && error.code === "artifact_content_missing") return true;
+			throw error;
+		}
+	}
+	resolve.imageMissing = missing;
+	resolve.probeAttachment = part => {
+		verify(part);
+		return missing(part) ? "missing" : "available";
+	};
+	return resolve;
 }

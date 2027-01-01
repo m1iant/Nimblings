@@ -277,7 +277,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 					prepareRequest(selected: ModelRequest) {
 						// The 4-bytes-per-token estimate overshoots real usage (encrypted reasoning, CJK text);
 						// the measured calibration keeps the budget check from asking for compaction too early.
-						round.request = fitModelRequestToBudget(selected, ledgerCalibrationFor(round.callInput.context.readContextLedger?.(), selected.model));
+						round.request = fitModelRequestToBudget(selected, { ...ledgerCalibrationFor(round.callInput.context.readContextLedger?.(), selected.model), imageMissing: runner.config.imageResolver?.imageMissing });
 						return round.request;
 					},
 					adapter: input.node.teammate_ref ? runner.config.teammateAdapter ?? runner.config.adapter : runner.config.adapter,
@@ -549,13 +549,13 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 			const selected = this.config.persistence.resolveModelSelection?.(request) ?? request;
 			const limits = selected.limits ?? resolveModelLimits(selected.model, this.config.modelLimits);
 			const compactAt = modelCompactionThreshold(limits, selected.inference?.max_tokens);
-			if (!compactionWorthwhile(selected, compactAt)) return false;
+			if (!compactionWorthwhile(selected, compactAt, this.config.imageResolver?.imageMissing)) return false;
 			if (threshold === "none") return true;
 			const projected = projectedContextTokens({
 				ledger: input.context.readContextLedger?.(),
 				modelId: selected.model.model_id,
 				addedTokens: 0,
-				fullEstimateTokens: estimateModelRequestInputTokens(selected),
+				fullEstimateTokens: estimateModelRequestInputTokens(selected, this.config.imageResolver?.imageMissing),
 			});
 			return projected.tokens >= modelVisitCompactionThreshold(limits, selected.inference?.max_tokens);
 		};
@@ -591,19 +591,19 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 		const limits = request.limits ?? resolveModelLimits(request.model, this.config.modelLimits);
 		// Compaction only removes history; when the fixed parts alone cannot fit the window the
 		// budget check must refuse the call instead of spending a compaction call first.
-		const fixed = estimateModelRequestFixedParts(request);
+		const fixed = estimateModelRequestFixedParts(request, { imageMissing: this.config.imageResolver?.imageMissing });
 		if (fixed.total_tokens > modelInputTokenBudget(limits, request.inference?.max_tokens)) return false;
 		const projected = projectedContextTokens({
 			ledger: input.context.readContextLedger?.(),
 			modelId: request.model.model_id,
 			addedTokens: this.unseenToolResults(input, request).reduce((sum, item) => {
 				const source = contextToolResultSource(item);
-				return sum + (source ? estimateContextItemTokensForFollowup(source) : estimateContextItemTokens(item));
+				return sum + (source ? estimateContextItemTokensForFollowup(source) : estimateContextItemTokens(item, this.config.imageResolver?.imageMissing));
 			}, 0),
-			fullEstimateTokens: estimateModelRequestInputTokens(request),
+			fullEstimateTokens: estimateModelRequestInputTokens(request, this.config.imageResolver?.imageMissing),
 		});
 		const threshold = modelCompactionThreshold(limits, request.inference?.max_tokens);
-		return projected.tokens >= threshold && compactionWorthwhile(request, threshold);
+		return projected.tokens >= threshold && compactionWorthwhile(request, threshold, this.config.imageResolver?.imageMissing);
 	}
 
 	/**
@@ -641,7 +641,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 		// Task results have no Conversation position. Only the latest earlier result stays, and only when it fits a
 		// tenth of the input budget; the checkpoint covers every other one.
 		const results = input.callInput.context.readResultHandoffs?.()
-			?? historyItems.filter(contextItemIsResultHandoff).flatMap((item) => item.provenance?.ref ? [{ id: item.provenance.ref, tokens: estimateContextItemTokens(item) }] : []);
+			?? historyItems.filter(contextItemIsResultHandoff).flatMap((item) => item.provenance?.ref ? [{ id: item.provenance.ref, tokens: estimateContextItemTokens(item, this.config.imageResolver?.imageMissing) }] : []);
 		const latestResult = results.at(-1);
 		const keptResultIds = new Set(latestResult && latestResult.tokens <= Math.floor(modelInputTokenBudget(limits) / 10) ? [latestResult.id] : []);
 		const keptResults = new Set(historyItems.filter((item) => contextItemIsResultHandoff(item) && keptResultIds.has(item.provenance?.ref ?? "")));
@@ -650,7 +650,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 			request: input.request,
 			latestResponseIds: input.callInput.context.readLatestResponseIds?.() ?? new Set(),
 			afterContextFailure: input.afterContextFailure === true,
-			fits: (candidate) => requestFitsBudget(this.config.persistence.resolveModelSelection?.(candidate) ?? candidate, calibration),
+			fits: (candidate) => requestFitsBudget(this.config.persistence.resolveModelSelection?.(candidate) ?? candidate, calibration, this.config.imageResolver?.imageMissing),
 		});
 		if (selected.kind === "failed") return selected;
 		const { compactionRequest, leftOut } = selected;
@@ -671,7 +671,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 		let terminal: Awaited<ReturnType<typeof callTurnModel>>;
 		try { terminal = await callTurnModel({
 			request: compactionRequest,
-			prepareRequest: (request: ModelRequest) => fitModelRequestToBudget(request, calibration(request.model)),
+			prepareRequest: (request: ModelRequest) => fitModelRequestToBudget(request, { ...calibration(request.model), imageMissing: this.config.imageResolver?.imageMissing }),
 			adapter: input.callInput.node.teammate_ref ? this.config.teammateAdapter ?? this.config.adapter : this.config.adapter,
 			persistence: this.config.persistence,
 			imageResolver: this.config.imageResolver,
@@ -699,7 +699,7 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 		const checkpoint = persist({
 			checkpointText, modelCallId,
 			sourceItemIds: sourceItemIds.length ? sourceItemIds : [compactionModelCallId],
-			sourceTokens: summarised.reduce((sum, item) => sum + estimateContextItemTokens(item), 0),
+			sourceTokens: summarised.reduce((sum, item) => sum + estimateContextItemTokens(item, this.config.imageResolver?.imageMissing), 0),
 			retainedItemIds: [...keepIds],
 			coveredResultIds,
 		});

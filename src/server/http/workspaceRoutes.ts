@@ -1,3 +1,4 @@
+import { crossOriginMutationError, decodeInputFilename, inputUploadRoute } from "./inputUploadRoutes";
 import { createHash } from "node:crypto";
 import { methodNotAllowedWithAllowHeader } from "./errorResponses";
 import { type IncomingMessage } from "node:http";
@@ -170,13 +171,16 @@ export function createWorkspaceRouteHandler(input: {
 		// Explicit eager hosts retain the existing Session routes. Ordinary workspace
 		// hosts use these same wire coordinates before a Session database exists.
 		if (!input.allowDrafts) return undefined;
+		if (s[2] === "input-uploads") return inputUploadRoute(request, sessionId, () => input.admission.uploadOwner(sessionId));
 		if (s.length === 3 && s[2] === "input-images") {
 			if (route.method !== "POST") return methodNotAllowedWithAllowHeader("POST");
 			if (route.query.size)
 				return invalid("Image uploads do not accept query fields.");
 			try {
 				const contentLength = request.headers["content-length"];
+				const filename = header(request, "x-input-filename");
 				const staged = await input.admission.stageImage(sessionId, request, {
+					filename: decodeInputFilename(filename),
 					contentType: header(request, "content-type"),
 					...(contentLength === undefined
 						? {}
@@ -365,25 +369,6 @@ async function readJsonBody(
 	} catch {
 		return { error: invalid("Request body must be valid JSON.") };
 	}
-}
-function crossOriginMutationError(request: IncomingMessage): AppHttpJsonResponse | undefined {
-	const origin = header(request, "origin")?.toLowerCase();
-	const host = header(request, "host")?.toLowerCase();
-	if (origin !== undefined && (!host || (origin !== `http://${host}` && origin !== `https://${host}`))) {
-		return jsonResponse(403, {
-			status: "forbidden",
-			code: "cross_origin_forbidden",
-			message: "Cross-origin workspace mutations are not permitted.",
-		});
-	}
-	if (header(request, "sec-fetch-site")?.toLowerCase() === "cross-site") {
-		return jsonResponse(403, {
-			status: "forbidden",
-			code: "cross_origin_forbidden",
-			message: "Cross-origin workspace mutations are not permitted.",
-		});
-	}
-	return undefined;
 }
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

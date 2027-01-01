@@ -14,7 +14,7 @@ const COMPOSER_DRAFT_PREFIX = "nimblings:composerDraft:";
 const TEXT_DRAFT_PREFIX = "nimblings:textDraft:";
 const JSON_DRAFT_PREFIX = "nimblings:jsonDraft:";
 const CONSUMED_UPLOAD_TOKENS_KEY = "nimblings:consumedUploads:v1";
-const MAX_CONSUMED_UPLOAD_TOKENS = 60;
+const consumedPrefix = "nimblings:consumedUploads:v2:";
 const MAX_THUMBNAIL_DATA_URL_LENGTH = 14_000;
 const THUMBNAIL_MAX_EDGE = 96;
 
@@ -47,10 +47,12 @@ export function markUploadTokensConsumed(tokens: readonly string[]): void {
 	const storage = browserLocalStorage();
 	if (!storage) return;
 	try {
-		const next = readConsumedUploadTokens().filter((t) => !clean.includes(t));
-		next.push(...clean);
-		const trimmed = next.slice(-MAX_CONSUMED_UPLOAD_TOKENS);
-		storage.setItem(CONSUMED_UPLOAD_TOKENS_KEY, JSON.stringify(trimmed));
+		const now = Date.now();
+		for (const token of clean) storage.setItem(consumedPrefix + token, String(now + 7200000));
+		for (let i = storage.length - 1; i >= 0; i--) {
+			const key = storage.key(i);
+			if (key?.startsWith(consumedPrefix) && Number(storage.getItem(key)) <= now) storage.removeItem(key);
+		}
 	} catch {
 		/* Ignore storage failures. */
 	}
@@ -58,10 +60,14 @@ export function markUploadTokensConsumed(tokens: readonly string[]): void {
 
 export function isUploadTokenConsumed(token: string): boolean {
 	if (!token) return false;
+	try { if (Number(browserLocalStorage()?.getItem(consumedPrefix + token)) > Date.now()) return true; }
+	catch { /* Storage may be restricted. */ }
 	return readConsumedUploadTokens().includes(token);
 }
 
+import { stagedFileSchema, type InputFileUploadDTO } from "./conversationInputFileClient";
 type PersistedDraftPart =
+	| { type: "staged_file"; uploaded: InputFileUploadDTO }
 	| { type: "text"; text: string }
 	| {
 			type: "staged_image";
@@ -212,6 +218,10 @@ export function serializeComposerDraft(
 			}
 			continue;
 		}
+		if (part.type === "file" && part.source !== "retained" && part.status === "ready" && Date.parse(part.uploaded.expires_at) > now && !isUploadTokenConsumed(part.uploaded.upload_token)) {
+			parts.push({ type: "staged_file", uploaded: part.uploaded });
+			hasContent = true;
+		}
 		if (part.type === "image") {
 			if (part.source === "staged") {
 				if (Date.parse(part.uploaded.expires_at) <= now) continue;
@@ -266,6 +276,13 @@ export function deserializeComposerDraft(
 	for (const entry of record.parts) {
 		if (!entry || typeof entry !== "object") continue;
 		const item = entry as Record<string, unknown>;
+		if (item.type === "staged_file") {
+			const result = stagedFileSchema.safeParse(item.uploaded);
+			if (result.success && (!options.sessionId || options.sessionId === result.data.session_id)
+				&& Date.parse(result.data.expires_at) > now && !isUploadTokenConsumed(result.data.upload_token))
+				restored.push({ type: "file", source: "staged", id: createClientCommandId(), status: "ready", uploaded: result.data });
+			continue;
+		}
 		if (item.type === "text" && typeof item.text === "string") {
 			if (item.text.length > 0) {
 				restored.push({
@@ -448,13 +465,14 @@ export function ensureDraftImageThumbnail(
 export function observeComposerDraftPersistence(
 	scope: string,
 	cell: ConversationInputCell<InputDraft>,
-	options: { legacyTextKey?: string } = {},
+	options: { legacyTextKey?: string; allowAttachments?: boolean } = {},
 ): void {
 	if (persistedCells.has(cell)) return;
 	persistedCells.add(cell);
 	const save = () => {
 		const current = cell.get().value;
 		writeStoredComposerDraft(scope, current, options);
+		if (options.allowAttachments === false) return;
 		for (const part of current.parts) {
 			if (
 				part.type === "image" &&

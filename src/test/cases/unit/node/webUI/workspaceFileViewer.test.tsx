@@ -1,3 +1,4 @@
+import { WorkspaceImageViewer, imageZoom, imageScroll, toggleImageZoom } from "../../../../../webUI/components/workspaceImageViewer";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -185,4 +186,82 @@ describe("hybrid workspace file links and viewer", () => {
 		expect(invalidHtml).toContain("Invalid workspace file path");
 		expect(invalidHtml).not.toContain("Open raw");
 	});
+
+	it("offers Rendered/Source toggle for non-empty SVG files and falls back to Source for line links or empty SVG", () => {
+		const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">\n  <circle cx="32" cy="32" r="24" />\n</svg>';
+		const renderedHtml = renderToStaticMarkup(
+			createElement(WorkspaceFileViewerPage, {
+				path: "assets/icon.svg",
+				accessMode: "explorer",
+				initialState: { status: "text", content: svg, sizeBytes: svg.length, contentType: "text/plain; charset=utf-8" },
+			}),
+		);
+		expect(renderedHtml).toContain("<span>Source</span>");
+
+		const lineHtml = renderToStaticMarkup(
+			createElement(WorkspaceFileViewerPage, {
+				path: "assets/icon.svg",
+				line: 2,
+				accessMode: "explorer",
+				initialState: { status: "text", content: svg, sizeBytes: svg.length, contentType: "text/plain; charset=utf-8" },
+			}),
+		);
+		expect(lineHtml).toContain("<span>Rendered</span>");
+		expect(lineHtml).toContain('data-line-number="2"');
+		expect(lineHtml).toContain('data-highlighted="true"');
+
+		const emptyHtml = renderToStaticMarkup(
+			createElement(WorkspaceFileViewerPage, {
+				path: "assets/empty.svg",
+				accessMode: "explorer",
+				initialState: { status: "text", content: "   ", sizeBytes: 3, contentType: "text/plain; charset=utf-8" },
+			}),
+		);
+		expect(emptyHtml).not.toContain("<span>Source</span>");
+		expect(emptyHtml).not.toContain("<span>Rendered</span>");
+	});
+
+	it("keeps Markdown links inside Explorer (?files=1) and never routes HTML/SVG to /workspace/files", () => {
+		const html = renderToStaticMarkup(
+			createElement(MessageContent, {
+				text: "[Report](../report.html) and [Code](src/foo.ts#L5)",
+				baseDir: "docs",
+				explorer: true,
+			}),
+		);
+		expect(html).toContain('href="/ui?files=1&amp;file=report.html"');
+		expect(html).toContain('href="/ui?files=1&amp;file=docs%2Fsrc%2Ffoo.ts&amp;line=5"');
+		expect(html).not.toContain("/workspace/files/");
+	});
+});
+
+it("starts at fit and bounds numeric zoom around the selected pixel", () => {
+	const html = renderToStaticMarkup(<WorkspaceImageViewer src="blob:preview" alt="icon.png" />);
+	expect(html).toContain('aria-label="Reset zoom" title="Reset to Fit">Fit');
+	expect(html).toContain('draggable="false"');
+	expect(html).toContain('aria-pressed="false">100%');
+	expect(imageZoom(0.01)).toBe(0.1);
+	expect(imageZoom(10)).toBe(8);
+	expect(imageZoom(1.002)).toBe(1);
+	expect(toggleImageZoom("fit", false)).toBe(1);
+	expect(toggleImageZoom("fit", true)).toBe(2);
+	expect(toggleImageZoom(2, true)).toBe("fit");
+	expect(imageScroll(50, -100, 2)).toBe(250);
+});
+
+it("displays decoded image dimensions while keeping a small image at fit", () => {
+	let step = 0;
+	function Preview() {
+		const viewer = WorkspaceImageViewer({ src: "blob:preview", alt: "icon.png" });
+		const [tools, viewport] = viewer.props.children;
+		const img = viewport.props.children;
+		if (step++ === 0) {
+			img.props.onLoad({ currentTarget: { naturalWidth: 32, naturalHeight: 24, clientWidth: 16 } });
+		} else {
+			expect(tools.props.children[1].props.children).toBe("50%");
+			expect(img.props.style).toEqual({ maxWidth: "100%", maxHeight: "100%" });
+		}
+		return viewer;
+	}
+	expect(renderToStaticMarkup(<Preview />)).toContain("32 × 24");
 });

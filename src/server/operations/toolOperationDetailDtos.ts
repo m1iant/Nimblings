@@ -584,7 +584,7 @@ function imageReadDetailDTO(
 	});
 	return {
 		image_detail_kind: "read",
-		path: stringField(jsonRecord(toolInvocation.input_json), "path") ?? stringField(structured, "path"),
+		path: stringField(jsonRecord(toolInvocation.input_json), "path") ?? stringField(structured, "path") ?? stringField(structured, "artifact_id"),
 		...(image ? {
 			artifact_id: image.artifact_id,
 			content_url: artifactContentUrl(context, image.artifact_id, viewBoundary.kind === "event_snapshot" ? viewBoundary.event_seq : undefined),
@@ -1397,7 +1397,7 @@ export function fileReadOperationDetailDTO(
 		truncated: boundedPreview.truncated || undefined,
 		omittedChars: boundedPreview.truncated ? boundedPreview.omitted_chars : undefined,
 	};
-	const inputPath = stringField(input, "path");
+	const inputPath = stringField(input, "path") ?? stringField(input, "artifact_id");
 	const view: FileReadOperationDetailView = {
 		kind: "file_read",
 		cancellation: operationCancellationDetail({

@@ -333,7 +333,7 @@ export function normalizeModelRequestForRecording(
 				}
 				if (Array.isArray(candidate.content)) {
 					for (const [partIndex, part] of candidate.content.entries()) {
-						if (!isRecord(part) || part.type !== "image") continue;
+						if (!isRecord(part) || (part.type !== "image" && part.type !== "file")) continue;
 						for (const key of ["artifact_id", "source_item_id"] as const) {
 							if (typeof part[key] !== "string") continue;
 							const normalizedId = part[key].replace(
@@ -415,7 +415,7 @@ export function isModelRequestNormalizationEvidenceAllowed(
 		const part = item.content[Number(match[1])];
 		return (
 			isRecord(part) &&
-			part.type === "image" &&
+			(part.type === "image" || part.type === "file") &&
 			typeof part[match[2]!] === "string" &&
 			/^(artifact|item|conversation_item)_<generated>$/.test(
 				part[match[2]!] as string,

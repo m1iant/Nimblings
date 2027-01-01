@@ -93,7 +93,8 @@ describe("tool:image.read through the real durable continuation boundary", () =>
 			execution: { model_call_id: "model_vision", operation_id: "model_vision" },
 		});
 		expect(response.status).toBe("completed");
-		expect(wire.input[1].output[1]).toEqual({ type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" });
+		expect(wire.input[1].output[1]).toMatchObject({ type: "input_text", text: expect.stringContaining(image.artifact_id) });
+		expect(wire.input[1].output[2]).toEqual({ type: "input_image", image_url: `data:image/png;base64,${png}`, detail: "auto" });
 		expect(String((wire.input[1].output[0] as { text: string }).text)).toContain("2x1 PNG");
 
 		db = await reopenTempSessionDb(db);

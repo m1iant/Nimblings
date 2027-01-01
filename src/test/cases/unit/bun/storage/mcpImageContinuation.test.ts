@@ -236,7 +236,8 @@ describe("MCP tool images through the real durable continuation boundary", () =>
 					type: "function_call_output",
 					call_id: "call_screenshot",
 				});
-				expect(wire.input[1].output[1]).toEqual({
+				expect(wire.input[1].output[1]).toMatchObject({ type: "input_text", text: expect.stringContaining(image.artifact_id) });
+				expect(wire.input[1].output[2]).toEqual({
 					type: "input_image",
 					image_url: `data:image/png;base64,${png}`,
 					detail: "auto",
@@ -252,7 +253,8 @@ describe("MCP tool images through the real durable continuation boundary", () =>
 					type: "tool_result",
 					tool_use_id: "call_screenshot",
 				});
-				expect(wire.messages[1].content[0].content[1]).toEqual({
+				expect(wire.messages[1].content[0].content[1]).toMatchObject({ type: "text", text: expect.stringContaining(image.artifact_id) });
+				expect(wire.messages[1].content[0].content[2]).toEqual({
 					type: "image",
 					source: { type: "base64", media_type: "image/png", data: png },
 				});

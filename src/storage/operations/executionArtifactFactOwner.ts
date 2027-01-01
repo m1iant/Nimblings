@@ -449,9 +449,19 @@ export function publishArtifactInTx(
 /** Command admission's producer-null Item composition; never publishes an orphan. */
 export function publishAcceptedInputArtifactInTx(
 	tx: StorageTransaction,
-	input: Omit<PublishArtifactInput, "links">,
+	input: Omit<PublishArtifactInput, "links"> & { prepared?: import("./preparedArtifactFile").PreparedArtifactFile },
 	owner: { conversation_item_id: string; command_id: string; ordinal: number },
 ): { artifact_id: string; sha256: string; size_bytes: number } {
+	if (input.prepared) {
+		if (input.file || input.bytes || !input.artifact_id || input.artifact_kind !== "user_input_file")
+			throw new Error("Invalid prepared attachment.");
+		const artifact = persistArtifactRecordForNormalizedOwnerInTx(tx, {
+			artifact_id: input.artifact_id, artifact_kind: input.artifact_kind, mime: input.mime, created_at: input.created_at,
+		}, input.prepared);
+		publishPreparedArtifactRecordInTx(tx, artifact.artifact_id);
+		linkAcceptedUserInputArtifactInTx(tx, artifact.artifact_id, { ...owner, role: "attachment" });
+		return { artifact_id: artifact.artifact_id, size_bytes: artifact.size_bytes, sha256: artifact.sha256 };
+	}
 	const artifact = publishArtifactRecordInTx(tx, { ...input, storage_preference: "file" });
 	linkAcceptedUserInputArtifactInTx(tx, artifact.artifact_id, { ...owner, role: "attachment" });
 	return artifact;

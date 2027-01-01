@@ -1,6 +1,8 @@
-import { closeSync, constants, createReadStream, fstatSync, openSync, realpathSync } from "node:fs";
+import type { Stats } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { extname } from "node:path";
+import { createWorkspacePathPolicy, fileVersion, workspaceError, workspaceSegments, type WorkspacePathInput } from "./workspacePathPolicy";
 import { pipeline } from "node:stream/promises";
 import { jsonResponse } from "./jsonResponse";
 import type { AppHttpJsonResponse } from "./types";
@@ -80,9 +82,8 @@ const EXTENSION_MIME_TYPES: Readonly<Record<string, string>> = {
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 const HTML_CSP = "sandbox allow-scripts allow-forms allow-popups";
 
-export function createWorkspaceFileRouteHandler(input: {
-	projectRoot?: string;
-}): (request: IncomingMessage, response: ServerResponse) => Promise<boolean> {
+export function createWorkspaceFileRouteHandler(input: Partial<WorkspacePathInput>): (request: IncomingMessage, response: ServerResponse) => Promise<boolean> {
+	const policy = input.projectRoot ? createWorkspacePathPolicy({ ...input, projectRoot: input.projectRoot }) : undefined;
 	return async (request, response) => {
 		const rawUrl = request.url ?? "/";
 		if (!matchesWorkspaceFilesPrefix(rawUrl)) return false;
@@ -100,125 +101,80 @@ export function createWorkspaceFileRouteHandler(input: {
 			});
 			return true;
 		}
-
-		const parsed = parseWorkspaceFileRequest(rawUrl);
-		if ("error" in parsed) {
-			writeJson(response, parsed.error);
-			return true;
-		}
-
-		if (!input.projectRoot) {
-			writeJson(response, notFoundResponse());
-			return true;
-		}
-
-		let rootReal: string;
+		const [path, query] = rawUrl.split("#", 1)[0].split("?", 2);
 		try {
-			rootReal = realpathSync(input.projectRoot);
-		} catch {
-			writeJson(response, notFoundResponse());
-			return true;
-		}
-
-		const candidate = resolve(rootReal, ...parsed.segments);
-		if (!isStrictlyInsideRoot(rootReal, candidate)) {
-			writeJson(response, forbiddenResponse("Workspace file path escapes project root."));
-			return true;
-		}
-
-		let fileReal: string;
-		try {
-			fileReal = realpathSync(candidate);
-		} catch (error) {
-			const code = (error as NodeJS.ErrnoException).code;
-			writeJson(
-				response,
-				code === "EACCES" || code === "EPERM"
-					? forbiddenResponse("Workspace file cannot be accessed.")
-					: notFoundResponse(),
-			);
-			return true;
-		}
-
-		if (!isStrictlyInsideRoot(rootReal, fileReal) || isBlockedWorkspacePath(relative(rootReal, fileReal).split(sep))) {
-			writeJson(response, forbiddenResponse("Workspace file target is outside the permitted paths."));
-			return true;
-		}
-
-		let ownedFd: number | undefined;
-		try {
-			ownedFd = openSync(fileReal, constants.O_RDONLY);
-			const stat = fstatSync(ownedFd);
-			if (!stat.isFile()) {
+			const segments = workspaceSegments(path.slice(WORKSPACE_FILES_PREFIX.length + 1), true);
+			if (isBlockedWorkspacePath(segments)) {
+				writeJson(response, forbiddenResponse("Access to this workspace path is not permitted."));
+			} else if (!policy) {
 				writeJson(response, notFoundResponse());
-				return true;
+			} else {
+				const { file, stat } = await (await policy()).regularFile(segments, isBlockedWorkspacePath);
+				await sendWorkspaceFile(request, response, file, stat, segments[segments.length - 1], new URLSearchParams(query).get("download") === "1", false);
 			}
-
-			const filename = parsed.segments[parsed.segments.length - 1] ?? "file";
-			const ext = extname(filename).toLowerCase();
-			const contentType = EXTENSION_MIME_TYPES[ext] ?? "application/octet-stream";
-			const headers: Record<string, string> = {
-				"content-type": contentType,
-				"x-content-type-options": "nosniff",
-				"cache-control": "no-store",
-				"accept-ranges": "bytes",
-			};
-			if (ext === ".svg") headers["content-security-policy"] = SVG_CSP;
-			else if (ext === ".html" || ext === ".htm") headers["content-security-policy"] = HTML_CSP;
-			if (parsed.download) {
-				headers["content-disposition"] = contentDispositionAttachment(filename);
-			}
-
-			const rangeHeader = typeof request.headers.range === "string"
-				? request.headers.range
-				: Array.isArray(request.headers.range)
-					? request.headers.range[0]
-					: undefined;
-
-			let statusCode = 200;
-			let start = 0;
-			let end = stat.size - 1;
-			if (rangeHeader !== undefined) {
-				const range = parseByteRange(rangeHeader, stat.size);
-				if (!range) {
-					response.writeHead(416, {
-						"content-range": `bytes */${stat.size}`,
-						"x-content-type-options": "nosniff",
-						"cache-control": "no-store",
-					});
-					response.end();
-					return true;
-				}
-				statusCode = 206;
-				start = range.start;
-				end = range.end;
-				headers["content-range"] = `bytes ${start}-${end}/${stat.size}`;
-			}
-
-			const contentLength = stat.size === 0 ? 0 : end - start + 1;
-			headers["content-length"] = String(contentLength);
-			response.writeHead(statusCode, headers);
-
-			if (method === "HEAD" || contentLength === 0) {
-				response.end();
-				return true;
-			}
-
-			const fd = ownedFd;
-			const stream = createReadStream("", { fd, autoClose: true, start, end });
-			ownedFd = undefined;
-			await pipeline(stream, response);
-			return true;
-		} finally {
-			if (ownedFd !== undefined) {
-				try {
-					closeSync(ownedFd);
-				} catch {
-					// Descriptor already closed.
-				}
-			}
+		} catch (error) {
+			if (response.headersSent) throw error;
+			const failure = workspaceError(error);
+			writeJson(response, failure.status === 403 ? forbiddenResponse(failure.message)
+				: failure.status === 400 ? invalidResponse(failure.message) : notFoundResponse());
 		}
+		return true;
 	};
+}
+
+const ACTIVE_TYPES = new Set([".html", ".htm", ".js", ".mjs", ".cjs", ".svg", ".xml", ".css"]);
+
+export async function sendWorkspaceFile(
+	request: IncomingMessage, response: ServerResponse, file: FileHandle, stat: Stats,
+	filename: string, download: boolean, explorer: boolean,
+) {
+	try {
+		const ext = extname(filename).toLowerCase();
+		const headers: Record<string, string> = {
+			"content-type": explorer && ACTIVE_TYPES.has(ext) ? "text/plain; charset=utf-8"
+				: Object.hasOwn(EXTENSION_MIME_TYPES, ext) ? EXTENSION_MIME_TYPES[ext] : "application/octet-stream",
+			"x-content-type-options": "nosniff",
+			"cache-control": "no-store",
+			"accept-ranges": "bytes",
+		};
+		if (explorer) {
+			headers["x-file-size"] = String(stat.size);
+			headers["x-file-version"] = fileVersion(stat);
+			headers["x-file-mtime-ms"] = String(stat.mtimeMs);
+			headers["content-security-policy"] = "default-src 'none'; sandbox";
+		} else if (ext === ".svg") headers["content-security-policy"] = SVG_CSP;
+		else if (ext === ".html" || ext === ".htm") headers["content-security-policy"] = HTML_CSP;
+		if (download) headers["content-disposition"] = contentDispositionAttachment(filename);
+
+		const rangeHeader = explorer && request.headers["if-range"] !== undefined ? undefined : request.headers.range;
+		const previewLimitHeader = explorer && !download && rangeHeader === undefined ? request.headers["x-nimblings-preview-limit"] : undefined;
+		const previewLimit = typeof previewLimitHeader === "string" && /^\d+$/.test(previewLimitHeader)
+			? Math.min(Number(previewLimitHeader), 16 * 1024 * 1024) : undefined;
+		const range = rangeHeader === undefined ? undefined : parseByteRange(rangeHeader, stat.size);
+		if (rangeHeader !== undefined && !range) {
+			response.writeHead(416, { ...headers, "content-range": `bytes */${stat.size}`, "content-length": "0" });
+			response.end();
+			return;
+		}
+		const previewEnd = previewLimit !== undefined && stat.size > 0 ? Math.min(stat.size - 1, previewLimit) : undefined;
+		if (range) headers["content-range"] = `bytes ${range.start}-${range.end}/${stat.size}`;
+		headers["content-length"] = String(range ? range.end - range.start + 1 : previewEnd !== undefined ? previewEnd + 1 : stat.size);
+		response.writeHead(range ? 206 : 200, headers);
+		if (request.method === "HEAD" || stat.size === 0) {
+			response.end();
+			return;
+		}
+		const stream = file.createReadStream({ autoClose: false, start: range?.start ?? 0, end: range?.end ?? previewEnd ?? stat.size - 1 });
+		const abort = () => stream.destroy();
+		request.once("aborted", abort);
+		try {
+			await pipeline(stream, response);
+		} finally {
+			request.off("aborted", abort);
+		}
+	} finally {
+		await file.close();
+	}
 }
 
 function matchesWorkspaceFilesPrefix(rawUrl: string): boolean {
@@ -226,65 +182,11 @@ function matchesWorkspaceFilesPrefix(rawUrl: string): boolean {
 	return pathname === WORKSPACE_FILES_PREFIX || pathname.startsWith(`${WORKSPACE_FILES_PREFIX}/`);
 }
 
-function parseWorkspaceFileRequest(
-	rawUrl: string,
-): { segments: string[]; download: boolean } | { error: AppHttpJsonResponse } {
-	const [rawPath = "", rawSearch = ""] = rawUrl.split("#", 1)[0]!.split("?", 2);
-	const relativeRaw = rawPath.slice(WORKSPACE_FILES_PREFIX.length);
-	if (!relativeRaw.startsWith("/") || relativeRaw.length <= 1) {
-		return { error: invalidResponse("Workspace file path is required.") };
-	}
-	const rawSegments = relativeRaw.slice(1).split("/");
-	if (rawSegments.some((segment) => segment.length === 0)) {
-		return { error: invalidResponse("Workspace file path contains an empty segment.") };
-	}
-
-	const segments: string[] = [];
-	for (const rawSegment of rawSegments) {
-		let decoded: string;
-		try {
-			decoded = decodeURIComponent(rawSegment);
-		} catch {
-			return { error: invalidResponse("Workspace file path contains invalid percent-encoding.") };
-		}
-		if (
-			decoded.length === 0 ||
-			decoded === "." ||
-			decoded === ".." ||
-			/[\\/]/.test(decoded) ||
-			hasAsciiControlCharacter(decoded)
-		) {
-			return { error: invalidResponse("Workspace file path contains an unsafe segment.") };
-		}
-		segments.push(decoded);
-	}
-
-	if (isBlockedWorkspacePath(segments)) {
-		return { error: forbiddenResponse("Access to this workspace path is not permitted.") };
-	}
-
-	const query = new URLSearchParams(rawSearch);
-	return { segments, download: query.get("download") === "1" };
-}
-
 function isBlockedWorkspacePath(segments: readonly string[]): boolean {
 	for (const segment of segments) {
 		const lower = segment.toLowerCase();
 		if (BLOCKED_SEGMENTS.has(lower)) return true;
 		if (lower === ".env" || lower.startsWith(".env.")) return true;
-	}
-	return false;
-}
-
-function isStrictlyInsideRoot(rootReal: string, target: string): boolean {
-	const rel = relative(rootReal, target);
-	return rel.length > 0 && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
-function hasAsciiControlCharacter(value: string): boolean {
-	for (let index = 0; index < value.length; index += 1) {
-		const codeUnit = value.charCodeAt(index);
-		if (codeUnit <= 0x1f || codeUnit === 0x7f) return true;
 	}
 	return false;
 }

@@ -14,6 +14,7 @@ import {
 export const ARTIFACT_LINK_PAGE_LIMIT = 64;
 
 export type ArtifactFactErrorCode =
+	| "artifact_content_missing"
 	| "artifact_content_invalid"
 	| "artifact_identity_invalid"
 	| "artifact_link_history_invalid"

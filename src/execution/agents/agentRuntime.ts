@@ -867,7 +867,7 @@ function drainAgentTurn(
 						prepareRetryRequest: () => { deliverRuntimeNoticesForTurn(input.db, turnId, now()); appendRuntimeNoticeEndCorrectionsForTurn(input.db, turnId, now()); return buildRequest().request; },
 						// Same budget step as AINode, after the final model selection: it never drops history.
 						prepareRequest: (selected: ModelRequest) => fitModelRequestToBudget(selected,
-							ledgerCalibrationFor(readConversationContextLedger(input.db, turn.conversation_id), selected.model)),
+							{ ...ledgerCalibrationFor(readConversationContextLedger(input.db, turn.conversation_id), selected.model), imageMissing: createSessionImageResolver(input.db).imageMissing }),
 						adapter: roleModel.adapter,
 						persistence: input.modelPersistence,
 						persistProviderDebugPayloads: input.persistProviderDebugPayloads,

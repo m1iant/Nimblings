@@ -9,6 +9,9 @@ const MESSAGE_CODE_THEMES = [
 	"github-light",
 ] as const satisfies [BundledTheme, BundledTheme];
 const MAX_HIGHLIGHT_RESULTS = 256;
+const MAX_CACHE_CHARS = 2_000_000;
+const MAX_CACHE_BYTES_PER_FILE = 200 * 1024;
+let cachedChars = 0;
 
 const supportedLanguages = Object.keys(bundledLanguages) as BundledLanguage[];
 const normalizedLanguageByName = new Map<string, BundledLanguage>();
@@ -44,7 +47,8 @@ async function createMessageHighlighter() {
 }
 
 async function ensureLanguage(language: BundledLanguage) {
-	const highlighter = await (highlighterPromise ??= createMessageHighlighter());
+	highlighterPromise ??= createMessageHighlighter();
+	const highlighter = await highlighterPromise;
 	if (highlighter.getLoadedLanguages().includes(language)) return highlighter;
 
 	let load = languageLoadByName.get(language);
@@ -81,17 +85,18 @@ function cacheKey(code: string, language: BundledLanguage): string {
 }
 
 function cacheResult(key: string, result: HighlightResult) {
-	if (resultCache.has(key)) resultCache.delete(key);
+	if (!resultCache.delete(key)) cachedChars += key.length;
 	resultCache.set(key, result);
-	while (resultCache.size > MAX_HIGHLIGHT_RESULTS) {
+	while (resultCache.size > MAX_HIGHLIGHT_RESULTS || cachedChars > MAX_CACHE_CHARS) {
 		const oldest = resultCache.keys().next().value;
 		if (oldest === undefined) break;
 		resultCache.delete(oldest);
+		cachedChars -= oldest.length;
 	}
 }
 
-function publishResult(key: string, result: HighlightResult) {
-	cacheResult(key, result);
+function publishResult(key: string, code: string, result: HighlightResult) {
+	if (code.length <= MAX_CACHE_BYTES_PER_FILE && new TextEncoder().encode(code).length <= MAX_CACHE_BYTES_PER_FILE) cacheResult(key, result);
 	const callbacks = callbacksByKey.get(key);
 	callbacksByKey.delete(key);
 	for (const callback of callbacks ?? []) callback(result);
@@ -139,8 +144,8 @@ export const messageCodeHighlighter: CodeHighlighterPlugin = {
 					},
 				}),
 			)
-			.then((result) => publishResult(key, result))
-			.catch(() => publishResult(key, plainTextResult(code)));
+			.then((result) => publishResult(key, code, result))
+			.catch(() => publishResult(key, code, plainTextResult(code)));
 
 		return null;
 	},

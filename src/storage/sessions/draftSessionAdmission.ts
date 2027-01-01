@@ -40,6 +40,7 @@ import {
 } from "../commands/inputDelivery";
 import {
 	pinStagedInputUpload,
+	storedPartForUpload,
 	pruneWorkspaceStagedInputUploads,
 	releaseInputUploadCache,
 	stageInputImageUpload,
@@ -290,6 +291,11 @@ export function createDraftSessionAdmission(
 			const db = owned.get(sessionId);
 			owned.delete(sessionId);
 			return db;
+		},
+		uploadOwner(sessionId: string) {
+			const session = ref(sessionId);
+			uploadScopes.set(sessionId, session);
+			return session;
 		},
 		stageImage(
 			sessionId: string,
@@ -594,7 +600,7 @@ function validateUnacceptedContent(
 					part.upload_token,
 				);
 				pins.push(pin);
-				return { ...pin.image, detail: part.detail ?? "auto" };
+				return storedPartForUpload(pin, part);
 			}),
 		});
 		return content;

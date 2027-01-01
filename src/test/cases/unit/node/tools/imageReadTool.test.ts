@@ -163,3 +163,13 @@ describe("tool:image.read", () => {
 			.toEqual({ targets: [{ path: join(root, "shot.png"), action: "read" }] });
 	});
 });
+
+it("reads attachment pixels through the session gateway and creates its own snapshot", async () => {
+	const { attachmentFixture, attachmentContext } = await import("../../../../support/fixtures/attachmentTool");
+	const { service: tools, persistence } = service();
+	Object.assign(persistence, { attachments: attachmentFixture(png) });
+	const execution = await tools.execute({ tool_id: "tool:image.read", input: { artifact_id: "artifact_a" }, surface: "test", provenance: {} });
+	expect(execution.result.images?.[0]).toMatchObject({ width: 2, height: 1 });
+	expect(execution.result.images?.[0]?.artifact_id).not.toBe("artifact_a");
+	expect(() => imageReadHandler().validate!({ path: "x", artifact_id: "a" }, attachmentContext())).toThrow();
+});

@@ -102,10 +102,10 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 		};
 	}
 
-	validateRequest(request: AdapterStreamInput["request"]): void {
+	validateRequest(request: AdapterStreamInput["request"], resolvedImages?: AdapterStreamInput["resolvedImages"]): void {
 		const images = assertModelImageInputShape(
 			request,
-			this.capabilities(request.model),
+			this.capabilities(request.model), resolvedImages,
 		);
 		if (!images.length) return;
 		const mappings = createProviderToolMappings(request.tools);
@@ -113,7 +113,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 		const codex = this.authSource.type === "codex_chatgpt";
 		const isOpenAiWire = this.protocol === "openai_responses";
 		const body = isOpenAiWire
-			? openAiResponsesRequestBody({ request }, mappings, {
+			? openAiResponsesRequestBody({ request, resolvedImages }, mappings, {
 					encodeImage,
 					defaultReasoningEffort: this.defaultReasoningEffort,
 					modelId: codex
@@ -123,7 +123,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 					storeFalse: codex,
 					omitMaxOutputTokens: codex,
 				})
-			: anthropicMessagesRequestBody({ request }, mappings, encodeImage, {
+			: anthropicMessagesRequestBody({ request, resolvedImages }, mappings, encodeImage, {
 					defaultReasoningEffort: this.defaultReasoningEffort,
 				});
 		validateImageWireBudget(isOpenAiWire ? "openai" : "anthropic", images, body);
@@ -139,7 +139,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 		}
 
 		try {
-			this.validateRequest(input.request);
+			this.validateRequest(input.request, input.resolvedImages);
 			assertResolvedModelImages(input);
 		} catch (error) {
 			yield failedConfigurationEvent(

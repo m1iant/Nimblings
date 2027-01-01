@@ -1,6 +1,6 @@
 import type { AdapterStreamInput } from "../adapter";
 import { type ProviderToolMappings } from "../http/toolNameMapping";
-import { type ImageEncoder, imageEncoder } from "../../modelInputImages";
+import { type ImageEncoder, wireEncoder } from "../../modelInputImages";
 import { type JsonValue, type ModelReasoningEffort, outputReserveTokens, assertJsonSafe, resolveFallbackReasoningEffort } from "../../../core";
 import { type AnthropicMessagePayload, anthropicInputPayloads } from "../http/inputItemPayloads";
 import { optionalNumber, requestLimits, isRecord } from "../http/valueReaders";
@@ -18,7 +18,7 @@ const modelsWithoutTemperature = new Set([
 export function anthropicMessagesRequestBody(
 	input: AdapterStreamInput,
 	toolMappings: ProviderToolMappings,
-	encodeImage: ImageEncoder = imageEncoder(input),
+	encodeImage?: ImageEncoder,
 	options: { defaultReasoningEffort?: ModelReasoningEffort } = {},
 ):
 	| {
@@ -44,7 +44,7 @@ export function anthropicMessagesRequestBody(
 	const outputConfig = anthropicOutputConfig(input, reasoningEffort);
 	const { systemItems, messages } = anthropicInputPayloads(
 		input.request.input,
-		encodeImage,
+		wireEncoder(input, encodeImage),
 	);
 
 	if (messages.length === 0) return undefined;

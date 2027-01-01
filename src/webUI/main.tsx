@@ -1,11 +1,7 @@
 import "@xyflow/react/dist/style.css";
 import "streamdown/styles.css";
 import { createRoot } from "react-dom/client";
-import { App } from "./app";
-import { ConversationInputStoreProvider } from "./conversations/input/conversationInputProvider";
-import { useReadQuery } from "./data/readQuery";
-import { workspaceClient } from "./navigation/workspaceClient";
-import { QueryProvider } from "./data/queryClient";
+import { lazy, Suspense } from "react";
 import "./styles.css";
 import "./conversation-presentation.css";
 import "./detail-layout.css";
@@ -15,10 +11,6 @@ import "./sidebar.css";
 import "./conversation-alignment.css";
 import { restoreTheme } from "./components/theme";
 import { AuthGate } from "./components/authGate";
-import {
-	parseWorkspaceFileViewerLocation,
-	WorkspaceFileViewerPage,
-} from "./components/workspaceFileViewer";
 
 window.addEventListener(
 	"error",
@@ -39,36 +31,18 @@ if (!root) {
 	throw new Error("Nimblings root element is missing.");
 }
 
-const fileViewerTarget = parseWorkspaceFileViewerLocation(window.location.search);
+const params = new URLSearchParams(window.location.search);
+const Page = params.has("file") || params.get("files") === "1"
+	? lazy(() => import("./files/workspaceFilesPage"))
+	: lazy(() => import("./chatRoot"));
 
 createRoot(root).render(
 	<AuthGate>
-		{fileViewerTarget ? (
-			<WorkspaceFileViewerPage
-				path={fileViewerTarget.path}
-				line={fileViewerTarget.line}
-			/>
-		) : (
-			<QueryProvider>
-				<WorkspaceApp />
-			</QueryProvider>
-		)}
+		<Suspense fallback={<div className="empty-panel" role="status">Loading…</div>}>
+			<Page />
+		</Suspense>
 	</AuthGate>,
 );
-
-function WorkspaceApp() {
-	const workspace = useReadQuery(["workspace", "bootstrap"], ({ timeoutMs }) =>
-		workspaceClient.bootstrap({ timeoutMs }),
-	);
-	// Never restore a queue until the server has identified its workspace.
-	if (workspace.isPending && !workspace.isPaused) return <div role="status">Opening workspace…</div>;
-	const scope = workspace.displayData?.workspace_scope ?? null;
-	return (
-		<ConversationInputStoreProvider key={scope ?? "offline"} storageScope={scope}>
-			<App />
-		</ConversationInputStoreProvider>
-	);
-}
 
 function isResizeObserverLoopError(message: string | undefined): boolean {
 	return (

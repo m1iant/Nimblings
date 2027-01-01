@@ -36,6 +36,9 @@ or its [editable source](../nimblings-database-design-current.drawio).
 | Object names and ownership across subsystems | [Terminology](../terminology.md) |
 | A page, the canvas or a tool result row | [WebUI](../webui-layout-and-interaction.md), [Graph visualizer](../graph-canvas.md), [tool display](../ui-components/tool-display.md), [avatars](../../src/webUI/assets/teammateAvatars/README.md) |
 | Configuration, providers, images or MCP | [Settings and image APIs](../settings-and-image-apis.md) |
+| Multimodal input, UI rendering and model capability boundaries | [Multimodal input design](../multimodal-input-design.md) |
+| Session attachments, large-file TTL cleanup, robustness and attachment tools | [Attachments design](../attachments.md) |
+| Workspace Explorer browsing, preview, editing and chunked uploads | [Workspace Explorer design](../workspace-explorer.md) |
 
 To trace an answer that still appears to be waiting, follow
 [user input to node execution](../runtime-design.md#asking-the-user), then

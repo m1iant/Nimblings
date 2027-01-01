@@ -129,10 +129,16 @@ export function readAcceptedMessageDetailFactsSync(
 		) {
 			throw new Error("accepted_message_command_target_mismatch");
 		}
-		const links = listArtifactLinksForConversationItemSync(tx, messageId, {
+		let links = listArtifactLinksForConversationItemSync(tx, messageId, {
 			limit: ACCEPTED_MESSAGE_ARTIFACT_LIMIT,
 			view_boundary: viewBoundary,
 		});
+		while (links.has_more && links.next_after_artifact_link_id !== undefined) {
+			const page = listArtifactLinksForConversationItemSync(tx, messageId, {
+				after_artifact_link_id: links.next_after_artifact_link_id, view_boundary: viewBoundary,
+			});
+			links = { ...page, items: [...links.items, ...page.items] };
+		}
 		const turn = acceptedMessageTurn(tx, row, command, viewBoundary);
 		const content = row.json_prefix !== null ? readAcceptedInputContentSync(tx, messageId) : null;
 		return {
@@ -142,7 +148,7 @@ export function readAcceptedMessageDetailFactsSync(
 			item_id: row.item_id,
 			conversation_id: row.conversation_id,
 			item_ordinal: row.item_ordinal,
-			body: content ? { kind: "text", preview: content.text, source_chars: content.text.length, truncated: false, max_chars: content.text.length, parts: (content.stored_parts ?? content.parts).filter((part, ordinal) => part.type !== "image" || links.items.some((link) => link.artifact_id === part.artifact_id && link.ordinal === ordinal && link.role === "attachment")) } : messageBodyFromRow(row),
+			body: content ? { kind: "text", preview: content.text, source_chars: content.text.length, truncated: false, max_chars: content.text.length, parts: (content.stored_parts ?? content.parts).filter((part, ordinal) => (part.type !== "image" && part.type !== "file") || links.items.some((link) => link.artifact_id === part.artifact_id && link.ordinal === ordinal && link.role === "attachment")) } : messageBodyFromRow(row),
 			artifacts: links.items.map((link) => ({
 				artifact_id: link.artifact_id,
 				role: link.role,

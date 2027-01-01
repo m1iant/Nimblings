@@ -216,6 +216,7 @@ type QueueDisplayRow = QueueRowDTO | (Omit<Extract<QueueRowDTO, { kind: "input" 
 
 
 export function ConversationQueuePanel(props: {
+	allowAttachments?: boolean;
 	sessionId: string;
 	queueScope: string;
 	/** Source facts already loaded by the owning Conversation, keyed below by the exact carrier Item. */
@@ -499,7 +500,7 @@ export function ConversationQueuePanel(props: {
 			!canReviewEdit ||
 			disabled ||
 			editor.source.snapshot_event_seq !== data?.snapshot_event_seq ||
-			!inputDraftSummary(editor.draft).ready
+			!inputDraftSummary(editor.draft, undefined, props.allowAttachments).ready
 		)
 			return;
 		const revision = editorState.cell.get().revision;
@@ -510,7 +511,7 @@ export function ConversationQueuePanel(props: {
 					queue_scope: props.queueScope,
 					expected_snapshot_event_seq: submitted.source.snapshot_event_seq,
 					target_command_id: submitted.source.command_id,
-					input_content: draftToQueueEditInput(submitted.draft),
+					input_content: draftToQueueEditInput(submitted.draft, props.allowAttachments),
 				}),
 			() => editorState.cell.clearIfRevision(revision, undefined),
 		);
@@ -742,7 +743,7 @@ export function ConversationQueuePanel(props: {
 						<span className="muted" role="status">Sent · Updating…</span>
 					</ConversationQueueRow>
 				))}
-				<PendingSendQueue canManage={props.canManage} sessionId={props.sessionId} queueScope={props.queueScope} jobs={localJobs} controller={delivery.controller} offset={pendingInputs.length + Math.max(0, normalizedCount - hiddenNormalized) + retainedInputs.length} paused={session?.status !== "running"} />
+				<PendingSendQueue allowAttachments={props.allowAttachments} canManage={props.canManage} sessionId={props.sessionId} queueScope={props.queueScope} jobs={localJobs} controller={delivery.controller} offset={pendingInputs.length + Math.max(0, normalizedCount - hiddenNormalized) + retainedInputs.length} paused={session?.status !== "running"} />
 			</ol>
 			{props.readOnlyQueue?.hasMore ? <p className="muted">More retained inputs are outside this conversation page.</p> : null}
 			{lastPage?.page.has_more ? (
@@ -764,7 +765,7 @@ export function ConversationQueuePanel(props: {
 					}}
 				>
 					<strong>Edit queued input</strong>
-					<OrderedInputEditor
+					<OrderedInputEditor draftScope={props.queueScope} allowAttachments={props.allowAttachments} sessionId={props.sessionId}
 						value={editor.draft}
 						externalUploads
 						onChange={(draft) => {
@@ -817,7 +818,7 @@ export function ConversationQueuePanel(props: {
 							disabled={
 								disabled ||
 								!canReviewEdit ||
-								!inputDraftSummary(editor.draft).ready ||
+								!inputDraftSummary(editor.draft, undefined, props.allowAttachments).ready ||
 								editor.source.snapshot_event_seq !== data?.snapshot_event_seq
 							}
 						>

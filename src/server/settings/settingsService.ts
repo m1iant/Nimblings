@@ -1,3 +1,4 @@
+import { readAttachmentSweepStatus, resolveAttachmentRetention } from "../../config";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	closeSync,
@@ -607,6 +608,8 @@ export async function createSettingsService(
 		const layers = await readLayeredConfig(readInput);
 		const effective = resolvedSettingsValues(layers.value);
 		const globalEffective = resolvedSettingsValues(layers.globalValue);
+		const attachmentRetention = resolveAttachmentRetention(layers.globalValue.attachments);
+		const sweep = paths.workspaceIndexHome ? await readAttachmentSweepStatus(paths.workspaceIndexHome) : undefined;
 		const defaults = resolvedSettingsValues({});
 		const providerCatalog = await buildProviderCatalog(effective, forceRefresh);
 		const dynamicProviderOptions = [
@@ -750,6 +753,8 @@ export async function createSettingsService(
 		});
 		return {
 			status: "ok",
+			attachment_retention: attachmentRetention,
+			...(sweep ? { attachment_sweep: sweep } : {}),
 			skill_paths: resolveDefaultSkillPaths({
 				projectRoot,
 				userHome: input.userHome,
@@ -957,6 +962,8 @@ export async function createSettingsService(
 				(candidate) => candidate.key === change.key,
 			);
 			if (!field) throw new SettingsServiceError(400, "Unknown settings field.");
+			if (field.section === "attachments" && scope !== "global")
+				throw new SettingsServiceError(400, "Attachment retention can only be changed in Global settings.");
 			let value: unknown = change.value;
 			if (change.reset !== true && field.type === "mcp_servers") {
 				try { value = decodeMcpServersEdit(change.value, getField(updated, field.key)); }

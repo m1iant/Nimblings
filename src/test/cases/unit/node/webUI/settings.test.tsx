@@ -2,7 +2,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsReadDTO, SettingsFieldDTO } from "../../../../../server/settings/settingsContracts";
-import { AppearanceSettings, McpRuntimeStatus, SettingsPage } from "../../../../../webUI/settings/pageSettings";
+import { AttachmentPolicyNote, AppearanceSettings, McpRuntimeStatus, SettingsPage } from "../../../../../webUI/settings/pageSettings";
 import { SettingsField } from "../../../../../webUI/settings/settingsFields";
 import { McpSettingsField } from "../../../../../webUI/settings/settingsMcp";
 import { fieldInput, inheritedDisplayValue, prepareSettingsChanges, type SettingDraft } from "../../../../../webUI/settings/settingsDraft";
@@ -704,4 +704,14 @@ describe("McpSettingsField local override isolation", () => {
 		expect(JSON.stringify(changes)).not.toContain("personal_local_only");
 		expect(savedServers[0]?.transport.headers?.Authorization).toBe("");
 	});
+});
+
+it("shows the effective short TTL separately from global configuration", () => {
+	const html = renderToStaticMarkup(createElement(AttachmentPolicyNote, { scope: "global", data: {
+		...cleanSettings, attachment_retention: { large_file_threshold_bytes: 1048576, large_file_ttl_ms: 70000,
+			retention_overridden: true, threshold_overridden: false },
+	} }));
+	expect(html).toContain("1 MiB");
+	expect(html).toContain("70 seconds");
+	expect(html).toContain("environment variable overrides the retention period");
 });

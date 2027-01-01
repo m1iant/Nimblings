@@ -1,3 +1,4 @@
+import { randomUuid } from "./randomUuid";
 import type { CommandResultDTO, JsonValue } from "../../core";
 import type { TeammateDefaultAbilityRequest, TeammateDefinition } from "../../config";
 import {
@@ -587,11 +588,7 @@ function requestedBy(
 }
 
 export function createClientCommandId(): string {
-	const crypto = globalThis.crypto;
-	if (!crypto?.randomUUID) {
-		throw new Error("Web Crypto randomUUID is required for Command identity.");
-	}
-	return `client_command_web_${crypto.randomUUID()}`;
+	return `client_command_web_${randomUuid()}`;
 }
 
 function isCommandResultDTO(value: unknown): value is CommandResultDTO {

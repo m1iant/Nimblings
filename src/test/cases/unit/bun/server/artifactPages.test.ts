@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, renameSync, writeFileSync } from "node:fs";
+import { readSync, closeSync, fstatSync, renameSync, writeFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -7,7 +7,7 @@ import {
 	getArtifactDetailRoute,
 	readOperationDetail,
 } from "../../../../../server";
-import { prepareArtifactContentResponse } from "../../../../../server/http/artifactContentResponse";
+import { prepareArtifactContentResponse, prepareArtifactContentResponseAsync } from "../../../../../server/http/artifactContentResponse";
 import {
 	ARTIFACT_CONTENT_RANGE_MAX_BYTES,
 	createStorageToolInvocationPersistence,
@@ -276,8 +276,8 @@ describe("Artifact AppServer detail and content preparation", () => {
 			expect(fstatSync(prepared.file_descriptor).size).toBe(bytes.byteLength);
 			expect(prepared.headers).toMatchObject({
 				"content-length": String(bytes.byteLength),
-				"content-type": "image/png",
-				"content-disposition": 'inline; filename="artifact.png"',
+				"content-type": "application/octet-stream",
+				"content-disposition": 'attachment; filename="artifact.bin"',
 			});
 			expect(prepared.headers).not.toHaveProperty("content-range");
 		} finally {
@@ -397,10 +397,10 @@ describe("Artifact AppServer detail and content preparation", () => {
 				),
 			);
 			expect(content).toMatchObject({
-				statusCode: 500,
+				statusCode: 410,
 				body: {
-					status: "stored_fact_error",
-					code: "artifact_stored_fact_invalid",
+					status: "gone",
+					code: "attachment_content_missing",
 				},
 			});
 			expect(JSON.stringify({ detail, content })).not.toContain(record.storage_path);
@@ -430,3 +430,31 @@ function jsonBody(
 		body: JSON.parse(response.response.body) as Record<string, unknown>,
 	};
 }
+
+it("verifies full downloads after the transaction and hands off the same descriptor", async () => {
+	const db = await openTempSessionDb();
+	const bytes = Buffer.alloc(2*1024*1024,65);
+	const {artifact_id:id} = publishTestArtifact(db,{artifact_kind:"user_input_file", mime:"application/octet-stream",bytes,storage_preference:"file"});
+	const path = getArtifactSync(db,id)!.storage_path!;
+	const get = (signal?:AbortSignal) => prepareArtifactContentResponseAsync(context(db),id,undefined,undefined,false,signal);
+	const pending = get();
+	expect(Reflect.get(db.sqlite,"inTransaction")).toBe(false);
+	const valid = await pending;
+	if (valid.kind !== "file") throw new Error(JSON.stringify(valid));
+	try {
+		renameSync(path,path+".old");
+		writeFileSync(path,Buffer.alloc(bytes.length));
+		expect(fstatSync(valid.file_descriptor).size).toBe(bytes.length);
+		const first = Buffer.alloc(1);
+		readSync(valid.file_descriptor,first,0,1,0);
+		expect(first[0]).toBe(65);
+		expect(await get()).toMatchObject({response:{statusCode:500}});
+		renameSync(path,path+".bad");
+		expect(await get()).toMatchObject({response:{statusCode:410}});
+		renameSync(path+".old",path);
+		const controller = new AbortController();
+		const abort = get(controller.signal);
+		controller.abort();
+		await expect(abort).rejects.toMatchObject({name:"AbortError"});
+	} finally { closeSync(valid.file_descriptor); }
+});

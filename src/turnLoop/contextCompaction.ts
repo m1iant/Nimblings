@@ -92,9 +92,9 @@ export function contextItemIds(item: ModelInputItem): string[] {
 }
 
 /** Whether a request (after the final model selection) fits its model's input budget as it is. */
-export function requestFitsBudget(request: ModelRequest, calibration: (model: ModelRequest["model"]) => { calibration?: number }): boolean {
+export function requestFitsBudget(request: ModelRequest, calibration: (model: ModelRequest["model"]) => { calibration?: number }, imageMissing?: import("../core").InputImageResolver["imageMissing"]): boolean {
 	try {
-		fitModelRequestToBudget(request, calibration(request.model));
+		fitModelRequestToBudget(request, { ...calibration(request.model), imageMissing });
 		return true;
 	} catch (error) {
 		if (error instanceof ModelContextBudgetError) return false;
@@ -115,8 +115,8 @@ const MIN_HISTORY_SHARE_OF_THRESHOLD = 0.1;
  * instructions, tools and current input alone fill most of the window, summarising a little history would only
  * spend a call and move the cached prefix. The budget check is separate: a request that does not fit always compacts.
  */
-export function compactionWorthwhile(request: ModelRequest, thresholdTokens: number): boolean {
-	const history = request.input.reduce((sum, item) => summarisable(item) ? sum + estimateContextItemTokens(item) : sum, 0);
+export function compactionWorthwhile(request: ModelRequest, thresholdTokens: number, imageMissing?: import("../core").InputImageResolver["imageMissing"]): boolean {
+	const history = request.input.reduce((sum, item) => summarisable(item) ? sum + estimateContextItemTokens(item, imageMissing) : sum, 0);
 	return history >= Math.ceil(thresholdTokens * MIN_HISTORY_SHARE_OF_THRESHOLD);
 }
 

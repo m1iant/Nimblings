@@ -34,6 +34,7 @@ export type TurnSteerDTO = TurnSteerSummaryDTO & {
 	created_at: string;
 	parts: ConversationInputDisplayPart[];
 	images: {
+		filename?: string;
 		source_item_id: string;
 		part_ordinal: number;
 		artifact_id: string;

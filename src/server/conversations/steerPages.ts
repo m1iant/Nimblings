@@ -176,7 +176,7 @@ export function getConversationSteersRoute(
 							client_command_id: command.client_command_id,
 							conversation_id: params.conversationId,
 							created_at: command.created_at,
-							parts: conversationInputDisplayParts(context.sessionId, parts),
+							parts: conversationInputDisplayParts(context.sessionId, context.db, parts),
 							images: parts.flatMap((part) =>
 								part.type === "image"
 									? [
@@ -185,6 +185,7 @@ export function getConversationSteersRoute(
 												part_ordinal: part.part_ordinal,
 												artifact_id: part.artifact_id,
 												sha256: part.sha256,
+												...(part.filename ? { filename: part.filename } : {}),
 												size_bytes: part.size_bytes,
 											},
 										]

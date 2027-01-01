@@ -1,3 +1,4 @@
+import type { PreparedArtifactFile } from "./preparedArtifactFile";
 import { randomUUID } from "node:crypto";
 import {
 	closeSync,
@@ -66,30 +67,32 @@ const stagedArtifactsByLifecycle = new WeakMap<
 export function persistArtifactRecordForNormalizedOwnerInTx(
 	tx: StorageTransaction,
 	input: PutArtifactInput,
+	prepared?: PreparedArtifactFile,
 ): ArtifactRecord {
 	const artifactId = input.artifact_id ?? newStorageId("artifact");
 	assertNormalizedArtifactId(artifactId);
-	if ((input.text === undefined) === (input.bytes === undefined)) {
+	if ([input.text, input.bytes, prepared].filter(value => value !== undefined).length !== 1) {
 		throw new Error(
-			"Artifact input must provide exactly one of text or bytes.",
+			"Artifact input must provide exactly one content source.",
 		);
 	}
 	if (!input.artifact_kind.trim())
 		throw new Error("Artifact kind is required.");
 	if (!input.mime.trim()) throw new Error("Artifact MIME is required.");
 
-	const bytes =
-		input.bytes === undefined
-			? asUtf8Bytes(input.text as string)
-			: Uint8Array.from(input.bytes);
-	const sha256 = sha256Hex(bytes);
-	const storageKind =
+	const bytes = prepared ? undefined : input.bytes === undefined
+		? asUtf8Bytes(input.text as string)
+		: Uint8Array.from(input.bytes);
+	const sha256 = prepared?.sha256 ?? sha256Hex(bytes!);
+	const size = prepared?.size_bytes ?? bytes!.byteLength;
+	const storageKind = prepared !== undefined ||
 		input.storage_preference === "file" ||
-		bytes.byteLength > ARTIFACT_FILE_THRESHOLD_BYTES
+		size > ARTIFACT_FILE_THRESHOLD_BYTES
 			? "file"
 			: "inline";
 	const existing = getArtifactSync(tx, artifactId);
 	if (existing) {
+		if (!bytes) throw new Error("Prepared upload already published.");
 		if (input.artifact_id === undefined) {
 			throw new Error(`Generated Artifact identity collision ${artifactId}.`);
 		}
@@ -103,8 +106,20 @@ export function persistArtifactRecordForNormalizedOwnerInTx(
 	}
 	const storagePath =
 		storageKind === "file" ? resolveArtifactPath(tx, artifactId) : undefined;
-	if (storagePath)
-		stageArtifactFile(tx, artifactId, storagePath, bytes, sha256);
+	if (storagePath && prepared) {
+		if (!getStorageTransactionAuthority(tx) || !tx.registerTransactionHooks) throw new Error("Missing transaction lifecycle.");
+		const directory = dirname(storagePath);
+		tx.registerTransactionHooks({
+			before_commit() {
+				mkdirSync(directory, { recursive: true });
+				injectArtifactStoreFailure(tx, "before_rename");
+				prepared.move(storagePath);
+				syncDirectory(tx, directory);
+				injectArtifactStoreFailure(tx, "after_rename_before_sql_commit");
+			},
+			after_rollback: () => prepared.rollback(),
+		});
+	} else if (storagePath && bytes) stageArtifactFile(tx, artifactId, storagePath, bytes, sha256);
 
 	try {
 		injectArtifactStoreFailure(tx, "before_sql_insert");
@@ -122,10 +137,10 @@ export function persistArtifactRecordForNormalizedOwnerInTx(
 				artifact_id: artifactId,
 				artifact_kind: input.artifact_kind,
 				mime: input.mime,
-				size_bytes: bytes.byteLength,
+				size_bytes: size,
 				sha256,
 				storage_kind: storageKind,
-				inline_bytes: storageKind === "inline" ? bytes : null,
+				inline_bytes: storageKind === "inline" ? bytes! : null,
 				storage_path: storagePath ?? null,
 				created_at: input.created_at ?? nowIso(),
 			});

@@ -9,7 +9,7 @@ import type {
 	ToolResult,
 } from "../../tools";
 import { linkNormalizedArtifactInTx } from "./artifactLinkFactOwner";
-import { getArtifactSync, readArtifactBytesSync } from "./artifactStore";
+import { createToolAttachmentAccess } from "./accessibleArtifactContent";
 import {
 	transitionOperationRunningInTx,
 } from "./operationWriter";
@@ -261,7 +261,8 @@ function nonemptyString(value: JsonValue | undefined): string | undefined {
 
 class StorageToolInvocationPersistence implements ToolInvocationPersistence {
 	readonly supportsDeferredCompletion = true as const;
-	constructor(private readonly input: StorageToolInvocationPersistenceInput) {}
+	readonly attachments;
+	constructor(private readonly input: StorageToolInvocationPersistenceInput) { this.attachments = createToolAttachmentAccess(input.db); }
 
 	allocateIds(
 		input: Parameters<ToolInvocationPersistence["allocateIds"]>[0],
@@ -336,11 +337,10 @@ class StorageToolInvocationPersistence implements ToolInvocationPersistence {
 		return db.transactionImmediate ? db.transactionImmediate(publish) : db.transaction(publish);
 	}
 
-	readArtifact(artifactId: string): ToolArtifactReadResult | null {
-		const record = getArtifactSync(this.input.db, artifactId);
+	async readArtifact(artifactId: string): Promise<ToolArtifactReadResult | null> {
+		const record = this.attachments.resolve(artifactId);
 		if (!record) return null;
-		const bytes = readArtifactBytesSync(this.input.db, artifactId);
-		if (!bytes) return null;
+		const bytes = await this.attachments.readBytes(artifactId, 20 * 1024 * 1024);
 		return {
 			artifact_id: record.artifact_id,
 			artifact_kind: record.artifact_kind,

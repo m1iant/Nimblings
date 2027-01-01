@@ -1,3 +1,4 @@
+import { OpenWorkspaceFilesLink } from "../components/openWorkspaceFilesLink";
 import { openReopenItemCount } from "./reopenReport";
 import type { SessionReopenReportsDTO } from "../../server";
 import { RelativeTime } from "../components/relativeTime";
@@ -127,6 +128,7 @@ export function SessionPicker(props: {
 						</div>
 					</div>
 					<div className="start-topbar-actions">
+						<OpenWorkspaceFilesLink />
 						{props.onBack ? (
 							<button
 								type="button"

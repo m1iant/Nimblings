@@ -1,3 +1,5 @@
+import type { UploadSource } from "../../files/folderUploadSource";
+import { uploadConversationFile, type InputFileUploadDTO } from "./conversationInputFileClient";
 import type {
 	QueueEditDTO,
 	QueueEditImageDTO,
@@ -18,8 +20,8 @@ import { createClientCommandId } from "../../data/commandClient";
 import type { InputImageUploadDTO } from "./conversationInputImageClient";
 import { conversationTransportFailure } from "./conversationInputTransport";
 
-type UploadOutcome =
-	| { ok: true; value: InputImageUploadDTO }
+type UploadOutcome<T = InputImageUploadDTO> =
+	| { ok: true; value: T }
 	| { ok: false; error: string };
 export type DraftTextPart = { type: "text"; id: string; text: string };
 export type DraftImagePart = {
@@ -42,13 +44,42 @@ export type DraftImagePart = {
 	  ))
 );
 export type DraftReportPart = TransportRestartReportPart & { id: string; title: string; openCount: number; preview: string };
-export type InputDraftPart = DraftTextPart | DraftImagePart | DraftReportPart;
+export type DraftRetainedFilePart = {
+	type: "file";
+	id: string;
+	source: "retained";
+	file: NonNullable<QueueEditDTO["files"]>[number];
+};
+type FileOutcome = UploadOutcome<InputFileUploadDTO>;
+export type DraftFilePart = DraftRetainedFilePart | ({ type: "file"; id: string } & (
+	| { source: "staged"; status: "ready"; uploaded: InputFileUploadDTO }
+	| ({ source: "upload"; file: UploadSource } & (
+		| { status: "uploading"; request: Promise<FileOutcome>; controller: AbortController; progress: EventTarget; bytes: () => number }
+		| { status: "ready"; uploaded: InputFileUploadDTO }
+		| { status: "error"; error: string }
+	))
+));
+
+export function beginDraftFileUpload(file: UploadSource, sessionId: string, draftScope?: string): DraftFilePart {
+	const controller = new AbortController(), progress = new EventTarget();
+	let bytes = 0;
+	const report = (value:number) => { bytes = value; progress.dispatchEvent(new Event("progress")); };
+	const request = uploadConversationFile({ sessionId, draftScope, file, signal: controller.signal,
+		onQueued: () => report(-1), onStart: () => report(0), onProgress: report,
+	}).then<FileOutcome, FileOutcome>(value => ({ ok: true, value }),
+		error => ({ ok: false, error: error instanceof Error ? error.message : "File upload failed." }));
+	return { type: "file", source: "upload", file, id: createClientCommandId(), status: "uploading",
+		controller, progress, bytes: () => bytes, request };
+}
+
+export type InputDraftPart = DraftFilePart | DraftTextPart | DraftImagePart | DraftReportPart;
 /** Ephemeral browser state, including File/upload promises. Never persist or serialize. */
 export type InputDraft = { id: string; parts: InputDraftPart[]; captainPendingTurn?: CaptainPendingTurnChoice; reportBoundarySampled?: boolean };
 export type InputDraftCursor = { partId: string; start: number; end: number };
 export type InputDraftSummary = {
 	text: string;
 	imageCount: number;
+	optimisticText: string;
 	empty: boolean;
 	ready: boolean;
 	error?: string;
@@ -84,6 +115,12 @@ export function inputDraftFromQueueEdit(dto: QueueEditDTO): InputDraft {
 		id: createClientCommandId(),
 		parts: content.parts.map((part): InputDraftPart => {
 			if (part.type === "text") return textPart(part.text);
+			if (part.type === "retained_file") {
+				const file = dto.files?.find(f => f.source_item_id === dto.input_item_id &&
+					f.source_item_id === part.source_item_id && f.part_ordinal === part.part_ordinal && f.artifact_id === part.artifact_id);
+				if (!file) throw new Error("Reload the queued file before editing.");
+				return { type: "file", source: "retained", id: createClientCommandId(), file };
+			}
 			if (part.type !== "retained_image")
 				throw new Error("Reload the full queued input before editing.");
 			const image = dto.images.find(
@@ -107,6 +144,7 @@ export function inputDraftFromQueueEdit(dto: QueueEditDTO): InputDraft {
 export function inputDraftSummary(
 	draft: InputDraft,
 	now = Date.now(),
+	allowAttachments = true,
 ): InputDraftSummary {
 	const images = draft.parts.filter(
 		(part): part is DraftImagePart => part.type === "image",
@@ -117,9 +155,12 @@ export function inputDraftSummary(
 	);
 	const text = texts.map((part) => part.text).join("\n");
 	const reports = draft.parts.filter(part => part.type === "restart_report");
- const empty = images.length === 0 && !reports.length && !text.trim();
+	const files = draft.parts.filter(part => part.type === "file");
+	const empty = files.length === 0 && images.length === 0 && !reports.length && !text.trim();
 	let error: string | undefined;
-	if (images.length > limits.maxInputImages)
+	if (!allowAttachments && (images.length || files.length))
+		error = "Nimblings cannot receive attachments. Remove images and files to send the text.";
+	else if (images.length > limits.maxInputImages)
 		error = "Use at most five images per input.";
 	else if (
 		images.reduce(
@@ -134,15 +175,15 @@ export function inputDraftSummary(
 		) > limits.maxInputImageBytes
 	)
 		error = "Images together must be no larger than 50 MiB.";
-	else if (images.length + texts.length + reports.length > limits.maxParts)
-		error = "This input has too many text and image parts.";
+	else if (images.length + files.length + texts.length + reports.length > limits.maxParts)
+		error = "This input has too many parts.";
 	else if (new TextEncoder().encode(text).byteLength > limits.maxTextBytes)
 		error = "Input text must be no larger than 256 KiB.";
-	for (const part of images) {
+	for (const part of [...images, ...files]) {
 		if (error || part.source === "retained") continue;
 		if (part.source === "staged") {
 			if (Date.parse(part.uploaded.expires_at) <= now)
-				error = "An image upload expired. Remove it and select it again.";
+				error = "An attachment upload expired. Remove it and select it again.";
 			continue;
 		}
 		if (part.status === "error") error = part.error;
@@ -150,32 +191,41 @@ export function inputDraftSummary(
 			part.status === "ready" &&
 			Date.parse(part.uploaded.expires_at) <= now
 		)
-			error = "An image upload expired. Retry its upload or select it again.";
+			error = "An attachment upload expired. Remove it and select it again.";
 	}
 	return {
 		text,
 		imageCount: images.length,
+		optimisticText: text || (reports.length ? "Reopen report" : files.length && !images.length ? "File attachment" : "Image attachment"),
 		empty,
 		ready:
 			!empty &&
 			!error &&
-			images.every((p) => p.source === "retained" || p.status === "ready"),
+			[...images, ...files].every((p) => p.source === "retained" || p.status === "ready"),
 		...(error ? { error } : {}),
 	};
 }
-function wireParts(draft: InputDraft): (QueueEditContent["parts"][number] | TransportRestartReportPart)[] {
-	const summary = inputDraftSummary(draft);
+function wireParts(draft: InputDraft, allowAttachments: boolean): (QueueEditContent["parts"][number] | TransportRestartReportPart)[] {
+	const summary = inputDraftSummary(draft, undefined, allowAttachments);
 	if (!summary.ready)
 		throw new Error(
 			summary.error ??
 				(summary.empty
-					? "Enter text or select an image."
-					: "Wait for image uploads to finish."),
+					? "Enter text or attach a file."
+					: "Wait for attachment uploads to finish."),
 		);
 	return draft.parts.flatMap((part): (QueueEditContent["parts"][number] | TransportRestartReportPart)[] => {
  if (part.type === "restart_report") return [{ type: part.type, report_ids: part.report_ids, analysis_only: part.analysis_only ?? false }];
 		if (part.type === "text")
 			return part.text.length ? [{ type: "text", text: part.text }] : [];
+		if (part.type === "file") {
+			if (part.source !== "retained") {
+				if (part.status !== "ready") throw new Error("Wait for file uploads to finish.");
+				return [{ type: "file", artifact_id: part.uploaded.artifact_id, upload_token: part.uploaded.upload_token }];
+			}
+			const { artifact_id, source_item_id, part_ordinal } = part.file;
+			return [{ type: "retained_file", artifact_id, source_item_id, part_ordinal }];
+		}
 		if (part.source === "retained")
 			return [
 				{
@@ -187,7 +237,7 @@ function wireParts(draft: InputDraft): (QueueEditContent["parts"][number] | Tran
 				},
 			];
 		if (part.status !== "ready")
-			throw new Error("Wait for image uploads to finish.");
+			throw new Error("Wait for attachment uploads to finish.");
 		return [
 			{
 				type: "image",
@@ -199,21 +249,21 @@ function wireParts(draft: InputDraft): (QueueEditContent["parts"][number] | Tran
 	});
 }
 export function draftToConversationInput(
-	draft: InputDraft,
+	draft: InputDraft, allowAttachments = true,
 ): TransportConversationInput {
 	if (
 		draft.parts.some(
-			(part) => part.type === "image" && part.source === "retained",
+			(part) => (part.type === "file" || part.type === "image") && part.source === "retained",
 		)
 	)
 		throw new Error(
 			"Retained images can only be submitted to this queued input's Edit action.",
 		);
-	return parseTransportConversationInput({ parts: wireParts(draft) });
+	return parseTransportConversationInput({ parts: wireParts(draft, allowAttachments) });
 }
-export function draftToQueueEditInput(draft: InputDraft): QueueEditContent {
+export function draftToQueueEditInput(draft: InputDraft, allowAttachments = true): QueueEditContent {
 	if (draft.parts.some(part => part.type === "restart_report")) throw new Error("A sent report cannot be edited. Send a new report instead.");
- return parseQueueEditContent({ parts: wireParts(draft) });
+ return parseQueueEditContent({ parts: wireParts(draft, allowAttachments) });
 }
 export function updateDraftText(
 	draft: InputDraft,
@@ -229,7 +279,7 @@ export function updateDraftText(
 }
 export function insertDraftImages(
 	draft: InputDraft,
-	images: DraftImagePart[],
+	images: (DraftImagePart | DraftFilePart)[],
 	cursor?: InputDraftCursor,
 ): InputDraft {
 	let index = draft.parts.findIndex(
@@ -268,7 +318,7 @@ export function removeDraftImageWithCursor(
 	id: string,
 ): { draft: InputDraft; focus?: DraftFocusTarget } {
 	const index = draft.parts.findIndex(
-		(part) => part.id === id && part.type === "image",
+		(part) => part.id === id && (part.type === "image" || part.type === "file"),
 	);
 	if (index < 0) return { draft };
 	const before = draft.parts[index - 1];
@@ -293,7 +343,7 @@ export function removeDraftImageWithCursor(
 	const next = withTextSlots({
 		...draft,
 		parts: draft.parts.filter(
-			(part) => part.id !== id || part.type !== "image",
+			(part) => part.id !== id || (part.type !== "image" && part.type !== "file"),
 		),
 	});
 	const fallback =
@@ -314,7 +364,7 @@ export function moveDraftImage(
 	direction: -1 | 1,
 ): InputDraft {
 	const parts = [...draft.parts];
-	const index = parts.findIndex((p) => p.id === id && p.type === "image");
+	const index = parts.findIndex((p) => p.id === id && (p.type === "image" || p.type === "file"));
 	const neighbor = imageMoveTarget(draft, id, direction);
 	if (neighbor < 0) return draft;
 	const [part] = parts.splice(index, 1);
@@ -328,7 +378,7 @@ function imageMoveTarget(
 	direction: -1 | 1,
 ): number {
 	const index = draft.parts.findIndex(
-		(part) => part.id === id && part.type === "image",
+		(part) => part.id === id && (part.type === "image" || part.type === "file"),
 	);
 	if (index < 0) return -1;
 	let neighbor = index + direction;
@@ -382,6 +432,23 @@ export function beginDraftImageUpload(
 	return { ...base, status: "uploading", request };
 }
 /** The exact pending request is shared across editor remounts; never stage twice automatically. */
+export function watchDraftUpload(part: InputDraftPart, seen?: WeakSet<Promise<unknown>>): { request: Promise<unknown>; settle: Promise<(draft: InputDraft) => InputDraft> } | undefined {
+	if ((part.type !== "image" && part.type !== "file") || part.source !== "upload" || part.status !== "uploading") return;
+	if (seen?.has(part.request)) return;
+	seen?.add(part.request);
+	if (part.type === "image") {
+		const request = part.request;
+		return { request, settle: request.then(result => draft => settleDraftImageUpload(draft, part.id, request, result)) };
+	}
+	return { request: part.request, settle: part.request.then(result => draft => {
+		if (!draft.parts.includes(part)) return draft;
+		const base = { id: part.id, type: part.type, source: part.source, file: part.file };
+		const next: DraftFilePart = result.ok ? { ...base, status: "ready", uploaded: result.value }
+			: { ...base, status: "error", error: result.error };
+		return { ...draft, parts: draft.parts.map(p => p === part ? next : p) };
+	}) };
+}
+
 export function settleDraftImageUpload(
 	draft: InputDraft,
 	partId: string,

@@ -1,3 +1,4 @@
+import { OpenWorkspaceFilesLink } from "./components/openWorkspaceFilesLink";
 import { readQueryFn } from "./data/readQueryAttempt";
 import { reopenReportTab } from "./sessions/reopenReport";
 import "./navigation/tabAttention";
@@ -289,6 +290,7 @@ export function App() {
 				{selection.kind === "starting" ? (
 					<div className="session-browser"><div className="session-browser-inner">
 						<header className="session-browser-header"><div className="session-browser-title"><NimblingsLogo size={48} /><h1>Nimblings</h1></div>
+							<OpenWorkspaceFilesLink />
 							<button type="button" className="text-button" onClick={newConversation}><Plus size={16} /> New conversation</button>
 							<button type="button" className="text-button" onClick={showHistory}><History size={16} /> Session history</button>
 							<button type="button" className="text-button" onClick={() => setTeammatesOpen(true)}><Users size={16} /> Teammates</button>
@@ -853,9 +855,12 @@ export function SessionWorkspace(props: {
 			<aside className="left-panel">
 				<div className="panel-header workspace-header">
 					<div className="workspace-brand-row">
-						<NimblingsLogo size={42} />
+						<NimblingsLogo size={48} />
 						<div className="workspace-brand-meta">
-							<div className="workspace-brand-name">Nimblings</div>
+							<div className="workspace-brand-top">
+								<div className="workspace-brand-name">Nimblings</div>
+								<OpenWorkspaceFilesLink sessionId={props.sessionId} />
+							</div>
 							<div className="panel-actions workspace-toolbar">
 								<button
 									type="button"

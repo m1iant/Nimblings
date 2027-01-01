@@ -262,7 +262,27 @@ export const APP_SERVER_HTTP_BINARY_ROUTE_CATALOG = [
 		pattern: ["sessions", param("sessionId"), "input-images"],
 		samplePath: `${sampleSession()}/input-images`,
 	} as const,
-	binaryRoute(
+	{
+		surface: "binary", route: "input_upload_init", methods: ["POST"],
+		methodError: { kind: "scoped", scope: "mutation" }, maxBodyBytes: 4096,
+		pattern: ["sessions", param("sessionId"), "input-uploads"],
+		samplePath: sampleSession() + "/input-uploads",
+	} as const,
+	{
+		surface: "binary", route: "input_upload_part", methods: ["HEAD", "GET", "PATCH", "DELETE"],
+		methodError: { kind: "scoped", scope: "mutation" }, maxBodyBytes: 4194304,
+		pattern: ["sessions", param("sessionId"), "input-uploads", param("uploadId")],
+		samplePath: sampleSession() + "/input-uploads/upload_1",
+	} as const,
+	{
+		surface: "binary", route: "input_upload_complete", methods: ["POST"],
+		methodError: { kind: "scoped", scope: "mutation" }, maxBodyBytes: 0,
+		pattern: ["sessions", param("sessionId"), "input-uploads", param("uploadId"), "complete"],
+		samplePath: sampleSession() + "/input-uploads/upload_1/complete",
+	} as const,
+	binaryRoute("attachment_archive", ["sessions", param("sessionId"), "messages", param("itemId"), "attachments.zip"],
+		`${sampleSession()}/messages/item_1/attachments.zip`),
+	{ ...binaryRoute(
 		"artifact_content",
 		[
 			"sessions",
@@ -272,7 +292,7 @@ export const APP_SERVER_HTTP_BINARY_ROUTE_CATALOG = [
 			"content",
 		],
 		`${sampleSession()}/artifacts/artifact_1/content`,
-	),
+	), methods: ["GET", "HEAD"] } as const,
 ] satisfies readonly AppServerHttpRouteDescriptor[];
 
 export const APP_SERVER_HTTP_AGENT_MUTATION_ROUTE_CATALOG = mutationDomain("agent", [

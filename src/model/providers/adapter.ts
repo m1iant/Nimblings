@@ -50,7 +50,7 @@ export type ModelProviderAdapter = {
 	id: string;
 	capabilities(selection: ModelProviderRef): ModelCapabilities;
 	/** Pure metadata/wire-size validation before image resolution and ModelCall start. */
-	validateRequest?(request: ModelRequest): void;
+	validateRequest?(request: ModelRequest, resolvedImages?: ResolvedModelImages): void;
 	stream(input: AdapterStreamInput): AsyncIterable<ModelStreamEvent>;
 };
 

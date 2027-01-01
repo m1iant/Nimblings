@@ -4476,6 +4476,383 @@
       "body": "{\"status\":\"invalid_request\",\"code\":\"INPUT_IMAGE_INVALID\",\"message\":\"Select a PNG, JPEG, or WebP image.\"}"
     }
   },
+  "binary:input_upload_init": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"GET\",\"path\":\"/sessions/session_app_server/input-uploads\",\"allowed_methods\":[\"POST\"],\"message\":\"Method GET is not supported by AppServer mutation route /sessions/session_app_server/input-uploads.\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 2,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_invalid\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/input-uploads\",\"allowed_methods\":[\"POST\"],\"message\":\"Method PATCH is not supported by AppServer mutation route /sessions/session_app_server/input-uploads.\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/input-uploads\",\"allowed_methods\":[\"POST\"],\"message\":\"Method DELETE is not supported by AppServer mutation route /sessions/session_app_server/input-uploads.\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/input-uploads\",\"allowed_methods\":[\"POST\"],\"message\":\"Method PUT is not supported by AppServer mutation route /sessions/session_app_server/input-uploads.\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/input-uploads\",\"allowed_methods\":[\"POST\"],\"message\":\"Method OPTIONS is not supported by AppServer mutation route /sessions/session_app_server/input-uploads.\"}"
+    },
+    "wrong-session": {
+      "method": "POST",
+      "path": "/sessions/session_missing/input-uploads",
+      "requestBytes": 2,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"not_found\",\"session_id\":\"session_missing\"}"
+    },
+    "unknown-query": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads?unknown_field=1",
+      "requestBytes": 2,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"input_upload_invalid\"}"
+    },
+    "limit-plus-one": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads",
+      "requestBytes": 4097,
+      "status": 413,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"payload_too_large\",\"message\":\"Request body exceeds 4096 bytes.\"}"
+    },
+    "trailing-slash": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads/",
+      "requestBytes": 2,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_invalid\"}"
+    }
+  },
+  "binary:input_upload_part": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_not_found\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"POST\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1\",\"allowed_methods\":[\"HEAD\",\"GET\",\"PATCH\",\"DELETE\"],\"message\":\"Method POST is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1.\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 2,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"input_upload_invalid\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 2,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_not_found\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1\",\"allowed_methods\":[\"HEAD\",\"GET\",\"PATCH\",\"DELETE\"],\"message\":\"Method PUT is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1.\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/sessions/session_app_server/input-uploads/upload_1",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1\",\"allowed_methods\":[\"HEAD\",\"GET\",\"PATCH\",\"DELETE\"],\"message\":\"Method OPTIONS is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1.\"}"
+    },
+    "wrong-session": {
+      "method": "HEAD",
+      "path": "/sessions/session_missing/input-uploads/upload_1",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "unknown-query": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/input-uploads/upload_1?unknown_field=1",
+      "requestBytes": 0,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "trailing-slash": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    }
+  },
+  "binary:input_upload_complete": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"GET\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1/complete\",\"allowed_methods\":[\"POST\"],\"message\":\"Method GET is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1/complete.\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_not_found\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1/complete\",\"allowed_methods\":[\"POST\"],\"message\":\"Method PATCH is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1/complete.\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1/complete\",\"allowed_methods\":[\"POST\"],\"message\":\"Method DELETE is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1/complete.\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1/complete\",\"allowed_methods\":[\"POST\"],\"message\":\"Method PUT is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1/complete.\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/input-uploads/upload_1/complete\",\"allowed_methods\":[\"POST\"],\"message\":\"Method OPTIONS is not supported by AppServer mutation route /sessions/session_app_server/input-uploads/upload_1/complete.\"}"
+    },
+    "wrong-session": {
+      "method": "POST",
+      "path": "/sessions/session_missing/input-uploads/upload_1/complete",
+      "requestBytes": 2,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"not_found\",\"session_id\":\"session_missing\"}"
+    },
+    "unknown-query": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete?unknown_field=1",
+      "requestBytes": 2,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"input_upload_invalid\"}"
+    },
+    "trailing-slash": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/input-uploads/upload_1/complete/",
+      "requestBytes": 2,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"input_upload_not_found\"}"
+    }
+  },
+  "binary:attachment_archive": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"code\":\"not_found\",\"message\":\"Message attachments not found.\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"POST\",\"path\":\"/sessions/session_app_server/messages/item_1/attachments.zip\",\"allowed_methods\":[\"GET\"],\"message\":\"Method POST is not supported by AppServer read route /sessions/session_app_server/messages/item_1/attachments.zip.\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/messages/item_1/attachments.zip\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PATCH is not supported by AppServer read route /sessions/session_app_server/messages/item_1/attachments.zip.\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/messages/item_1/attachments.zip\",\"allowed_methods\":[\"GET\"],\"message\":\"Method DELETE is not supported by AppServer read route /sessions/session_app_server/messages/item_1/attachments.zip.\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/messages/item_1/attachments.zip\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PUT is not supported by AppServer read route /sessions/session_app_server/messages/item_1/attachments.zip.\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/messages/item_1/attachments.zip\",\"allowed_methods\":[\"GET\"],\"message\":\"Method OPTIONS is not supported by AppServer read route /sessions/session_app_server/messages/item_1/attachments.zip.\"}"
+    },
+    "wrong-session": {
+      "method": "GET",
+      "path": "/sessions/session_missing/messages/item_1/attachments.zip",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"code\":\"not_found\",\"message\":\"Message attachments not found.\"}"
+    },
+    "unknown-query": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip?unknown_field=1",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"code\":\"not_found\",\"message\":\"Message attachments not found.\"}"
+    },
+    "trailing-slash": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/messages/item_1/attachments.zip/",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"code\":\"not_found\",\"message\":\"Message attachments not found.\"}"
+    }
+  },
   "binary:artifact_content": {
     "method:GET": {
       "method": "GET",
@@ -4493,7 +4870,7 @@
       "status": 405,
       "contentType": "application/json",
       "allow": null,
-      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"POST\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\"],\"message\":\"Method POST is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"POST\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\",\"HEAD\"],\"message\":\"Method POST is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
     },
     "method:PATCH": {
       "method": "PATCH",
@@ -4502,7 +4879,7 @@
       "status": 405,
       "contentType": "application/json",
       "allow": null,
-      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PATCH is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\",\"HEAD\"],\"message\":\"Method PATCH is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
     },
     "method:DELETE": {
       "method": "DELETE",
@@ -4511,7 +4888,7 @@
       "status": 405,
       "contentType": "application/json",
       "allow": null,
-      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\"],\"message\":\"Method DELETE is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\",\"HEAD\"],\"message\":\"Method DELETE is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
     },
     "method:PUT": {
       "method": "PUT",
@@ -4520,13 +4897,13 @@
       "status": 405,
       "contentType": "application/json",
       "allow": null,
-      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PUT is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\",\"HEAD\"],\"message\":\"Method PUT is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
     },
     "method:HEAD": {
       "method": "HEAD",
       "path": "/sessions/session_app_server/artifacts/artifact_1/content",
       "requestBytes": 0,
-      "status": 405,
+      "status": 404,
       "contentType": "application/json",
       "allow": null,
       "body": ""
@@ -4538,7 +4915,7 @@
       "status": 405,
       "contentType": "application/json",
       "allow": null,
-      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\"],\"message\":\"Method OPTIONS is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/artifacts/artifact_1/content\",\"allowed_methods\":[\"GET\",\"HEAD\"],\"message\":\"Method OPTIONS is not supported by AppServer read route /sessions/session_app_server/artifacts/artifact_1/content.\"}"
     },
     "wrong-session": {
       "method": "GET",

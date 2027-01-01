@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+	AttachmentContentMissingError, type ModelAttachmentPart,
 	parseModelInputContent,
 	parseToolResultImages,
 	type InputImageResolver,
@@ -20,17 +21,22 @@ import type {
 
 /** Bytes are deliberately held outside enumerable ModelRequest/adapter state. */
 export type ResolvedModelImages = Readonly<{ kind: "resolved_model_images" }>;
-type Resolution = { request: ModelRequest; images: Map<string, Uint8Array> };
+type Resolution = { request: ModelRequest; images: Map<string, Uint8Array>; missing: Set<string>; files: Map<string, "available" | "missing"> };
 const resolutions = new WeakMap<ResolvedModelImages, Resolution>();
-export type ImageEncoder = (part: ModelImagePart) => string;
+export type ImageEncoder = ((part: ModelImagePart) => string) & {
+	status?: (part: ModelAttachmentPart) => "available" | "missing";
+};
+
+export function wireEncoder(input: AdapterStreamInput, encode: ImageEncoder = imageEncoder(input)): ImageEncoder {
+	return Object.assign((part: ModelImagePart) => encode(part), {
+		status: (part: ModelAttachmentPart) => attachmentStatus(input, part),
+	});
+}
 const MAX_REQUEST_IMAGES = 128;
 const MAX_DECODED_REQUEST_BYTES = 256 * 1024 * 1024;
 
-export function assertModelImageInputShape(
-	request: ModelRequest,
-	capabilities: ModelCapabilities,
-): ModelImagePart[] {
-	const images: ModelImagePart[] = [];
+function validatedAttachments(request: ModelRequest): ModelAttachmentPart[] {
+	const attachments: ModelAttachmentPart[] = [];
 	for (const item of request.input) {
 		const toolImages = parseToolResultImages(item.tool_result?.images);
 		if (toolImages.length && (item.kind !== "tool_result" || !item.tool_result?.toolCallId ||
@@ -38,7 +44,7 @@ export function assertModelImageInputShape(
 			toolImages.some((image) => image.source_tool_invocation_id !== item.tool_result?.toolInvocationId ||
 				!item.tool_result.contentRefs?.includes(image.artifact_id))))
 			throw new Error("Tool images must retain their originating native tool result.");
-		images.push(...toolImages);
+		attachments.push(...toolImages);
 		if (item.content === undefined) continue;
 		let parts: ModelInputContentPart[];
 		try {
@@ -52,16 +58,26 @@ export function assertModelImageInputShape(
 			throw new Error("Native tool results cannot contain user input content.");
 		}
 		for (const part of parts) {
-			if (part.type !== "image") continue;
+			if (part.type === "text") continue;
 			if (
 				(item.role_hint !== undefined && item.role_hint !== "user") ||
 				item.layer === "policy_filtered_abilities"
 			) {
 				throw new Error("Image input must remain in a user message.");
 			}
-			images.push(part);
+			attachments.push(part);
 		}
 	}
+	return attachments;
+}
+
+export function assertModelImageInputShape(
+	request: ModelRequest,
+	capabilities: ModelCapabilities,
+	resolvedImages?: ResolvedModelImages,
+): ModelImagePart[] {
+	const images = validatedAttachments(request).filter((part): part is ModelImagePart =>
+		part.type === "image" && attachmentStatus({ request, resolvedImages }, part) === "available");
 	if (!images.length) return images;
 	if (capabilities.image_input !== true) {
 		throw new Error(
@@ -85,23 +101,43 @@ export async function prepareModelInputImages(
 	adapter: ModelProviderAdapter,
 	resolver?: InputImageResolver,
 ): Promise<ResolvedModelImages | undefined> {
-	const parts = assertModelImageInputShape(
-		request,
-		adapter.capabilities(request.model),
-	);
-	adapter.validateRequest?.(request);
-	if (!parts.length) return undefined;
-	if (!resolver)
-		throw new Error("Image input requires a Session-bound image resolver.");
+	const attachments = validatedAttachments(request);
+	if (!attachments.length) {
+		adapter.validateRequest?.(request);
+		return undefined;
+	}
 	const images = new Map<string, Uint8Array>();
+	const missing = new Set<string>();
+	const files: Resolution["files"] = new Map();
+	const handle = Object.freeze({ kind: "resolved_model_images" as const });
+	resolutions.set(handle, { request, images, missing, files });
+	for (const part of attachments) {
+		const key = attachmentResolutionKey(part);
+		if (part.type === "file" && !resolver?.probeAttachment)
+			throw new Error("File input requires a Session-bound attachment probe.");
+		try {
+			const status = await resolver?.probeAttachment?.(Object.freeze(part)) ?? "available";
+			if (part.type === "file") files.set(key, status);
+			else if (status === "missing") missing.add(key);
+		} catch {
+			throw new Error("The accepted attachment could not be verified against its source.");
+		}
+	}
+	const parts = assertModelImageInputShape(request, adapter.capabilities(request.model), handle);
+	adapter.validateRequest?.(request, handle);
+	if (!resolver) throw new Error("Image input requires a Session-bound image resolver.");
 	for (const part of parts) {
-		const key = imageKey(part);
+		const key = attachmentResolutionKey(part);
 		if (images.has(key)) continue;
 		// Resolver exceptions may include source data. Do not expose them as ModelErrors.
 		let resolved: ResolvedInputImage;
 		try {
 			resolved = await resolver(Object.freeze(part));
-		} catch {
+		} catch (error) {
+			if (error instanceof AttachmentContentMissingError) {
+				missing.add(key);
+				continue;
+			}
 			throw new Error(
 				"The accepted image could not be resolved from its source Item.",
 			);
@@ -123,20 +159,25 @@ export async function prepareModelInputImages(
 		}
 		images.set(key, Uint8Array.from(resolved.bytes));
 	}
-	const handle = Object.freeze({ kind: "resolved_model_images" as const });
-	resolutions.set(handle, { request, images });
 	return handle;
 }
 
 export function assertResolvedModelImages(input: AdapterStreamInput): void {
-	const parts = requestImageParts(input.request);
+	const parts = input.request.input.flatMap((item): ModelAttachmentPart[] => [
+		...(item.content?.filter(part => part.type !== "text") ?? []),
+		...(item.tool_result?.images ?? []),
+	]);
 	if (!parts.length) return;
 	const resolution =
 		input.resolvedImages && resolutions.get(input.resolvedImages);
 	if (
 		!resolution ||
 		resolution.request !== input.request ||
-		parts.some((part) => !resolution.images.has(imageKey(part)))
+		parts.some((part) => {
+			const key = attachmentResolutionKey(part);
+			return part.type === "file" ? !resolution.files.has(key) :
+				!resolution.missing.has(key) && !resolution.images.has(key);
+		})
 	) {
 		throw new Error(
 			"Image input must be validated and resolved for this ModelRequest before provider dispatch.",
@@ -150,21 +191,30 @@ export function imageEncoder(input: AdapterStreamInput): ImageEncoder {
 		assertResolvedModelImages(input);
 		const bytes =
 			input.resolvedImages &&
-			resolutions.get(input.resolvedImages)?.images.get(imageKey(part));
+			resolutions.get(input.resolvedImages)?.images.get(attachmentResolutionKey(part));
 		if (!bytes) throw new Error("Missing request-bound image resolution.");
 		return Buffer.from(bytes).toString("base64");
 	};
 }
 
-function imageKey(part: ModelImagePart): string {
+export function attachmentStatus(input: AdapterStreamInput, part: ModelAttachmentPart): "available" | "missing" {
+	const state = input.resolvedImages && resolutions.get(input.resolvedImages);
+	if (!state) return "available";
+	if (state.request !== input.request) throw new Error("Attachment resolution belongs to another ModelRequest.");
+	const key = attachmentResolutionKey(part);
+	return part.type === "file" ? state.files.get(key) ?? "available" :
+		state.missing.has(key) ? "missing" : "available";
+}
+
+export function attachmentResolutionKey(part: ModelAttachmentPart): string {
 	return JSON.stringify([
 		part.artifact_id,
 		part.sha256,
 		part.mime,
 		part.size_bytes,
-		part.width,
-		part.height,
-		part.detail,
+		part.type,
+		part.filename,
+		...(part.type === "image" ? [part.width, part.height, part.detail] : []),
 		"source_item_id" in part ? ["user_input", part.source_item_id] : ["tool_result", part.source_tool_invocation_id],
 		part.part_ordinal,
 	]);

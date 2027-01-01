@@ -4,17 +4,22 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { droppedSources, selectedFolders, type Selection } from "../../files/folderSelection";
+import { folderUploadSource, type UploadSource } from "../../files/folderUploadSource";
+import { DraftFileCard, EditorNotices, ProjectUpload } from "./attachmentControls";
+import { discardInterruptedUploads } from "./uploadRecovery";
+import { releaseDraftFile } from "./conversationInputFileClient";
 import { createPortal } from "react-dom";
-import { ImagePlus, Paperclip, RotateCw, X } from "lucide-react";
+import { FolderPlus, ImagePlus, Paperclip, RotateCw, X } from "lucide-react";
 import { CONVERSATION_INPUT_LIMITS as limits } from "../../../core";
 import type { InputImageUploadDTO } from "./conversationInputImageClient";
 import {
-	beginDraftImageUpload,
+	beginDraftImageUpload, beginDraftFileUpload,
 	inputDraftSummary,
 	insertDraftImages,
 	removeDraftImageWithCursor,
 	removeDraftReport,
-	settleDraftImageUpload,
+	watchDraftUpload,
 	updateDraftText,
 	type DraftFocusTarget,
 	type InputDraft,
@@ -44,6 +49,8 @@ export function shouldSubmitComposerOnKeyDown(
 
 
 type OrderedInputEditorProps = {
+	sessionId?: string;
+	draftScope?: string;
 	value: InputDraft;
 	onChange: (draft: InputDraft) => void;
 	onSubmit: () => void | Promise<void>;
@@ -53,10 +60,13 @@ type OrderedInputEditorProps = {
 	disabled?: boolean;
 	autoFocus?: boolean;
 	externalUploads?: boolean;
+	/** Pending edits can share credentials with a queued send until saved. */
+	sharedDraft?: InputDraft;
+	allowAttachments?: boolean;
 	acceptPageDrop?: boolean;
 };
 
-type PageImageDropHandler = (files: File[]) => void;
+type PageImageDropHandler = (files: File[], data: DataTransfer) => void;
 
 type PageImageDropSnapshot = {
 	dragging: boolean;
@@ -199,8 +209,7 @@ function createPageImageDropController() {
 		clearDrag();
 		if (!active || !hasDraggedFiles(event.dataTransfer)) return;
 		event.preventDefault();
-		const files = droppedFiles(event.dataTransfer);
-		if (files.length) active(files);
+		if (event.dataTransfer) active(droppedFiles(event.dataTransfer), event.dataTransfer);
 	};
 
 	const syncListeners = () => {
@@ -278,7 +287,7 @@ export function clipboardImages(
 
 function imagePartLabel(part: DraftImagePart): string {
 	return part.source === "retained"
-		? "Queued image"
+		? part.image.filename ?? "Queued image"
 		: part.source === "staged"
 			? part.filename || "Pasted image"
 			: part.file.name || "Pasted image";
@@ -299,8 +308,9 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 	const [isPageDragging, setIsPageDragging] = useState(false);
 	const [focusTarget, setFocusTarget] = useState<DraftFocusTarget>();
 	const [selectionError, setSelectionError] = useState<string>();
-	const summary = inputDraftSummary(props.value);
-	const hasImages = summary.imageCount > 0;
+	const allowAttachments = props.allowAttachments !== false;
+	const summary = inputDraftSummary(props.value, undefined, allowAttachments);
+	const hasImages = summary.imageCount > 0 || props.value.parts.some(p => p.type === "file");
 	const emit = useCallback((draft: InputDraft) => {
 		latest.current = draft;
 		change.current(draft);
@@ -311,16 +321,11 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 		let active = true;
 		const draftId = props.value.id;
 		for (const part of props.value.parts) {
-			if (
-				part.type !== "image" ||
-				part.source !== "upload" ||
-				part.status !== "uploading"
-			)
-				continue;
-			const request = part.request;
-			void request.then((outcome) => {
+			const upload = watchDraftUpload(part);
+			if (!upload) continue;
+			void upload.settle.then((apply) => {
 				if (!active || latest.current.id !== draftId) return;
-				emit(settleDraftImageUpload(latest.current, part.id, request, outcome));
+				emit(apply(latest.current));
 			});
 		}
 		return () => {
@@ -330,7 +335,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 	useEffect(() => {
 		const expiries = props.value.parts
 			.flatMap((p) =>
-				p.type === "image" &&
+				(p.type === "image" || p.type === "file") &&
 				(p.source === "staged" ||
 					(p.source === "upload" && p.status === "ready"))
 					? [Date.parse(p.uploaded.expires_at)]
@@ -384,18 +389,27 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 	}
 
 	function removeImage(imageId: string) {
+		const part = latest.current.parts.find(p => p.id === imageId);
+		if (part?.type === "file" && part.source === "upload" && part.status === "uploading") part.controller.abort();
+		if (part?.type === "file" && part.source !== "retained" && part.status === "ready"
+			&& part.uploaded.session_id === props.sessionId && !props.sharedDraft?.parts.some(p =>
+				p.type === "file" && p.source !== "retained" && p.status === "ready" && p.uploaded.upload_token === part.uploaded.upload_token))
+			void releaseDraftFile(part.uploaded);
 		const { draft, focus } = removeDraftImageWithCursor(latest.current, imageId);
 		emit(draft);
 		if (focus) setFocusTarget(focus);
 	}
 
-	function addImages(files: File[]): string | undefined {
-		if (props.disabled || !files.length) return undefined;
+	function addImages(files: UploadSource[]): string | undefined {
+		if (!allowAttachments || props.disabled || !files.length) return undefined;
 		const current = latest.current;
 		const images = current.parts.filter(
 			(p): p is DraftImagePart => p.type === "image",
 		);
-		if (images.length + files.length > limits.maxInputImages) {
+		files = files.map(file => "kind" in file ? file : normalizeDroppedImageFiles([file]).images[0] ?? file);
+		const native = files.filter(file => SUPPORTED_IMAGE_MIMES.has(file.type));
+		if (native.length !== files.length && !props.sessionId) return "Select a session before attaching files.";
+		if (images.length + native.length > limits.maxInputImages) {
 			return "Use at most five images per input.";
 		}
 		const bytes =
@@ -408,12 +422,12 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 							? p.uploaded.size_bytes
 							: p.file.size),
 				0,
-			) + files.reduce((n, f) => n + f.size, 0);
+			) + native.reduce((n, f) => n + f.size, 0);
 		if (bytes > limits.maxInputImageBytes) {
 			return "Images together must be no larger than 50 MiB.";
 		}
 		const incoming = files.map((file) =>
-			beginDraftImageUpload(file, props.uploadImage),
+			!("kind" in file) && SUPPORTED_IMAGE_MIMES.has(file.type) ? beginDraftImageUpload(file, props.uploadImage) : beginDraftFileUpload(file, props.sessionId!, props.draftScope),
 		);
 		const next = insertDraftImages(current, incoming, cursor.current);
 		emit(next);
@@ -422,40 +436,37 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 		if (nextSlot) setFocusTarget({ partId: nextSlot.id, offset: 0 });
 		return undefined;
 	}
-	function handleDroppedFiles(files: File[]) {
-		if (props.disabled || !files.length) return;
-		const { images, rejectedCount } = normalizeDroppedImageFiles(files);
-		if (images.length) {
-			const limitError = addImages(images);
-			if (limitError && rejectedCount > 0) {
-				setSelectionError(
-					`${limitError} Also skipped unsupported files (PNG, JPEG, or WebP only).`,
-				);
-			} else if (limitError) {
-				setSelectionError(limitError);
-			} else if (rejectedCount > 0) {
-				setSelectionError(
-					"Skipped unsupported files. Only PNG, JPEG, or WebP images can be attached.",
-				);
-			} else {
-				setSelectionError(undefined);
-			}
-			return;
-		}
-		if (rejectedCount > 0) {
-			setSelectionError("Only PNG, JPEG, or WebP images can be attached.");
-		}
+	const scanning = useRef(new Set<AbortController>());
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Changing the destination invalidates any in-flight directory scan.
+	useEffect(() => {
+		const pending = scanning.current;
+		return () => { for (const controller of pending) controller.abort(); };
+	}, [props.draftScope, props.sessionId, allowAttachments, props.disabled]);
+	function attachSelection(selection: Selection) {
+		try {
+			const error = addImages(selection.sources.map(source => source.kind === "file" ? source.file : folderUploadSource(source)));
+			setSelectionError(error ?? (selection.skippedCount ? "Skipped " + selection.skippedCount + " protected or invalid entries." : undefined));
+		} catch (error) { setSelectionError(String(error)); }
+	}
+	function handleDroppedFiles(data: DataTransfer) {
+		if (!allowAttachments || props.disabled) return;
+		const controller = new AbortController();
+		scanning.current.add(controller);
+		const id = latest.current.id;
+		void droppedSources(data, controller.signal).then(selection => {
+			if (!controller.signal.aborted && latest.current.id === id) attachSelection(selection);
+		}, error => { if (!controller.signal.aborted) setSelectionError(String(error)); })
+			.finally(() => scanning.current.delete(controller));
 	}
 	const fieldsetRef = useRef<HTMLFieldSetElement | null>(null);
 	const handleDroppedFilesRef = useRef(handleDroppedFiles);
 	handleDroppedFilesRef.current = handleDroppedFiles;
 	useEffect(() => {
-		if (!props.acceptPageDrop || props.disabled) {
+		if (!allowAttachments || !props.acceptPageDrop || props.disabled) {
 			setIsPageDragging(false);
 			return;
 		}
-		const handler: PageImageDropHandler = (files) =>
-			handleDroppedFilesRef.current(files);
+		const handler: PageImageDropHandler = (_, data) => handleDroppedFilesRef.current(data);
 		const sync = () => {
 			const snap = pageImageDropController.snapshot();
 			setIsPageDragging(snap.dragging && snap.activeHandler === handler);
@@ -470,7 +481,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 			unsubscribe();
 			setIsPageDragging(false);
 		};
-	}, [props.acceptPageDrop, props.disabled]);
+	}, [allowAttachments, props.acceptPageDrop, props.disabled]);
 	function remember(field: HTMLTextAreaElement, partId: string) {
 		cursor.current = {
 			partId,
@@ -502,12 +513,14 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 			onDragEnter={(event) => {
 				if (props.disabled || !hasDraggedFiles(event.dataTransfer)) return;
 				event.preventDefault();
+				if (!allowAttachments) return;
 				localDragDepthRef.current += 1;
 				setIsLocalDragging(true);
 			}}
 			onDragOver={(event) => {
 				if (props.disabled || !hasDraggedFiles(event.dataTransfer)) return;
 				event.preventDefault();
+				if (!allowAttachments) { event.dataTransfer.dropEffect = "none"; return; }
 				event.dataTransfer.dropEffect = "copy";
 				setIsLocalDragging(true);
 			}}
@@ -529,8 +542,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 				if (props.disabled || !hasDraggedFiles(event.dataTransfer)) return;
 				event.preventDefault();
 				event.stopPropagation();
-				const files = droppedFiles(event.dataTransfer);
-				if (files.length) handleDroppedFiles(files);
+				if (allowAttachments) handleDroppedFiles(event.dataTransfer);
 			}}
 		>
 			<div
@@ -610,7 +622,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 
 									if (event.key === "Backspace" && atStart && currentIndex > 0) {
 										const previous = currentParts[currentIndex - 1];
-										if (previous?.type === "image") {
+										if ((previous?.type === "image" || previous?.type === "file")) {
 											event.preventDefault();
 											removeImage(previous.id);
 											return;
@@ -623,7 +635,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 										currentIndex < currentParts.length - 1
 									) {
 										const nextPart = currentParts[currentIndex + 1];
-										if (nextPart?.type === "image") {
+										if ((nextPart?.type === "image" || nextPart?.type === "file")) {
 											event.preventDefault();
 											removeImage(nextPart.id);
 											return;
@@ -640,7 +652,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 									) {
 										const previous = currentParts[currentIndex - 1];
 										const beforePrev = currentParts[currentIndex - 2];
-										if (previous?.type === "image" && beforePrev?.type === "text") {
+										if ((previous?.type === "image" || previous?.type === "file") && beforePrev?.type === "text") {
 											event.preventDefault();
 											focusSlot(beforePrev.id, beforePrev.text.length);
 											return;
@@ -658,7 +670,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 									) {
 										const nextPart = currentParts[currentIndex + 1];
 										const afterNext = currentParts[currentIndex + 2];
-										if (nextPart?.type === "image" && afterNext?.type === "text") {
+										if ((nextPart?.type === "image" || nextPart?.type === "file") && afterNext?.type === "text") {
 											event.preventDefault();
 											focusSlot(afterNext.id, 0);
 											return;
@@ -679,7 +691,8 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 										void props.onSubmit();
 								}}
 								onPaste={(event) => {
-									const files = clipboardImages(event.clipboardData);
+									if (!allowAttachments) return;
+									const files = droppedFiles(event.clipboardData);
 									if (files.length) {
 										event.preventDefault();
 										remember(event.currentTarget, part.id);
@@ -709,6 +722,9 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 							</div>
 						);
 					}
+					if (part.type === "file") return (
+						<DraftFileCard key={part.id} part={part} remove={() => removeImage(part.id)} />
+					);
 					const label = imagePartLabel(part);
 					const isUploading =
 						part.source === "upload" && part.status === "uploading";
@@ -717,7 +733,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 						part.source === "upload" &&
 						part.status === "ready" &&
 						Date.parse(part.uploaded.expires_at) <= Date.now();
-					const canRetry = isError || isExpired;
+					const canRetry = allowAttachments && (isError || isExpired);
 					const chipTitle = isError ? `${label}: ${part.error}` : label;
 					return (
 						<span
@@ -786,14 +802,14 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 					);
 				})}
 			</div>
-			<div className="ordered-input-attachments">
-				<label className="ordered-input-file-label">
+			{allowAttachments && <div className="ordered-input-attachments">
+				<label className="ordered-input-file-label" title="Attach images or files">
 					<Paperclip size={15} aria-hidden="true" />
-					<span className="visually-hidden">Attach images</span>
+					<span className="visually-hidden">Attach images or files</span>
 					<input
 						type="file"
 						multiple
-						accept="image/png,image/jpeg,image/webp"
+						aria-label="Attach images or files" data-testid="session-file-input"
 						disabled={props.disabled}
 						onChange={(event) => {
 							setSelectionError(addImages(Array.from(event.currentTarget.files ?? [])));
@@ -801,15 +817,38 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 						}}
 					/>
 				</label>
+				{props.sessionId && <label className="ordered-input-file-label" title="Attach folder">
+					<FolderPlus size={15} aria-hidden="true" />
+					<input type="file" multiple {...{ webkitdirectory: "" }} aria-label="Attach folder"
+						disabled={props.disabled} onChange={event => {
+							try { attachSelection(selectedFolders(event.currentTarget.files ?? [])); }
+							catch (error) { setSelectionError(String(error)); }
+							event.currentTarget.value = "";
+						}} />
+				</label>}
 				{summary.imageCount ? (
 					<span className="muted ordered-input-count">
 						{summary.imageCount} / 5 images
 					</span>
 				) : null}
-			</div>
+			</div>}
+			{allowAttachments && props.acceptPageDrop && <ProjectUpload key={props.sessionId} draftId={() => latest.current.id} insert={path => {
+				const draft = latest.current;
+				const slot = draft.parts.find(p => p.type === "text" && p.id === cursor.current?.partId) ?? draft.parts.at(-1);
+				if (slot?.type !== "text") return;
+				const at = cursor.current?.partId === slot.id ? cursor.current.start : slot.text.length;
+				const insertion = (at ? " " : "") + path + " ";
+				emit(updateDraftText(draft, slot.id, slot.text.slice(0, at) + insertion + slot.text.slice(at)));
+				setFocusTarget({ partId: slot.id, offset: at + insertion.length });
+			}} />}
+			{allowAttachments && <EditorNotices draft={props.value} showSweep={!!props.acceptPageDrop}/>}
 			{selectionError || summary.error ? (
 				<div className="ordered-input-error" role="alert">
 					{selectionError ?? summary.error}
+					{props.sessionId && summary.error?.startsWith("Upload capacity") &&
+						<button type="button" onClick={() => void discardInterruptedUploads(props.sessionId!, props.draftScope).then(
+							() => setSelectionError("Interrupted uploads discarded. Remove the failed file and select it again."),
+							() => setSelectionError("Cleanup failed. Try again."))}>Discard interrupted uploads</button>}
 				</div>
 			) : null}
 			{isPageDragging && typeof document !== "undefined"
@@ -817,8 +856,8 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 						<div className="page-image-drop-overlay" aria-hidden="true">
 							<div className="page-image-drop-card">
 								<ImagePlus size={22} />
-								<span>Drop images anywhere to attach</span>
-								<small>PNG, JPEG, or WebP (up to 5 images)</small>
+								<span>Drop files anywhere to attach</span>
+								<small>Images and other files will be attached to this message</small>
 							</div>
 						</div>,
 						document.body,
