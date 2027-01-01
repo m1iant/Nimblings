@@ -69,7 +69,7 @@ jobs:
           trap 'rm -rf -- "$run_root"' EXIT
           export TMPDIR="$run_root/tmp"
           export XDG_DATA_HOME="$run_root/data"
-          # Keep Vite's browser fixture cache under its project root.
+          export NIMBLINGS_TEST_WEB_DIST="$GITHUB_WORKSPACE/dist/npm/dist/web"
           export NIMBLINGS_TEST_OUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/test-runs/$GITHUB_RUN_ID"
           mkdir -p "$TMPDIR" "$XDG_DATA_HOME"
 
@@ -81,26 +81,6 @@ jobs:
             -g 'persists Captain and Nimbling portraits'
           sh scripts/with-localhost-no-proxy.sh bun run replay:run --scenario example-3-parallel-audit \
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --artifact-root "$run_root/replay"
-      - name: Show browser failure context
-        if: failure()
-        run: |
-          python3 - <<'PYTHON'
-          import json, pathlib, zipfile
-          for path in pathlib.Path("artifacts/test-runs").rglob("trace.zip"):
-              with zipfile.ZipFile(path) as archive:
-                  for name in archive.namelist():
-                      if not name.endswith((".trace", ".network")):
-                          continue
-                      for line in archive.open(name):
-                          event = json.loads(line)
-                          if event.get("type") == "console" and event.get("messageType") == "error":
-                              print("Browser error", event.get("text", "")[:300])
-                          if event.get("method") == "pageError":
-                              print("Page exception", str(event.get("params"))[:500])
-                          response = event.get("snapshot", {}).get("response", {})
-                          if response.get("status", 200) >= 400:
-                              print("HTTP", response["status"], event["snapshot"]["request"]["url"].split("?")[0])
-          PYTHON
       - name: Upload verified npm package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

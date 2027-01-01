@@ -305,7 +305,9 @@ test.beforeAll(async () => {
 		],
 	});
 
+	const webDistDir = process.env.NIMBLINGS_TEST_WEB_DIST;
 	productHost = await startNimblingsWorkspaceServer({
+		webDistDir,
 		workspaceRoot,
 		globalConfigPath: join(workspaceRoot, "global.json"),
 		skillUserHome: join(workspaceRoot, "home"),
@@ -337,9 +339,9 @@ test.beforeAll(async () => {
 			},
 		},
 	});
-	const vite = await startViteProxy(productHost.url);
-	viteServer = vite.server;
-	baseUrl = vite.baseUrl;
+	const vite = webDistDir ? undefined : await startViteProxy(productHost.url);
+	viteServer = vite?.server;
+	baseUrl = vite?.baseUrl ?? productHost.url;
 	await mkdir(EVIDENCE_DIR, { recursive: true });
 	await writeFile(
 		join(EVIDENCE_DIR, "runtime-started.json"),
@@ -359,14 +361,15 @@ test.beforeAll(async () => {
 		kind: "started",
 		pid: process.pid,
 		product_host_process_pid: process.pid,
-		vite_process_pid: process.pid,
-		listener_process_model:
-			"Product host and Vite listeners run in the Playwright test worker",
+		vite_process_pid: viteServer ? process.pid : undefined,
+		listener_process_model: vite
+			? "Product host and Vite listeners run in the Playwright test worker"
+			: "Product host serves the packaged WebUI and API on one port",
 		product_host_url: productHost.url,
 		web_url: baseUrl,
-		vite_requested_port: vite.requestedPort,
-		vite_strict_port: vite.strictPort,
-		vite_dynamic_port_allocated: vite.strictPort,
+		vite_requested_port: vite?.requestedPort,
+		vite_strict_port: vite?.strictPort,
+		vite_dynamic_port_allocated: vite?.strictPort,
 		workspace_root: workspaceRoot,
 	});
 });
@@ -411,7 +414,7 @@ test.afterAll(async () => {
 			kind: "stopped",
 			pid: process.pid,
 			product_host_process_pid: process.pid,
-			vite_process_pid: process.pid,
+			vite_process_pid: viteServer ? process.pid : undefined,
 			product_host_url: productHost?.url,
 			web_url: baseUrl,
 			workspace_root: workspaceRoot,
