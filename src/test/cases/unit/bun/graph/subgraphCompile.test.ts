@@ -559,4 +559,674 @@ edges:
 			),
 		);
 	});
+
+	it("reports GRAPH_SUBGRAPH_NOT_FOUND when a GraphCall references an absent preview version", async () => {
+		const parentYaml = `name: Missing Target Parent
+execution_profile: {rerun: safe, recovery: restart, reason: Missing subgraph preview.}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  call_missing_1:
+    kind: GraphCall
+    label: Missing Child
+    graph_preview_id: gpv_does_not_exist
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > call_missing_1:
+  call_missing_1 > end_1:
+`;
+		const parsed = parseGraphSource(parentYaml);
+		expect(parsed.ok).toBe(true);
+		if (!parsed.ok) return;
+		const compiled = await compileGraph(
+			{ draft: parsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_missing_parent" },
+			{ subgraphResolver: makeResolver({}) },
+		);
+		expect(compiled.ok).toBe(false);
+		if (!compiled.ok) {
+			expect(compiled.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_NOT_FOUND")).toBe(true);
+		}
+	});
+
+	it("detects parallel GraphCall.receive write conflicts (explicit, implicit, and mixed with ordinary TypeScriptNode)", async () => {
+		const child = await compileTarget(childReviewYaml, {
+			graphId: "g_child_par",
+			previewId: "gpv_child_par",
+			snapshotId: "snap_child_par",
+		});
+		const resolver = makeResolver({ gpv_child_par: child });
+
+		// Case 1: Two parallel GraphCall receive hooks with EXPLICIT writes_variables on the same parent var
+		const explicitConflictYaml = `name: Parallel Explicit Write Conflict
+execution_profile: {rerun: safe, recovery: restart, reason: Explicit conflict.}
+variables:
+  shared: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  fork_1:
+    kind: TypeScriptNode
+    label: Fork
+    code: |
+      return JSON.stringify({ branch_a: "a", branch_b: "b" });
+  call_a_1:
+    kind: GraphCall
+    label: Call A
+    graph_preview_id: gpv_child_par
+    writes_variables: [shared]
+    receive: |
+      ctx.variables.set("shared", 1);
+      return "a";
+  call_b_1:
+    kind: GraphCall
+    label: Call B
+    graph_preview_id: gpv_child_par
+    writes_variables: [shared]
+    receive: |
+      ctx.variables.set("shared", 2);
+      return "b";
+  join_1:
+    kind: TypeScriptNode
+    label: Join
+    code: |
+      return "joined";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > fork_1:
+  fork_1 > call_a_1:
+  fork_1 > call_b_1:
+  call_a_1 > join_1: {input: branch_a}
+  call_b_1 > join_1: {input: branch_b}
+  join_1 > end_1:
+`;
+		const explicitParsed = parseGraphSource(explicitConflictYaml);
+		expect(explicitParsed.ok).toBe(true);
+		if (explicitParsed.ok) {
+			const res = await compileGraph(
+				{ draft: explicitParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_par_explicit" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// Case 2: Two parallel GraphCall receive hooks WITHOUT writes_variables (implicit ctx.variables.set)
+		const implicitConflictYaml = `name: Parallel Implicit Write Conflict
+execution_profile: {rerun: safe, recovery: restart, reason: Implicit conflict.}
+variables:
+  shared: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  fork_1:
+    kind: TypeScriptNode
+    label: Fork
+    code: |
+      return JSON.stringify({ branch_a: "a", branch_b: "b" });
+  call_a_1:
+    kind: GraphCall
+    label: Call A
+    graph_preview_id: gpv_child_par
+    receive: |
+      ctx.variables.set("shared", 1);
+      return "a";
+  call_b_1:
+    kind: GraphCall
+    label: Call B
+    graph_preview_id: gpv_child_par
+    receive: |
+      ctx.variables.set("shared", 2);
+      return "b";
+  join_1:
+    kind: TypeScriptNode
+    label: Join
+    code: |
+      return "joined";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > fork_1:
+  fork_1 > call_a_1:
+  fork_1 > call_b_1:
+  call_a_1 > join_1: {input: branch_a}
+  call_b_1 > join_1: {input: branch_b}
+  join_1 > end_1:
+`;
+		const implicitParsed = parseGraphSource(implicitConflictYaml);
+		expect(implicitParsed.ok).toBe(true);
+		if (implicitParsed.ok) {
+			const res = await compileGraph(
+				{ draft: implicitParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_par_implicit" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// Case 3: One GraphCall.receive + one ordinary TypeScriptNode writing the same parent variable
+		const mixedConflictYaml = `name: Parallel Mixed Write Conflict
+execution_profile: {rerun: safe, recovery: restart, reason: Mixed conflict.}
+variables:
+  shared: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  fork_1:
+    kind: TypeScriptNode
+    label: Fork
+    code: |
+      return JSON.stringify({ branch_a: "a", branch_b: "b" });
+  call_a_1:
+    kind: GraphCall
+    label: Call A
+    graph_preview_id: gpv_child_par
+    receive: |
+      ctx.variables.set("shared", 1);
+      return "a";
+  ts_b_1:
+    kind: TypeScriptNode
+    label: TS B
+    code: |
+      ctx.variables.set("shared", 2);
+      return "b";
+  join_1:
+    kind: TypeScriptNode
+    label: Join
+    code: |
+      return "joined";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > fork_1:
+  fork_1 > call_a_1:
+  fork_1 > ts_b_1:
+  call_a_1 > join_1: {input: branch_a}
+  ts_b_1 > join_1: {input: branch_b}
+  join_1 > end_1:
+`;
+		const mixedParsed = parseGraphSource(mixedConflictYaml);
+		expect(mixedParsed.ok).toBe(true);
+		if (mixedParsed.ok) {
+			const res = await compileGraph(
+				{ draft: mixedParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_par_mixed" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// Case 4: Parallel GraphCalls writing disjoint parent variables compile cleanly
+		const disjointYaml = `name: Parallel Disjoint Writes
+execution_profile: {rerun: safe, recovery: restart, reason: Disjoint writes.}
+variables:
+  slot_a: {type: number, initial: 0}
+  slot_b: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  fork_1:
+    kind: TypeScriptNode
+    label: Fork
+    code: |
+      return JSON.stringify({ branch_a: "a", branch_b: "b" });
+  call_a_1:
+    kind: GraphCall
+    label: Call A
+    graph_preview_id: gpv_child_par
+    receive: |
+      ctx.variables.set("slot_a", 1);
+      return "a";
+  call_b_1:
+    kind: GraphCall
+    label: Call B
+    graph_preview_id: gpv_child_par
+    receive: |
+      ctx.variables.set("slot_b", 2);
+      return "b";
+  join_1:
+    kind: TypeScriptNode
+    label: Join
+    code: |
+      return "joined";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > fork_1:
+  fork_1 > call_a_1:
+  fork_1 > call_b_1:
+  call_a_1 > join_1: {input: branch_a}
+  call_b_1 > join_1: {input: branch_b}
+  join_1 > end_1:
+`;
+		const disjointParsed = parseGraphSource(disjointYaml);
+		expect(disjointParsed.ok).toBe(true);
+		if (disjointParsed.ok) {
+			const res = await compileGraph(
+				{ draft: disjointParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_par_disjoint" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok ? [] : res.diagnostics).toEqual([]);
+		}
+
+		// Case 5: Explicit empty writes_variables: [] forbids writing parent variables (not treated as writable-all)
+		const emptyWritesYaml = `name: Explicit Empty Writes
+execution_profile: {rerun: safe, recovery: restart, reason: Empty writes list.}
+variables:
+  locked: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  ts_ro_1:
+    kind: TypeScriptNode
+    label: Read-only TS
+    writes_variables: []
+    code: |
+      ctx.variables.set("locked", 42);
+      return "nope";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > ts_ro_1:
+  ts_ro_1 > end_1:
+`;
+		const emptyWritesParsed = parseGraphSource(emptyWritesYaml);
+		expect(emptyWritesParsed.ok).toBe(true);
+		if (emptyWritesParsed.ok) {
+			const res = await compileGraph(
+				{ draft: emptyWritesParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_empty_writes" },
+			);
+			expect(res.ok).toBe(false);
+		}
+
+		// Case 6: GraphCall explicit empty writes_variables: [] and reads_variables: [] survive expansion
+		const emptyCallWritesYaml = `name: GraphCall Empty Writes
+execution_profile: {rerun: safe, recovery: restart, reason: Empty call writes.}
+variables:
+  locked: {type: number, initial: 0}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  call_ro_1:
+    kind: GraphCall
+    label: Read-only Call
+    graph_preview_id: gpv_child_par
+    writes_variables: []
+    receive: |
+      ctx.variables.set("locked", 42);
+      return "nope";
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > call_ro_1:
+  call_ro_1 > end_1:
+`;
+		const emptyCallWritesParsed = parseGraphSource(emptyCallWritesYaml);
+		expect(emptyCallWritesParsed.ok).toBe(true);
+		if (emptyCallWritesParsed.ok) {
+			const res = await compileGraph(
+				{ draft: emptyCallWritesParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_call_empty_writes" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+		}
+
+		const emptyCallReadsYaml = `name: GraphCall Empty Reads
+execution_profile: {rerun: safe, recovery: restart, reason: Empty call reads.}
+variables:
+  secret: {type: number, initial: 7}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  call_noread_1:
+    kind: GraphCall
+    label: No-read Call
+    graph_preview_id: gpv_child_par
+    reads_variables: []
+    prepare: |
+      return { x: ctx.variables.get("secret") };
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > call_noread_1:
+  call_noread_1 > end_1:
+`;
+		const emptyCallReadsParsed = parseGraphSource(emptyCallReadsYaml);
+		expect(emptyCallReadsParsed.ok).toBe(true);
+		if (emptyCallReadsParsed.ok) {
+			const res = await compileGraph(
+				{ draft: emptyCallReadsParsed.revision.draft_graph, actor, projectRoot, rootGraphId: "g_call_empty_reads" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+		}
+	});
+
+	it("uses AST analysis to detect parallel variable write conflicts across URLs, control-flow regexes, CR newlines, and ignores fake writes in strings", async () => {
+		const child = await compileTarget(childReviewYaml, {
+			graphId: "g_child_url_par",
+			previewId: "gpv_child_url_par",
+			snapshotId: "snap_child_url_par",
+		});
+		const resolver = makeResolver({ gpv_child_url_par: child });
+		const makeParallelYaml = (branchACode: string, branchBCode: string) => `name: Parallel AST Write Check
+execution_profile: {rerun: safe, recovery: restart, reason: AST variable write detection.}
+variables:
+  shared: {type: string, initial: init}
+nodes:
+  start_1: {kind: StartNode, label: Start}
+  fork_1:
+    kind: TypeScriptNode
+    label: Fork
+    code: 'return JSON.stringify({ a: "a", b: "b" });'
+  call_a_1:
+    kind: GraphCall
+    label: Branch A
+    graph_preview_id: gpv_child_url_par
+    receive: ${JSON.stringify(branchACode)}
+  branch_b_1:
+    kind: TypeScriptNode
+    label: Branch B
+    code: ${JSON.stringify(branchBCode)}
+  join_1:
+    kind: TypeScriptNode
+    label: Join
+    code: 'return "done";'
+  end_1: {kind: EndNode, label: End}
+edges:
+  start_1 > fork_1:
+  fork_1 > call_a_1:
+  fork_1 > branch_b_1:
+  call_a_1 > join_1: {input: a}
+  branch_b_1 > join_1: {input: b}
+  join_1 > end_1:
+`;
+
+		// 1. URL string literal + control-flow regex with `[//]` on the same line -> conflict detected!
+		const conflict1 = parseGraphSource(
+			makeParallelYaml(
+				'const url = "https://example.org"; ctx.variables.set("shared", url); return url;',
+				'if (true) /[//]/.test("x"); ctx.variables.set("shared", "b"); return "b";',
+			),
+		);
+		expect(conflict1.ok).toBe(true);
+		if (conflict1.ok) {
+			const res = await compileGraph(
+				{ draft: conflict1.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_1" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+				expect(res.diagnostics.some((d) => d.message.includes("shared"))).toBe(true);
+			}
+		}
+
+		// 2. CR (`\r`) line terminator after a line comment -> conflict still detected!
+		const conflict2 = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'// comment\rctx.variables.set("shared", "b"); return "b";',
+			),
+		);
+		expect(conflict2.ok).toBe(true);
+		if (conflict2.ok) {
+			const res = await compileGraph(
+				{ draft: conflict2.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_2" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 3. String literal mentioning `ctx.variables.set('shared', 1)` is NOT a real write -> NO false conflict!
+		const noConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const sample = "ctx.variables.set(\'shared\', 1);"; return sample;',
+			),
+		);
+		expect(noConflict.ok).toBe(true);
+		if (noConflict.ok) {
+			const res = await compileGraph(
+				{ draft: noConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_3" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok ? [] : res.diagnostics).toEqual([]);
+		}
+
+		// 4. Destructuring `ctx` (`const { variables: v } = ctx; v.set(...)`) -> conflict detected!
+		const destructuredConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const { variables: v } = ctx; v.set("shared", "b"); return "b";',
+			),
+		);
+		expect(destructuredConflict.ok).toBe(true);
+		if (destructuredConflict.ok) {
+			const res = await compileGraph(
+				{ draft: destructuredConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_4" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 5. Computed method call on `ctx.variables[method](...)` -> conservatively treated as write conflict!
+		const computedMethodConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const method = "set" as const; ctx.variables[method]("shared", "b"); return "b";',
+			),
+		);
+		expect(computedMethodConflict.ok).toBe(true);
+		if (computedMethodConflict.ok) {
+			const res = await compileGraph(
+				{ draft: computedMethodConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_5" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 6. Ordinary local object with a `.variables.set(...)` method is NOT a Graph Variable write -> NO false conflict!
+		const localObjNoConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const x = { variables: { set(_k: string, _v: string) {} } }; x.variables.set("shared", "b"); return "b";',
+			),
+		);
+		expect(localObjNoConflict.ok).toBe(true);
+		if (localObjNoConflict.ok) {
+			const res = await compileGraph(
+				{ draft: localObjNoConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_6" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok ? [] : res.diagnostics).toEqual([]);
+		}
+
+		// 7. Destructuring default initializer write (`const { x = ctx.variables.set(...) } = {}`) -> conflict detected!
+		const defaultInitConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const { x = ctx.variables.set("shared", "b") } = {} as { x?: unknown }; return String(x);',
+			),
+		);
+		expect(defaultInitConflict.ok).toBe(true);
+		if (defaultInitConflict.ok) {
+			const res = await compileGraph(
+				{ draft: defaultInitConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_7" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 8. Closure referencing a later-declared `ctx.variables` alias -> conflict detected!
+		const closureAliasConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'function change() { v.set("shared", "b"); }\nconst v = ctx.variables;\nchange();\nreturn "b";',
+			),
+		);
+		expect(closureAliasConflict.ok).toBe(true);
+		if (closureAliasConflict.ok) {
+			const res = await compileGraph(
+				{ draft: closureAliasConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_8" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 9. Computed method extracted before invocation (`const fn = ctx.variables[method]; fn(...)`) -> conservatively treated as write conflict!
+		const extractedComputedConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const method = "set" as const;\nconst fn = ctx.variables[method];\nfn("shared", "b");\nreturn "b";',
+			),
+		);
+		expect(extractedComputedConflict.ok).toBe(true);
+		if (extractedComputedConflict.ok) {
+			const res = await compileGraph(
+				{ draft: extractedComputedConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_9" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 10. Later-assigned `let` alias used by closure -> conservatively treated as write conflict!
+		const letAssignConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'let v: typeof ctx.variables;\nfunction change() { v.set("shared", "b"); }\nv = ctx.variables;\nchange();\nreturn "b";',
+			),
+		);
+		expect(letAssignConflict.ok).toBe(true);
+		if (letAssignConflict.ok) {
+			const res = await compileGraph(
+				{ draft: letAssignConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_10" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 11. Object spread of `ctx.variables` (`{ ...ctx.variables }`) -> conservatively treated as write conflict!
+		const spreadConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const v = { ...ctx.variables };\nv.set("shared", "b");\nreturn "b";',
+			),
+		);
+		expect(spreadConflict.ok).toBe(true);
+		if (spreadConflict.ok) {
+			const res = await compileGraph(
+				{ draft: spreadConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_11" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 12. Passing `ctx` directly to a helper function -> conservatively treated as write conflict!
+		const passCtxConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'function change(c: typeof ctx) { c.variables.set("shared", "b"); }\nchange(ctx);\nreturn "b";',
+			),
+		);
+		expect(passCtxConflict.ok).toBe(true);
+		if (passCtxConflict.ok) {
+			const res = await compileGraph(
+				{ draft: passCtxConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_12" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 13. Destructuring default aliasing `ctx.variables` (`const { v = ctx.variables } = {}`) -> conservatively treated as write conflict!
+		const defaultAliasConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'const { v = ctx.variables } = {} as { v?: typeof ctx.variables };\nv.set("shared", "b");\nreturn "b";',
+			),
+		);
+		expect(defaultAliasConflict.ok).toBe(true);
+		if (defaultAliasConflict.ok) {
+			const res = await compileGraph(
+				{ draft: defaultAliasConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_13" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 14. Compile-time `typeof ctx.variables` type annotation + read-only `.get()` -> NO false conflict!
+		const typeOnlyNoConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'type V = typeof ctx.variables;\nconst _check: V | null = null;\nreturn String(ctx.variables.get("shared") ?? _check ?? "");',
+			),
+		);
+		expect(typeOnlyNoConflict.ok).toBe(true);
+		if (typeOnlyNoConflict.ok) {
+			const res = await compileGraph(
+				{ draft: typeOnlyNoConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_14" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok ? [] : res.diagnostics).toEqual([]);
+		}
+
+		// 15. `switch` case local `const ctx = {}` must NOT leak out of the switch scope and mask subsequent writes!
+		const switchScopeConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'switch (1) { case 1: const ctx = {}; void ctx; break; }\nctx.variables.set("shared", "b");\nreturn "b";',
+			),
+		);
+		expect(switchScopeConflict.ok).toBe(true);
+		if (switchScopeConflict.ok) {
+			const res = await compileGraph(
+				{ draft: switchScopeConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_15" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+
+		// 16. Runtime expression inside class `extends (...)` clause -> conflict detected!
+		const classExtendsConflict = parseGraphSource(
+			makeParallelYaml(
+				'ctx.variables.set("shared", "a"); return "a";',
+				'class A extends (ctx.variables.set("shared", "b"), class {}) {}\nreturn String(Boolean(A));',
+			),
+		);
+		expect(classExtendsConflict.ok).toBe(true);
+		if (classExtendsConflict.ok) {
+			const res = await compileGraph(
+				{ draft: classExtendsConflict.revision.draft_graph, actor, projectRoot, rootGraphId: "g_parallel_ast_16" },
+				{ subgraphResolver: resolver },
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostics.some((d) => d.code === "GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT")).toBe(true);
+			}
+		}
+	});
 });

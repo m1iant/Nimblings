@@ -153,7 +153,7 @@ function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 						path,
 						bindings: {
 							variables,
-							readableVariables: node.config.reads_variables?.length
+							readableVariables: node.config.reads_variables !== undefined
 								? node.config.reads_variables
 								: allVariableNames,
 							writableVariables: [],
@@ -173,10 +173,10 @@ function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 						path,
 						bindings: {
 							variables,
-							readableVariables: node.config.reads_variables?.length
+							readableVariables: node.config.reads_variables !== undefined
 								? node.config.reads_variables
 								: allVariableNames,
-							writableVariables: node.config.writes_variables?.length
+							writableVariables: node.config.writes_variables !== undefined
 								? node.config.writes_variables
 								: allVariableNames,
 						},
@@ -191,10 +191,10 @@ function compileEmbeddedTypeScript(draft: DraftGraph): GraphDiagnostic[] {
 						path,
 						bindings: {
 							variables,
-							readableVariables: node.config.reads_variables?.length
+							readableVariables: node.config.reads_variables !== undefined
 								? node.config.reads_variables
 								: allVariableNames,
-							writableVariables: node.config.writes_variables?.length
+							writableVariables: node.config.writes_variables !== undefined
 								? node.config.writes_variables
 								: allVariableNames,
 						},

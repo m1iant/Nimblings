@@ -521,7 +521,7 @@ function applyActiveSubgraphSidebarHighlight(
 					? { graphVersionId: parentVersionId }
 					: {}),
 			...(activeSubgraph.parentFlowRunId ? { flowRunId: activeSubgraph.parentFlowRunId } : {}),
-			graphName: targetItem.label,
+			graphName: activeSubgraph.targetGraphName || targetItem.label,
 			variableName: storageName,
 			variableType: liveVar?.variable_type ?? sessionVar?.type ?? fallbackType,
 			variableWatchValue: watchValue,

@@ -388,7 +388,13 @@ async function runFlowRunLoop(
 					}
 					continue;
 				}
-				continuation = { variables: prepared.variables, restored_from: prepared.restored_from };
+				continuation = {
+					variables: prepared.variables,
+					restored_from: prepared.restored_from,
+					...(prepared.inherited_extra_node_run_ids.length > 0
+						? { inherited_extra_node_run_ids: prepared.inherited_extra_node_run_ids }
+						: {}),
+				};
 			}
 			try {
 				await runSessionExecutionStart(deps.db, () => startFlowRun(deps.db, flowRunId, now(), continuation), { stopped: () => sessionExecutionTargetStoppedSync(deps.db, { flow_run_id: flowRunId }) });

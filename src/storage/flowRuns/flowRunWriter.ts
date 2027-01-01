@@ -140,7 +140,11 @@ export function startFlowRun(
 	flowRunId: string,
 	startedAt = nowIso(),
 	/** A continued Run's start values, restored from its parent before this transaction. */
-	continuation?: { variables: Record<string, JsonValue>; restored_from: ContinuationVariableSource },
+	continuation?: {
+		variables: Record<string, JsonValue>;
+		restored_from: ContinuationVariableSource;
+		inherited_extra_node_run_ids?: readonly string[];
+	},
 ): void {
 	graphExecutionImmediate(db, (tx) => {
 		assertSessionExecutionAllowedInTx(tx);
@@ -207,7 +211,14 @@ export function startFlowRun(
 			subject_kind: "flow_run",
 			subject_id: flowRunId,
 			occurred_at: startedAt,
-			payload: continuation ? { variables_restored_from: continuation.restored_from } : {},
+			payload: continuation
+				? {
+						variables_restored_from: continuation.restored_from,
+						...(continuation.inherited_extra_node_run_ids?.length
+							? { inherited_extra_node_run_ids: [...continuation.inherited_extra_node_run_ids] }
+							: {}),
+					}
+				: {},
 		});
 	});
 }

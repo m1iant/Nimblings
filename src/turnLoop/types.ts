@@ -114,6 +114,8 @@ export type AINodeTurnContext = {
 	continuedFrom?: { flowRunId: string; graphNodeId: string; attempt: number };
 	/** Dynamic call-path / visit boundary for an AINode expanded from a GraphCall subgraph. */
 	subgraphVisit?: import("../modelContext").AINodeVisitSnapshot["subgraphVisit"];
+	/** Full task prompt & schema delivered on demand when `nodeTasks` uses a compact index. */
+	onDemandTask?: import("../modelContext").AINodeVisitSnapshot["onDemandTask"];
 	/** Per-Turn same-provider model-id selection captured by the host. */
 	model?: ModelProviderRef;
 	/** Current Teammate reasoning selection for this live Turn. */

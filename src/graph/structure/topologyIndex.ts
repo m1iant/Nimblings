@@ -1,7 +1,11 @@
-import type { GraphEdge, GraphNode } from "../definition/types";
+import type { GraphEdge, GraphNode, GraphVariableDecl } from "../definition/types";
 
 /** The nodes and edges the structure checks read. */
-export type GraphTopology = { nodes: readonly GraphNode[]; edges: readonly GraphEdge[] };
+export type GraphTopology = {
+	nodes: readonly GraphNode[];
+	edges: readonly GraphEdge[];
+	contract?: { variables?: readonly GraphVariableDecl[] };
+};
 
 /** Edges by node, ignoring edges whose endpoints are missing. */
 export class GraphTopologyIndex {

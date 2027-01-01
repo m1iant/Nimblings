@@ -17,6 +17,7 @@
  */
 import type { JsonValue, JsonObject } from "../../core";
 import {
+	graphExecutionPlan,
 	projectVariableSnapshotForNode,
 	resolveStorageVariableName,
 	visibleVariablesForNode,
@@ -74,6 +75,10 @@ type FlowRunContinuationStart =
 			restored_from: ContinuationVariableSource;
 			/** Nodes that can start first once the Run begins. */
 			first_nodes: string[];
+			/** Late-completing parallel sibling NodeRuns safely reused beyond `cut_event_seq`. */
+			inherited_extra_node_run_ids: string[];
+			/** Parallel sibling branch names reused by this continuation. */
+			reused_parallel_branches: string[];
 	  }
 	| FlowRunContinuationRefusal;
 
@@ -188,7 +193,16 @@ export async function prepareFlowRunContinuationStart(input: {
 			message: `NodeRun ${point.node_run_id} belongs to a Run of Graph ${point.parent_graph_id}; continue it with a revision of that Graph.`,
 		};
 	}
-	const inheritedRuns = inheritedRunsAtPoint(input.db, point);
+	const baseInheritedRuns = inheritedRunsAtPoint(input.db, point);
+	const parallelReuse = selectSafeParallelBranchReuse({
+		db: input.db,
+		parent: read.parent,
+		targetGraph: input.targetGraph,
+		point,
+		baseInheritedRuns,
+		overrides: input.overrides,
+	});
+	const inheritedRuns = [...baseInheritedRuns, ...parallelReuse.extraRuns];
 	const subgraphIncompatibility = checkSubgraphContinuationCompatibility({
 		db: input.db,
 		parent: read.parent,
@@ -287,7 +301,249 @@ export async function prepareFlowRunContinuationStart(input: {
 		restored,
 		restored_from: atPoint.source,
 		first_nodes: firstNodes.map((node) => node.graph_node_id),
+		inherited_extra_node_run_ids: parallelReuse.extraRuns.map((run) => run.node_run_id),
+		reused_parallel_branches: parallelReuse.reusedBranches,
 	};
+}
+
+function branchEdgeSignature(graph: GraphDefinition, nodeIds: ReadonlySet<string>): string {
+	const touching = graph.edges
+		.filter((edge) => nodeIds.has(edge.from.graph_node_id) || nodeIds.has(edge.to.graph_node_id))
+		.map((edge) => ({
+			from: edge.from.graph_node_id,
+			to: edge.to.graph_node_id,
+			kind: edge.kind,
+			condition: edge.condition ?? null,
+			input_name: edge.input_name ?? null,
+		}))
+		.sort((a, b) => stableJson(a).localeCompare(stableJson(b)));
+	return stableJson(touching);
+}
+
+/**
+ * Safely reuse sibling parallel branches that completed cleanly after `point.cut_event_seq`
+ * in the same fork round, provided:
+ * 1. The sibling branch topology and node configs are identical in `targetGraph`;
+ * 2. No explicit override touches any variable visible to that sibling branch;
+ * 3. Every late-completing TypeScriptNode in the sibling branch recorded its writes and
+ *    wrote ONLY variables strictly private to that branch (zero writes to parent/shared vars);
+ * 4. No non-sibling node wrote any variable visible to the sibling branch between
+ *    `cut_event_seq` and the sibling branch's completion;
+ * 5. Including those attempts keeps the continuation point runnable without prematurely
+ *    triggering the join.
+ */
+function selectSafeParallelBranchReuse(input: {
+	db: StorageReader;
+	parent: ParentRun;
+	targetGraph: GraphDefinition;
+	point: FlowRunContinuationPoint;
+	baseInheritedRuns: readonly NodeRunSnapshot[];
+	overrides?: Record<string, JsonValue>;
+}): { extraRuns: NodeRunSnapshot[]; reusedBranches: string[] } {
+	const parentSections = graphExecutionPlan(input.parent.graph).sections;
+	const pointHit = parentSections.byBranchNode.get(input.point.graph_node_id);
+	if (!pointHit) return { extraRuns: [], reusedBranches: [] };
+	const { section: pointSection, branch: pointBranch } = pointHit;
+	const targetSections = graphExecutionPlan(input.targetGraph).sections;
+	const targetSection = targetSections.byFork.get(pointSection.forkId);
+	if (!targetSection || targetSection.joinId !== pointSection.joinId) return { extraRuns: [], reusedBranches: [] };
+
+	const forkRun = input.baseInheritedRuns
+		.filter((run) => run.graph_node_id === pointSection.forkId && run.status === "succeeded" && run.terminal_event_seq !== null)
+		.reduce<NodeRunSnapshot | undefined>((latest, run) => (!latest || run.attempt > latest.attempt ? run : latest), undefined);
+	if (!forkRun || forkRun.terminal_event_seq === null) return { extraRuns: [], reusedBranches: [] };
+	const forkSeq = forkRun.terminal_event_seq;
+
+	const allParentRuns = readNodeRuns(input.db, input.parent.flow_run_id);
+	const nextForkSeq = allParentRuns
+		.filter((run) => run.graph_node_id === pointSection.forkId && (run.ready_event_seq ?? 0) > forkSeq)
+		.reduce((min, run) => Math.min(min, run.ready_event_seq ?? Infinity), Infinity);
+	const hasGraphLoop = graphExecutionPlan(input.parent.graph).loopBackEdgeIds.size > 0;
+	const allTsAttempts = readTypeScriptAttempts(input.db, input.parent);
+	const tsAttemptByNodeRunId = new Map(allTsAttempts.map((attempt) => [attempt.node_run_id, attempt] as const));
+	const parentNodeById = new Map(input.parent.graph.nodes.map((node) => [node.graph_node_id, node] as const));
+	const targetNodeById = new Map(input.targetGraph.nodes.map((node) => [node.graph_node_id, node] as const));
+	const overrideKeys = new Set(Object.keys(input.overrides ?? {}));
+
+	const extraRuns: NodeRunSnapshot[] = [];
+	const reusedBranches: string[] = [];
+
+	for (const siblingBranch of pointSection.branches) {
+		if (siblingBranch.name === pointBranch.name) continue;
+		const targetSibling = targetSection.branches.find((branch) => branch.name === siblingBranch.name);
+		if (!targetSibling) continue;
+		if (
+			targetSibling.entryNodeId !== siblingBranch.entryNodeId ||
+			targetSibling.exitNodeId !== siblingBranch.exitNodeId ||
+			targetSibling.nodeIds.size !== siblingBranch.nodeIds.size
+		) {
+			continue;
+		}
+		let identicalNodes = true;
+		for (const nodeId of siblingBranch.nodeIds) {
+			if (!targetSibling.nodeIds.has(nodeId)) {
+				identicalNodes = false;
+				break;
+			}
+			const parentNode = parentNodeById.get(nodeId);
+			const targetNode = targetNodeById.get(nodeId);
+			if (!parentNode || !targetNode || stableJson(parentNode) !== stableJson(targetNode)) {
+				identicalNodes = false;
+				break;
+			}
+		}
+		if (!identicalNodes) continue;
+		if (branchEdgeSignature(input.parent.graph, siblingBranch.nodeIds) !== branchEdgeSignature(input.targetGraph, targetSibling.nodeIds)) {
+			continue;
+		}
+
+		// Compare effective visible variable contracts between parent and target graphs
+		// so a sibling branch is never reused when variable declarations, types, defaults,
+		// or default visibility changed in the target revision.
+		const branchVariableContract = (graph: GraphDefinition, nodeIds: ReadonlySet<string>): string => {
+			const entries = [...nodeIds].sort().map((nodeId) => {
+				const node = graph.nodes.find((candidate) => candidate.graph_node_id === nodeId);
+				const visible = node
+					? visibleVariablesForNode(node, graph.contract.variables)
+							.map((variable) => ({
+								localName: variable.localName,
+								storageName: variable.storageName,
+								type: variable.type,
+								hasInitial: variable.initial !== undefined,
+								...(variable.initial !== undefined ? { initial: variable.initial } : {}),
+							}))
+							.sort((a, b) => a.storageName.localeCompare(b.storageName))
+					: [];
+				return { nodeId, visible };
+			});
+			return stableJson(entries);
+		};
+		if (
+			branchVariableContract(input.parent.graph, siblingBranch.nodeIds) !==
+			branchVariableContract(input.targetGraph, targetSibling.nodeIds)
+		) {
+			continue;
+		}
+
+		// Compute variable visibility inside vs outside the sibling branch.
+		const siblingVisibleVars = new Set<string>();
+		const outsideVisibleVars = new Set<string>();
+		for (const node of input.parent.graph.nodes) {
+			const targetSet = siblingBranch.nodeIds.has(node.graph_node_id) ? siblingVisibleVars : outsideVisibleVars;
+			for (const variable of visibleVariablesForNode(node, input.parent.graph.contract.variables)) {
+				targetSet.add(variable.storageName);
+			}
+		}
+		let overrideTouchesSibling = false;
+		for (const key of overrideKeys) {
+			if (siblingVisibleVars.has(key)) {
+				overrideTouchesSibling = true;
+				break;
+			}
+		}
+		if (overrideTouchesSibling) continue;
+
+		// Verify the sibling branch completed cleanly during this exact fork round (strictly before any next loop round).
+		const roundRuns = allParentRuns.filter(
+			(run) =>
+				siblingBranch.nodeIds.has(run.graph_node_id) &&
+				(run.ready_event_seq ?? 0) > forkSeq &&
+				(run.ready_event_seq ?? 0) < nextForkSeq,
+		);
+		if (roundRuns.length === 0) continue;
+		const latestRoundByNode = new Map<string, NodeRunSnapshot>();
+		for (const run of roundRuns) {
+			const prev = latestRoundByNode.get(run.graph_node_id);
+			if (!prev || run.attempt > prev.attempt) latestRoundByNode.set(run.graph_node_id, run);
+		}
+		const exitRun = latestRoundByNode.get(siblingBranch.exitNodeId);
+		if (exitRun?.status !== "succeeded" || exitRun.terminal_event_seq === null || exitRun.terminal_event_seq >= nextForkSeq) {
+			continue;
+		}
+		if (
+			[...latestRoundByNode.values()].some(
+				(run) => run.status !== "succeeded" || run.terminal_event_seq === null || run.terminal_event_seq >= nextForkSeq,
+			)
+		) {
+			continue;
+		}
+		const lateSucceededRuns = roundRuns.filter(
+			(run) =>
+				run.status === "succeeded" &&
+				run.terminal_event_seq !== null &&
+				run.terminal_event_seq >= input.point.cut_event_seq &&
+				run.terminal_event_seq < nextForkSeq,
+		);
+		if (lateSucceededRuns.length === 0) continue;
+
+		// In a looped parallel section, a `variable_scope: run` subgraph's internal writes persist into later rounds,
+		// so reusing a late branch without replaying those writes would drop them for future rounds.
+		const runScopedStorageVarsInSibling = new Set<string>();
+		if (hasGraphLoop) {
+			for (const nodeId of siblingBranch.nodeIds) {
+				const node = parentNodeById.get(nodeId);
+				if (node?.subgraph_boundary?.role === "enter" && node.subgraph_boundary.variable_scope_mode === "run") {
+					for (const targetVar of node.subgraph_boundary.target_variables) {
+						runScopedStorageVarsInSibling.add(targetVar.storage_name);
+					}
+				}
+			}
+		}
+
+		// Verify no late-completing sibling node wrote any variable visible outside this branch (or persisted across loop rounds).
+		let hasUnsafeWrite = false;
+		for (const run of lateSucceededRuns) {
+			const node = parentNodeById.get(run.graph_node_id);
+			if (node?.kind !== "TypeScriptNode") continue;
+			const attempt = tsAttemptByNodeRunId.get(run.node_run_id);
+			if (!attempt || attempt.variable_writes_json === null) {
+				hasUnsafeWrite = true;
+				break;
+			}
+			const writes = JSON.parse(attempt.variable_writes_json) as Array<{ name: string; value?: JsonValue; unset?: true }>;
+			if (writes.some((write) => outsideVisibleVars.has(write.name) || runScopedStorageVarsInSibling.has(write.name))) {
+				hasUnsafeWrite = true;
+				break;
+			}
+		}
+		if (hasUnsafeWrite) continue;
+
+		// Verify no non-sibling node wrote any variable visible to this sibling after cut_event_seq.
+		const siblingMaxTerminalSeq = lateSucceededRuns.reduce(
+			(max, run) => Math.max(max, run.terminal_event_seq ?? 0),
+			0,
+		);
+		let hasCrossBranchDependency = false;
+		for (const attempt of allTsAttempts) {
+			if (siblingBranch.nodeIds.has(attempt.graph_node_id)) continue;
+			if (attempt.terminal_event_seq < input.point.cut_event_seq || attempt.terminal_event_seq >= siblingMaxTerminalSeq) {
+				continue;
+			}
+			if (attempt.variable_writes_json === null) {
+				hasCrossBranchDependency = true;
+				break;
+			}
+			const writes = JSON.parse(attempt.variable_writes_json) as Array<{ name: string; value?: JsonValue; unset?: true }>;
+			if (writes.some((write) => siblingVisibleVars.has(write.name))) {
+				hasCrossBranchDependency = true;
+				break;
+			}
+		}
+		if (hasCrossBranchDependency) continue;
+
+		extraRuns.push(...lateSucceededRuns);
+		reusedBranches.push(siblingBranch.name);
+	}
+
+	if (extraRuns.length === 0) return { extraRuns: [], reusedBranches: [] };
+	const runnableAfterReuse = runnableNodesFromRuns(input.targetGraph, [...input.baseInheritedRuns, ...extraRuns]);
+	if (
+		!runnableAfterReuse.some((node) => node.graph_node_id === input.point.graph_node_id) ||
+		runnableAfterReuse.some((node) => node.graph_node_id === targetSection.joinId)
+	) {
+		return { extraRuns: [], reusedBranches: [] };
+	}
+	return { extraRuns, reusedBranches };
 }
 
 type Restoration = { variables: JsonObject; source: ContinuationVariableSource };

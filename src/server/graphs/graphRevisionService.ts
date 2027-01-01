@@ -58,7 +58,7 @@ export function createGraphRevisionService(input: {
 	const subgraphResolver: SubgraphResolutionCapability = {
 		async resolveSubgraphPreview(graphPreviewId: string) {
 			const target = await graphPreviewStore.read(graphPreviewId);
-			if (!target) {
+			if (!target || target.session_id !== input.db.session.session_id) {
 				return {
 					ok: false,
 					message: `Referenced subgraph preview ${graphPreviewId} was not found in this Session.`,

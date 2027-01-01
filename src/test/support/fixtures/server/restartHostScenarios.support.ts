@@ -313,7 +313,7 @@ function dieAfterHandbackBeforeResult(host: ChildHost): void {
  * (storage/sqlite/statement-cache.ts): it opens every transaction with the raw connection's own `transaction`, and an assignment
  * through it lands on the raw connection, so the wrapper replaces the raw connection's method with one around bun's native one.
  */
-function dieAtFirstTransactionWhen(host: ChildHost, kind: string, facts: (sqlite: SessionDbHandle["sqlite"]) => Record<string, unknown> | undefined): void {
+export function dieAtFirstTransactionWhen(host: ChildHost, kind: string, facts: (sqlite: SessionDbHandle["sqlite"]) => Record<string, unknown> | undefined): void {
 	const sqlite = host.server.db!.sqlite;
 	const nativeTransaction = Database.prototype.transaction;
 	let delegated = 0;
@@ -595,6 +595,7 @@ export async function restartScenario(name: string): Promise<RestartScenario> {
 		?? (await import("./reopenBoundaries.support")).reopenBoundaryScenario(name)
 		?? (await import("./restartShellCloseNotice.support")).shellCloseNoticeScenario(name)
 		?? (await import("./restartFlowRetry.support")).flowRetryScenario(name)
+		?? (await import("./restartSubgraphScenarios.support")).subgraphRestartScenario(name)
 		?? (await import("./reopenReportScene.support")).reopenReportScene(name);
 	if (!scenario) throw new Error(`Unknown restart scenario: ${name}`);
 	return scenario;

@@ -107,12 +107,8 @@ export async function executeTypeScriptNode(
 			},
 			compileBindings: {
 				variables: visibleAsDecls,
-				readableVariables: node.config.reads_variables?.length
-					? node.config.reads_variables
-					: visibleAsDecls.map((v) => v.name),
-				writableVariables: node.config.writes_variables?.length
-					? node.config.writes_variables
-					: visibleAsDecls.map((v) => v.name),
+				readableVariables: node.config.reads_variables ?? visibleAsDecls.map((v) => v.name),
+				writableVariables: node.config.writes_variables ?? visibleAsDecls.map((v) => v.name),
 			},
 			handoffText: input.incoming.at(-1)?.resultText,
 			handoffValue: incomingHandoffValue(input.incoming),
@@ -290,9 +286,7 @@ async function executeSubgraphEnterNode(
 				},
 				compileBindings: {
 					variables: visibleAsDecls,
-					readableVariables: node.config.reads_variables?.length
-						? node.config.reads_variables
-						: visibleAsDecls.map((v) => v.name),
+					readableVariables: node.config.reads_variables ?? visibleAsDecls.map((v) => v.name),
 					writableVariables: [],
 					targetVariables: boundary.target_variables.map((item) => ({
 						name: item.local_name,
@@ -524,12 +518,8 @@ async function executeSubgraphExitNode(
 				},
 				compileBindings: {
 					variables: visibleAsDecls,
-					readableVariables: node.config.reads_variables?.length
-						? node.config.reads_variables
-						: visibleAsDecls.map((v) => v.name),
-					writableVariables: node.config.writes_variables?.length
-						? node.config.writes_variables
-						: visibleAsDecls.map((v) => v.name),
+					readableVariables: node.config.reads_variables ?? visibleAsDecls.map((v) => v.name),
+					writableVariables: node.config.writes_variables ?? visibleAsDecls.map((v) => v.name),
 				},
 				handoffText: sourceResultText,
 				handoffValue: sourceResultValue,

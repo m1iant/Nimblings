@@ -345,7 +345,7 @@ async function expandLevel(input: {
 			subgraph_boundary: enterBoundary,
 			config: {
 				code: callNode.config.prepare ?? "return {};",
-				...(callNode.config.reads_variables?.length
+				...(callNode.config.reads_variables !== undefined
 					? { reads_variables: [...callNode.config.reads_variables] }
 					: {}),
 				writes_variables: [],
@@ -510,10 +510,10 @@ async function expandLevel(input: {
 			subgraph_boundary: exitBoundary,
 			config: {
 				code: callNode.config.receive ?? "return ctx.result;",
-				...(callNode.config.reads_variables?.length
+				...(callNode.config.reads_variables !== undefined
 					? { reads_variables: [...callNode.config.reads_variables] }
 					: {}),
-				...(callNode.config.writes_variables?.length
+				...(callNode.config.writes_variables !== undefined
 					? { writes_variables: [...callNode.config.writes_variables] }
 					: {}),
 			},

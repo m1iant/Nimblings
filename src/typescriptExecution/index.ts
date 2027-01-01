@@ -1,4 +1,5 @@
 export {
+  extractStaticTypeScriptVariableWrites,
   preflightAndCompileTypeScript,
 } from './preflight'
 export {

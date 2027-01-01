@@ -33,6 +33,32 @@ export function readFlowRunContinuationSourceSync(
 }
 
 /**
+ * Extra parent attempts inherited beyond `terminal_event_seq < cut_event_seq`,
+ * such as completed, write-isolated parallel sibling branches frozen at Run start.
+ */
+export function readFlowRunInheritedExtraIdsSync(
+	db: Pick<StorageTransaction, "sqlite">,
+	flowRunId: string,
+): ReadonlySet<string> {
+	const row = db.sqlite
+		.prepare(`
+			SELECT json_extract(payload_json, '$.inherited_extra_node_run_ids') AS ids_json
+			FROM events
+			WHERE event_type='flow_run.running' AND subject_kind='flow_run' AND subject_id=?
+			ORDER BY event_seq LIMIT 1
+		`)
+		.get(flowRunId) as { ids_json: string | null } | undefined;
+	if (!row?.ids_json) return new Set();
+	try {
+		const parsed = JSON.parse(row.ids_json);
+		if (!Array.isArray(parsed)) return new Set();
+		return new Set(parsed.filter((item): item is string => typeof item === "string" && item.length > 0));
+	} catch {
+		return new Set();
+	}
+}
+
+/**
  * The highest attempt of a node that a continued Run inherited, so its own
  * attempts of that node are numbered after it (0 for an ordinary Run).
  */
@@ -41,18 +67,13 @@ export function readInheritedAttemptCeilingSync(
 	flowRunId: string,
 	graphNodeId: string,
 ): number {
-	const source = readFlowRunContinuationSourceSync(db, flowRunId);
-	if (!source) return 0;
-	const row = db.sqlite
-		.prepare(`
-			SELECT MAX(node.attempt) AS attempt FROM node_runs node
-			WHERE node.flow_run_id=? AND node.graph_node_id=? AND node.status='succeeded'
-			  AND (SELECT MAX(event.event_seq) FROM events event
-			        WHERE event.event_type='node_run.terminal' AND event.subject_kind='node_run'
-			          AND event.subject_id=node.node_run_id) < ?
-		`)
-		.get(source.parent_flow_run_id, graphNodeId, source.cut_event_seq) as { attempt: number | null };
-	return Math.max(row.attempt ?? 0, readInheritedAttemptCeilingSync(db, source.parent_flow_run_id, graphNodeId));
+	let ceiling = 0;
+	for (const run of readInheritedNodeRunFactsSync(db, flowRunId)) {
+		if (run.graph_node_id === graphNodeId && run.attempt > ceiling) {
+			ceiling = run.attempt;
+		}
+	}
+	return ceiling;
 }
 
 /** One attempt as Run scheduling compares them, inherited or the Run's own. */
@@ -101,6 +122,7 @@ export function readInheritedNodeRunFactsSync(
 ): FlowRunNodeRunFact[] {
 	const source = readFlowRunContinuationSourceSync(db, flowRunId);
 	if (!source) return [];
+	const extraIds = readFlowRunInheritedExtraIdsSync(db, flowRunId);
 	return [
 		...readInheritedNodeRunFactsSync(db, source.parent_flow_run_id),
 		...readOwnNodeRunFactsSync(db, source.parent_flow_run_id),
@@ -108,7 +130,7 @@ export function readInheritedNodeRunFactsSync(
 		(run) =>
 			run.status === "succeeded" &&
 			run.terminal_event_seq !== null &&
-			run.terminal_event_seq < source.cut_event_seq,
+			(run.terminal_event_seq < source.cut_event_seq || extraIds.has(run.node_run_id)),
 	);
 }
 

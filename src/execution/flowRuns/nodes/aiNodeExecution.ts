@@ -10,7 +10,7 @@ import {
 	readTurnInterruptByReplacementTurnSync,
 } from "../../../storage";
 import { TurnSteerContinuationRequiredError, aiNodeResultNodeValue, resolveWorkCountLimit, workCountLimitReached } from "../../../core";
-import { readFlowRunContinuationSourceSync, readPendingTurnSteersSync } from "../../../storage";
+import { readFlowRunContinuationSourceSync, readInheritedNodeRunFactsSync, readPendingTurnSteersSync } from "../../../storage";
 import { prepareAINodeModelRequest, readConversationResultHandoffs } from "./aiNodeModelHistory";
 import { readUnsettledToolCalls } from "../../agents/unsettledToolCalls";
 import type { ToolResultFollowupSnapshot } from "../../../modelContext";
@@ -204,28 +204,75 @@ export async function prepareAINode(
 }
 
 /**
- * The node tasks this AINode's conversation serves in the run's Graph: every AINode of the same Teammate
- * (a Teammate moves between them without its node tasks changing), or this node alone without a Teammate.
+ * Character budget for inlining every task prompt of a shared Teammate into the
+ * fixed `NODE_TASKS_PROMPT` prefix. Above this threshold (e.g. a Teammate serving
+ * many heterogeneous subgraphs), `NODE_TASKS_PROMPT` stays a fixed, cache-stable
+ * compact index while each visit delivers the active node's full prompt and schema
+ * on demand in `AI_NODE_VISIT_PROMPT`.
  */
-function aiNodeTasks(
-	input: Pick<AINodeExecutionInput, "db" | "graph" | "graphSnapshotId">,
-	node: Extract<GraphNode, { kind: "AINode" }>,
-): { title: string; text: string } {
-	const teammateId = node.teammate_ref?.teammateId;
-	const nodes = teammateId
-		? input.graph.nodes.filter((candidate): candidate is Extract<GraphNode, { kind: "AINode" }> =>
-			candidate.kind === "AINode" && candidate.teammate_ref?.teammateId === teammateId)
-		: [node];
+export const NODE_TASKS_INLINE_BUDGET_CHARS = 24_000;
+
+export type TeammatePromptFootprint = {
+	teammateId: string;
+	totalNodes: number;
+	dedupedNodes: number;
+	duplicateNodesSaved: number;
+	rawInlineChars: number;
+	dedupedInlineChars: number;
+	effectivePrefixChars: number;
+	effectivePrefixTokensEstimate: number;
+	mode: "inline" | "on_demand_index";
+	maxOnDemandVisitChars: number;
+	maxOnDemandVisitTokensEstimate: number;
+	totalSavingsChars: number;
+};
+
+type BuiltAINodeTasks = {
+	title: string;
+	text: string;
+	onDemand: boolean;
+	metrics: {
+		totalNodes: number;
+		dedupedNodes: number;
+		rawInlineChars: number;
+		dedupedInlineChars: number;
+		maxSingleTaskChars: number;
+	};
+};
+
+function estimatePromptTokens(chars: number): number {
+	return Math.ceil(chars / 4);
+}
+
+function buildAINodeTasksForNodes(input: {
+	nodes: readonly Extract<GraphNode, { kind: "AINode" }>[];
+	db?: SessionDbHandle;
+	graphSnapshotId?: string;
+	inlineBudgetChars?: number;
+	includeRawMetrics?: boolean;
+}): BuiltAINodeTasks {
+	const inlineBudgetChars = input.inlineBudgetChars ?? NODE_TASKS_INLINE_BUDGET_CHARS;
 	const dedupedNodes: Array<{
 		graphNodeId: string;
 		label?: string;
 		task: string;
-		dataSchema?: typeof node.config.data_schema;
+		dataSchema?: Extract<GraphNode, { kind: "AINode" }>["config"]["data_schema"];
 	}> = [];
-	const seenSubgraphKeys = new Set<string>();
-	const usedHeadings = new Set<string>();
+	const headingBySubgraphKey = new Map<string, string>();
+	const usedHeadings = new Set<string>(
+		input.nodes
+			.filter((candidate) => !candidate.subgraph_origin)
+			.map((candidate) => candidate.graph_node_id),
+	);
 	const taskHeadingByExpandedId = new Map<string, string>();
-	for (const candidate of nodes) {
+	const allocateUniqueHeading = (preferred: string, fallback: string): string => {
+		if (!usedHeadings.has(preferred)) return preferred;
+		if (!usedHeadings.has(fallback)) return fallback;
+		let suffix = 2;
+		while (usedHeadings.has(`${fallback}#${suffix}`)) suffix += 1;
+		return `${fallback}#${suffix}`;
+	};
+	for (const candidate of input.nodes) {
 		const origin = candidate.subgraph_origin;
 		if (!origin) {
 			dedupedNodes.push({
@@ -239,17 +286,16 @@ function aiNodeTasks(
 			continue;
 		}
 		const dedupKey = `${origin.source_snapshot_id}::${origin.source_node_id}::${candidate.config.initial_prompt}::${candidate.config.data_schema === undefined ? "" : stableJson(candidate.config.data_schema)}`;
-		const canonicalHeading = usedHeadings.has(origin.source_node_id)
-			? `${origin.source_graph_name}::${origin.source_node_id}`
-			: origin.source_node_id;
-		if (seenSubgraphKeys.has(dedupKey)) {
-			const existingHeading = dedupedNodes.find(
-				(entry) => entry.task === candidate.config.initial_prompt && (entry.graphNodeId === origin.source_node_id || entry.graphNodeId === `${origin.source_graph_name}::${origin.source_node_id}`),
-			)?.graphNodeId ?? canonicalHeading;
+		const existingHeading = headingBySubgraphKey.get(dedupKey);
+		if (existingHeading !== undefined) {
 			taskHeadingByExpandedId.set(candidate.graph_node_id, existingHeading);
 			continue;
 		}
-		seenSubgraphKeys.add(dedupKey);
+		const canonicalHeading = allocateUniqueHeading(
+			origin.source_node_id,
+			`${origin.source_graph_name}::${origin.source_node_id}`,
+		);
+		headingBySubgraphKey.set(dedupKey, canonicalHeading);
 		usedHeadings.add(canonicalHeading);
 		taskHeadingByExpandedId.set(candidate.graph_node_id, canonicalHeading);
 		dedupedNodes.push({
@@ -259,27 +305,139 @@ function aiNodeTasks(
 			...(candidate.config.data_schema !== undefined ? { dataSchema: candidate.config.data_schema } : {}),
 		});
 	}
+
 	const forkCaptainByOrigin = new Map<string, string[]>();
-	for (const candidate of nodes) {
-		if (candidate.config.context_mode !== "fork_captain") continue;
-		const originSnapshotId = candidate.subgraph_origin?.source_snapshot_id ?? input.graphSnapshotId;
-		const heading = taskHeadingByExpandedId.get(candidate.graph_node_id) ?? candidate.graph_node_id;
-		const list = forkCaptainByOrigin.get(originSnapshotId) ?? [];
-		if (!list.includes(heading)) list.push(heading);
-		forkCaptainByOrigin.set(originSnapshotId, list);
+	const dbHandle = input.db;
+	if (dbHandle && input.graphSnapshotId) {
+		for (const candidate of input.nodes) {
+			if (candidate.config.context_mode !== "fork_captain") continue;
+			const originSnapshotId = candidate.subgraph_origin?.source_snapshot_id ?? input.graphSnapshotId;
+			const heading = taskHeadingByExpandedId.get(candidate.graph_node_id) ?? candidate.graph_node_id;
+			const list = forkCaptainByOrigin.get(originSnapshotId) ?? [];
+			if (!list.includes(heading)) list.push(heading);
+			forkCaptainByOrigin.set(originSnapshotId, list);
+		}
 	}
-	const selectedCaptainHistories = [...forkCaptainByOrigin.entries()].map(([originSnapshotId, graphNodeIds]) => ({
-		graphNodeIds,
-		text: readForkCaptainContextForGraphSnapshot(input.db, originSnapshotId),
-	}));
-	return NODE_TASKS_PROMPT({
-		nodes: dedupedNodes,
-		...(selectedCaptainHistories.length === 1
-			? { selectedCaptainHistory: selectedCaptainHistories[0] }
-			: selectedCaptainHistories.length > 1
-				? { selectedCaptainHistories }
-				: {}),
+	const selectedCaptainHistories = dbHandle
+		? [...forkCaptainByOrigin.entries()].map(([originSnapshotId, graphNodeIds]) => ({
+				graphNodeIds,
+				text: readForkCaptainContextForGraphSnapshot(dbHandle, originSnapshotId),
+			}))
+		: [];
+	const captainProps = selectedCaptainHistories.length === 1
+		? { selectedCaptainHistory: selectedCaptainHistories[0] }
+		: selectedCaptainHistories.length > 1
+			? { selectedCaptainHistories }
+			: {};
+
+	const dedupedTasksOnly = NODE_TASKS_PROMPT({ nodes: dedupedNodes });
+	const useOnDemand = dedupedNodes.length > 1 && dedupedTasksOnly.text.length > inlineBudgetChars;
+	const chosen = useOnDemand
+		? NODE_TASKS_PROMPT({ nodes: dedupedNodes, ...captainProps, compactIndex: true })
+		: selectedCaptainHistories.length === 0
+			? dedupedTasksOnly
+			: NODE_TASKS_PROMPT({ nodes: dedupedNodes, ...captainProps });
+	let rawInlineChars = chosen.text.length;
+	let dedupedInlineChars = chosen.text.length;
+	let maxSingleTaskChars = 0;
+	if (input.includeRawMetrics) {
+		const rawInlinePrompt = NODE_TASKS_PROMPT({
+			nodes: input.nodes.map((candidate) => ({
+				graphNodeId: candidate.graph_node_id,
+				...(candidate.label ? { label: candidate.label } : {}),
+				task: candidate.config.initial_prompt,
+				...(candidate.config.data_schema !== undefined ? { dataSchema: candidate.config.data_schema } : {}),
+			})),
+			...captainProps,
+		});
+		rawInlineChars = rawInlinePrompt.text.length;
+		dedupedInlineChars = useOnDemand
+			? NODE_TASKS_PROMPT({ nodes: dedupedNodes, ...captainProps }).text.length
+			: chosen.text.length;
+		maxSingleTaskChars = dedupedNodes.reduce((max, entry) => {
+			const schemaLen = entry.dataSchema !== undefined ? JSON.stringify(entry.dataSchema).length + 80 : 0;
+			return Math.max(max, entry.task.length + schemaLen);
+		}, 0);
+	}
+	return {
+		title: chosen.title,
+		text: chosen.text,
+		onDemand: useOnDemand,
+		metrics: {
+			totalNodes: input.nodes.length,
+			dedupedNodes: dedupedNodes.length,
+			rawInlineChars,
+			dedupedInlineChars,
+			maxSingleTaskChars,
+		},
+	};
+}
+
+/**
+ * Evaluate prompt footprint and on-demand index savings across all Teammate groups
+ * in an expanded Graph (for large heterogeneous subgraph sizing and regression tests).
+ */
+export function evaluateGraphPromptFootprint(input: {
+	graph: GraphDefinition;
+	db?: SessionDbHandle;
+	graphSnapshotId?: string;
+	inlineBudgetChars?: number;
+}): TeammatePromptFootprint[] {
+	const groups = new Map<string, Extract<GraphNode, { kind: "AINode" }>[]>();
+	for (const node of input.graph.nodes) {
+		if (node.kind !== "AINode") continue;
+		const key = node.teammate_ref?.teammateId ?? `standalone:${node.graph_node_id}`;
+		const list = groups.get(key) ?? [];
+		list.push(node);
+		groups.set(key, list);
+	}
+	const results: TeammatePromptFootprint[] = [];
+	for (const [teammateId, nodes] of groups) {
+		const built = buildAINodeTasksForNodes({
+			nodes,
+			db: input.db,
+			graphSnapshotId: input.graphSnapshotId,
+			inlineBudgetChars: input.inlineBudgetChars,
+			includeRawMetrics: true,
+		});
+		const maxOnDemandVisitChars = built.onDemand ? built.metrics.maxSingleTaskChars : 0;
+		results.push({
+			teammateId,
+			totalNodes: built.metrics.totalNodes,
+			dedupedNodes: built.metrics.dedupedNodes,
+			duplicateNodesSaved: built.metrics.totalNodes - built.metrics.dedupedNodes,
+			rawInlineChars: built.metrics.rawInlineChars,
+			dedupedInlineChars: built.metrics.dedupedInlineChars,
+			effectivePrefixChars: built.text.length,
+			effectivePrefixTokensEstimate: estimatePromptTokens(built.text.length),
+			mode: built.onDemand ? "on_demand_index" : "inline",
+			maxOnDemandVisitChars,
+			maxOnDemandVisitTokensEstimate: estimatePromptTokens(maxOnDemandVisitChars),
+			totalSavingsChars: Math.max(0, built.metrics.rawInlineChars - built.text.length),
+		});
+	}
+	return results;
+}
+
+/**
+ * The node tasks this AINode's conversation serves in the run's Graph: every AINode of the same Teammate
+ * (a Teammate moves between them without its node tasks changing), or this node alone without a Teammate.
+ */
+function aiNodeTasks(
+	input: Pick<AINodeExecutionInput, "db" | "graph" | "graphSnapshotId">,
+	node: Extract<GraphNode, { kind: "AINode" }>,
+): { title: string; text: string; onDemand: boolean } {
+	const teammateId = node.teammate_ref?.teammateId;
+	const nodes = teammateId
+		? input.graph.nodes.filter((candidate): candidate is Extract<GraphNode, { kind: "AINode" }> =>
+			candidate.kind === "AINode" && candidate.teammate_ref?.teammateId === teammateId)
+		: [node];
+	const built = buildAINodeTasksForNodes({
+		nodes,
+		db: input.db,
+		graphSnapshotId: input.graphSnapshotId,
 	});
+	return { title: built.title, text: built.text, onDemand: built.onDemand };
 }
 
 function subgraphVisitForNode(
@@ -297,10 +455,14 @@ function subgraphVisitForNode(
 	);
 	let visitOrdinal = 1;
 	if (enterNode) {
-		const row = input.db.sqlite.prepare(
+		const inheritedCount = readInheritedNodeRunFactsSync(input.db, input.flowRunId).filter(
+			(run) => run.graph_node_id === enterNode.graph_node_id && run.status === "succeeded",
+		).length;
+		const ownRow = input.db.sqlite.prepare(
 			`SELECT COUNT(*) AS cnt FROM node_runs WHERE flow_run_id=? AND graph_node_id=? AND status='succeeded'`,
 		).get(input.flowRunId, enterNode.graph_node_id) as { cnt: number } | undefined;
-		if (row && row.cnt > 0) visitOrdinal = row.cnt;
+		const total = inheritedCount + (ownRow?.cnt ?? 0);
+		if (total > 0) visitOrdinal = total;
 	}
 	return {
 		callPath: origin.call_path,
@@ -551,10 +713,10 @@ export async function executeAINode(
 					graphVersionId: input.graphSnapshotId,
 					graphNodeId: node.graph_node_id,
 					nodeRunId: input.nodeRunId,
-					nodeTasks,
+					nodeTasks: { title: nodeTasks.title, text: nodeTasks.text },
 					pendingNodeTasks: () => {
 						if (readLatestAINodeTasks(input.db, turn.conversation_id)?.text === nodeTasks.text) return undefined;
-						return { commit: () => { storeAINodeTasks(input.db, { conversation_id: turn.conversation_id, turn_id: executingTurnId, ...nodeTasks }); } };
+						return { commit: () => { storeAINodeTasks(input.db, { conversation_id: turn.conversation_id, turn_id: executingTurnId, title: nodeTasks.title, text: nodeTasks.text }); } };
 					},
 					...(continuesVisit ? { continuesVisit } : {}),
 					readResultHandoffs: () => readConversationResultHandoffs(input.db, executingTurnId),
@@ -562,6 +724,14 @@ export async function executeAINode(
 					readContextBaseline: () => baselineContextVersions(input.db, turn.conversation_id),
 					...continuedFromForFirstTurn(input.db, input.flowRunId, turn.conversation_id, executingTurnId),
 					...(subgraphVisit ? { subgraphVisit } : {}),
+					...(nodeTasks.onDemand
+						? {
+								onDemandTask: {
+									task: node.config.initial_prompt,
+									...(node.config.data_schema !== undefined ? { dataSchema: node.config.data_schema } : {}),
+								},
+							}
+						: {}),
 					actorId: turn.actor_id ?? undefined,
 					conversationId: turn.conversation_id,
 					turnId: executingTurnId,

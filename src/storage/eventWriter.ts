@@ -194,7 +194,10 @@ const eventContracts = {
 	"flow_run.running": {
 		subject: "flow_run",
 		payload: z
-			.object({ variables_restored_from: z.enum(["records", "final_values", "recomputation"]).optional() })
+			.object({
+				variables_restored_from: z.enum(["records", "final_values", "recomputation"]).optional(),
+				inherited_extra_node_run_ids: z.array(z.string().min(1)).optional(),
+			})
 			.strict(),
 	},
 	"flow_run.pausing": { subject: "flow_run", payload: flowRunPausePayload },

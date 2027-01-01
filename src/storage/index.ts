@@ -21,7 +21,7 @@ export { readTurnInterruptOpeningFactsSync, type TurnInterruptOpeningFact } from
 export { readTurnInterruptOpeningWorkSync, type TurnInterruptOpeningWork } from "./conversations/turnInterruptOpeningWork";
 export { readConversationRoomSync, readFlowRunBlockedRoomsSync, readWaitingReplyNodeRunsSync, type ConversationRoom } from "./conversations/conversationRoom";
 export { readWaitingReplyNodeRunsIncludingPausedSync } from "./conversations/waitingReplyPreview";
-export { readFlowRunContinuationSourceSync, readInheritedAttemptCeilingSync, readContinuationRestoredFromSync, readFlowRunStartRefusalSync, readFlowRunTerminalFailureSync, readInheritedNodeRunFactsSync, readOwnNodeRunFactsSync, type FlowRunNodeRunFact } from "./flowRuns/flowContinuationSource";
+export { readFlowRunContinuationSourceSync, readFlowRunInheritedExtraIdsSync, readInheritedAttemptCeilingSync, readContinuationRestoredFromSync, readFlowRunStartRefusalSync, readFlowRunTerminalFailureSync, readInheritedNodeRunFactsSync, readOwnNodeRunFactsSync, type FlowRunNodeRunFact } from "./flowRuns/flowContinuationSource";
 export { createSidebarNimbling, listSidebarNimblingActorIds } from "./sessions/sidebarNimbling";
 export { readConversationAvatarIdsSync, setConversationAvatarInTx } from "./conversations/conversationAvatar";
 export { ensureTeammateConversation } from "./agents/teammateConversation";

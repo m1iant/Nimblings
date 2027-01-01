@@ -1065,6 +1065,7 @@ function buildAINodeModelRequest(
 			nodeLabel: input.node.label,
 			...(input.context.continuedFrom ? { continuedFrom: input.context.continuedFrom } : {}),
 			...(input.context.subgraphVisit ? { subgraphVisit: input.context.subgraphVisit } : {}),
+			...(input.context.onDemandTask ? { onDemandTask: input.context.onDemandTask } : {}),
 		} }),
 		...(input.context.nodeTasks ? { nodeTasks: input.context.nodeTasks } : {}),
 		// This visit message is the Turn input; child results follow their native tool calls.

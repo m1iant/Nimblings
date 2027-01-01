@@ -203,6 +203,10 @@ export type AINodeVisitSnapshot = {
 		sourceNodeId: string;
 		visitOrdinal: number;
 	};
+	onDemandTask?: {
+		task: string;
+		dataSchema?: JsonValue;
+	};
 };
 
 /** The node tasks block (NODE_TASKS_PROMPT), rendered once by the caller and kept byte for byte. */

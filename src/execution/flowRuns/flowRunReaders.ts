@@ -6,9 +6,7 @@ export function configuredVariableNames(
 	declarations: readonly GraphVariableDecl[],
 ): string[] {
 	const selected =
-		configured && configured.length > 0
-			? configured
-			: declarations.map((variable) => variable.name);
+		configured ?? declarations.map((variable) => variable.name);
 	return [...new Set(selected)];
 }
 

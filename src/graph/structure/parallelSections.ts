@@ -1,9 +1,11 @@
 import type { JsonValue } from "../../core";
+import { extractStaticTypeScriptVariableWrites } from "../../typescriptExecution";
 import { type GraphDiagnostic, graphError } from "../definition/diagnostics";
 import { GraphTopologyIndex, createGraphCache, type GraphTopology } from "./topologyIndex";
 import { immediateDominators, reachableFrom, reversePostorder } from "./graphAlgorithms";
-import type { GraphEdge } from "../definition/types";
+import type { GraphEdge, GraphNode } from "../definition/types";
 import { edgeInputName } from "../definition/connectionRules";
+import { visibleVariablesForNode } from "../subgraph/variableScope";
 
 /**
  * Parallel branches the way OpenMP's `parallel for` unrolls a loop. A
@@ -42,10 +44,18 @@ const STRUCTURE_CACHE_LIMIT = 64;
 const structureCache = createGraphCache(
 	STRUCTURE_CACHE_LIMIT,
 	(graph: GraphTopology) => JSON.stringify([
+		(graph.contract?.variables ?? []).map((v) => v.name),
 		graph.nodes.map((node) => [
 			node.graph_node_id,
 			node.kind,
 			node.kind === "AINode" ? node.teammate_ref?.teammateId ?? null : null,
+			node.kind === "TypeScriptNode" ? node.subgraph_boundary?.role ?? null : null,
+			node.kind === "TypeScriptNode" && node.subgraph_boundary?.role === "exit"
+				? node.subgraph_boundary.has_receive === true
+				: false,
+			node.kind === "TypeScriptNode" ? node.config?.writes_variables ?? null : null,
+			node.kind === "TypeScriptNode" && node.config?.writes_variables === undefined ? node.config?.code ?? null : null,
+			node.variable_scope ?? null,
 		]),
 		graph.edges.map((edge) => [
 			edge.edge_id,
@@ -544,23 +554,48 @@ function reportSharedTeammates(
 	}
 }
 
-/** Two parallel branches whose GraphCall receive hooks both write the same parent Graph Variable. */
+function inferWrittenLocalVariables(
+	index: GraphTopologyIndex,
+	node: Extract<GraphNode, { kind: "TypeScriptNode" }>,
+): readonly string[] {
+	if (node.subgraph_boundary?.role === "enter") return [];
+	if (node.subgraph_boundary?.role === "exit" && !node.subgraph_boundary.has_receive) return [];
+	if (node.config?.writes_variables !== undefined) return node.config.writes_variables;
+	const code = node.config?.code ?? "";
+	if (!code) return [];
+	const extracted = extractStaticTypeScriptVariableWrites(code);
+	if (!extracted.hasDynamicWrite) return extracted.names;
+	const allVars = index.graph.contract?.variables ?? [];
+	return visibleVariablesForNode(node, allVars).map((variable) => variable.localName);
+}
+
+/** Two parallel branches where a GraphCall receive hook writes the same parent Graph Variable as another branch. */
 function reportParallelSubgraphVariableWrites(
 	index: GraphTopologyIndex,
 	forkId: string,
 	drafts: readonly BranchDraft[],
 	diagnostics: GraphDiagnostic[],
 ): void {
-	const writesByVar = new Map<string, { branch: string; nodeId: string; localName: string }[]>();
+	const writesByVar = new Map<
+		string,
+		{ branch: string; nodeId: string; localName: string; isReceive: boolean }[]
+	>();
 	for (const { entry, nodeIds } of drafts) {
 		for (const nodeId of nodeIds) {
 			const node = index.nodesById.get(nodeId);
-			if (node?.kind !== "TypeScriptNode" || node.subgraph_boundary?.role !== "exit") continue;
-			for (const localName of node.config.writes_variables ?? []) {
+			if (node?.kind !== "TypeScriptNode") continue;
+			const isReceive =
+				node.subgraph_boundary?.role === "exit" && node.subgraph_boundary.has_receive === true;
+			const writtenLocals = inferWrittenLocalVariables(index, node);
+			for (const localName of writtenLocals) {
 				const storageName = node.variable_scope ? (node.variable_scope[localName] ?? localName) : localName;
 				const uses = writesByVar.get(storageName) ?? [];
-				if (!uses.some((use) => use.branch === entry.to.graph_node_id)) {
-					uses.push({ branch: entry.to.graph_node_id, nodeId, localName });
+				const existing = uses.find((use) => use.branch === entry.to.graph_node_id);
+				if (!existing) {
+					uses.push({ branch: entry.to.graph_node_id, nodeId, localName, isReceive });
+				} else if (isReceive && !existing.isReceive) {
+					existing.nodeId = nodeId;
+					existing.isReceive = true;
 				}
 				writesByVar.set(storageName, uses);
 			}
@@ -568,11 +603,12 @@ function reportParallelSubgraphVariableWrites(
 	}
 	for (const [storageName, uses] of writesByVar) {
 		if (uses.length < 2) continue;
-		const displayName = uses[0]?.localName ?? storageName;
+		if (!uses.some((use) => use.isReceive)) continue;
+		const displayName = uses.find((use) => use.isReceive)?.localName ?? uses[0]?.localName ?? storageName;
 		diagnostics.push(graphError(
 			"GRAPH_SUBGRAPH_PARALLEL_WRITE_CONFLICT",
 			"$.nodes",
-			`Parallel branches from ${forkId} both write Graph Variable ${displayName} in GraphCall receive hooks (${uses.map((use) => use.nodeId).join(", ")}). Concurrent writes to the same parent variable race; return each branch's result and aggregate them in the parallel join TypeScriptNode instead.`,
+			`Parallel branches from ${forkId} both write Graph Variable ${displayName} (${uses.map((use) => use.nodeId).join(", ")}). Concurrent writes involving GraphCall receive hooks race; return each branch's result and aggregate them in the parallel join TypeScriptNode instead.`,
 			{
 				ref: { variable_name: displayName },
 				details: { storage_variable_name: storageName, nodes: uses.map((use) => use.nodeId) },
