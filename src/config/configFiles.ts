@@ -463,6 +463,56 @@ export function mergeHydratedConfigLayers(input: {
 	// A workspace must never set the deletion policy for other workspaces.
 	if (input.globalValue.attachments === undefined) delete merged.attachments;
 	else merged.attachments = input.globalValue.attachments;
+	// Proxy definitions and assignments are Global-only so an untrusted repository
+	// cannot redirect model or OAuth traffic through an attacker-controlled proxy.
+	const globalModels = isConfigRecord(input.globalValue.models)
+		? input.globalValue.models
+		: undefined;
+	const globalProviders =
+		globalModels && isConfigRecord(globalModels.providers)
+			? globalModels.providers
+			: undefined;
+	const mergedModels = isConfigRecord(merged.models) ? merged.models : undefined;
+	if (mergedModels) {
+		if (globalModels?.proxies === undefined) delete mergedModels.proxies;
+		else mergedModels.proxies = structuredClone(globalModels.proxies);
+		if (globalModels?.default_proxy_id === undefined) delete mergedModels.default_proxy_id;
+		else mergedModels.default_proxy_id = globalModels.default_proxy_id;
+		if (isConfigRecord(mergedModels.providers)) {
+			for (const [providerId, providerValue] of Object.entries(mergedModels.providers)) {
+				if (!isConfigRecord(providerValue)) continue;
+				const globalProvider =
+					globalProviders && isConfigRecord(globalProviders[providerId])
+						? globalProviders[providerId]
+						: undefined;
+				if (globalProvider?.proxy_id === undefined) delete providerValue.proxy_id;
+				else providerValue.proxy_id = globalProvider.proxy_id;
+			}
+		}
+		const projectModelsRaw = isConfigRecord(input.projectMergedFiles.models)
+			? input.projectMergedFiles.models
+			: undefined;
+		if (
+			Array.isArray(projectModelsRaw?.custom_providers) &&
+			Array.isArray(mergedModels.custom_providers)
+		) {
+			const globalCustomProxyById = new Map<string, unknown>();
+			if (Array.isArray(globalModels?.custom_providers)) {
+				for (const item of globalModels.custom_providers) {
+					if (isConfigRecord(item) && typeof item.id === "string" && item.proxy_id !== undefined) {
+						globalCustomProxyById.set(item.id.trim(), item.proxy_id);
+					}
+				}
+			}
+			for (const item of mergedModels.custom_providers) {
+				if (!isConfigRecord(item)) continue;
+				const id = typeof item.id === "string" ? item.id.trim() : "";
+				const globalProxyId = id ? globalCustomProxyById.get(id) : undefined;
+				if (globalProxyId === undefined) delete item.proxy_id;
+				else item.proxy_id = globalProxyId;
+			}
+		}
+	}
 	const projectModels = isConfigRecord(input.projectMergedFiles.models)
 		? input.projectMergedFiles.models
 		: undefined;
@@ -480,14 +530,6 @@ export function mergeHydratedConfigLayers(input: {
 			? projectEffectiveModels.providers
 			: undefined;
 
-	const globalModels = isConfigRecord(input.globalValue.models)
-		? input.globalValue.models
-		: undefined;
-	const globalProviders =
-		globalModels && isConfigRecord(globalModels.providers)
-			? globalModels.providers
-			: undefined;
-	const mergedModels = isConfigRecord(merged.models) ? merged.models : undefined;
 	const mergedProviders =
 		mergedModels && isConfigRecord(mergedModels.providers)
 			? mergedModels.providers

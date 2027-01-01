@@ -1,4 +1,5 @@
 import { type ModelReasoningEffort, resolveModelLimits } from "../../../core";
+import type { ResolvedEffectiveModelProxy } from "../../../config";
 import type { CodexChatGptAuthSource, ModelProviderClock, ModelProviderEnvReader, ModelProviderFetch } from "../../../codexAccount";
 import { CodexStickyRouting } from "../codex/stickyRouting";
 import { anthropicMessagesRequestBody } from "../anthropic/messagesRequestBody";
@@ -15,7 +16,8 @@ import type { ModelStreamEvent } from "../../response";
 import { streamAnthropicMessages } from "../anthropic/messagesStream";
 import { streamOpenAiResponses } from "../openai/responsesStream";
 import { isProviderSecurityBlock, providerHttpError } from "./providerErrors";
-import { type ResolveRealProviderRequestAuthResult, defaultModelProviderEnvReader, defaultModelProviderFetch, resolveRealProviderRequestAuth } from "./requestAuth";
+import { createModelProxyFetch } from "./proxyFetch";
+import { type ResolveRealProviderRequestAuthResult, defaultModelProviderEnvReader, resolveRealProviderRequestAuth } from "./requestAuth";
 import { failedConfigurationEvent, failedProviderEvent, modelCancellationEvent } from "./streamEvents";
 
 export type RealModelProviderFamily = string;
@@ -45,6 +47,7 @@ export type ConfiguredRealProviderAdapterInput = {
 	defaultReasoningEffort?: ModelReasoningEffort;
 	usageCostRates?: ModelUsageCostRates;
 	requestTimeoutMs?: number;
+	effectiveProxy?: ResolvedEffectiveModelProxy;
 };
 
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 600_000;
@@ -83,7 +86,9 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 		};
 		this.liveProviderCalls = input.liveProviderCalls === true;
 		this.readEnv = input.readEnv ?? defaultModelProviderEnvReader;
-		this.fetch = input.fetch ?? defaultModelProviderFetch;
+		this.fetch =
+			input.fetch ??
+			createModelProxyFetch(input.effectiveProxy, { readEnv: this.readEnv });
 		this.fetchWasInjected = input.fetch !== undefined;
 		this.now = input.now ?? Date.now;
 		this.baseUrl = input.baseUrl;
@@ -175,6 +180,7 @@ export class HttpModelProviderAdapter implements ModelProviderAdapter {
 						try {
 							const response = await lifetime.fetch(this.fetch, String(url), init ?? {});
 							if (!response.ok) {
+								await response.body?.cancel().catch(() => undefined);
 								const error = providerHttpError(response.status, isProviderSecurityBlock(response, ""));
 								authTransportFailure = failedProviderEvent(input, error.code,
 									`Authentication refresh returned HTTP ${response.status}.`, {

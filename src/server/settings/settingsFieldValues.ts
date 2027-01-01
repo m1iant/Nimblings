@@ -4,8 +4,12 @@ import {
 	DEFAULT_IMAGE_API_BASE_URL,
 	isConfigRecord,
 	isSafeEndpointUrl,
+	isSafeProxyUrl,
+	isValidModelProxyId,
 	mcpServersSchema,
+	MODEL_PROXY_DIRECT,
 	normalizeEndpointUrl,
+	normalizeProxyUrl,
 	redactedMcpServers,
 	resolveImageGenerationConfig,
 	resolveMcpServers,
@@ -19,6 +23,173 @@ import {
 } from "../../config";
 import type { SettingsValue } from "./settingsContracts";
 import { SettingsServiceError } from "./settingsService";
+
+export function redactedModelProxies(value: unknown): string {
+	if (!Array.isArray(value)) return "[]";
+	const items = value
+		.filter((item): item is Record<string, unknown> => isConfigRecord(item))
+		.map((item) => {
+			const id = typeof item.id === "string" ? item.id : "";
+			const label = typeof item.label === "string" ? item.label : undefined;
+			const url = typeof item.url === "string" ? item.url : "";
+			const username = typeof item.username === "string" ? item.username : undefined;
+			const passwordSet = typeof item.password === "string" && item.password.length > 0;
+			return {
+				id,
+				...(label !== undefined ? { label } : {}),
+				url,
+				...(username !== undefined ? { username } : {}),
+				password_set: passwordSet,
+			};
+		});
+	return JSON.stringify(items);
+}
+
+export function decodeModelProxiesEdit(
+	raw: unknown,
+	existing: unknown,
+): Record<string, unknown>[] {
+	const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+	if (!Array.isArray(parsed)) {
+		throw new Error("Model proxies must be a JSON array.");
+	}
+	const allExistingIds = new Set<string>();
+	const existingEntries = new Map<string, { password: string; url: string }>();
+	if (Array.isArray(existing)) {
+		for (const item of existing) {
+			if (isConfigRecord(item) && typeof item.id === "string") {
+				const trimmedId = item.id.trim();
+				if (!isValidModelProxyId(trimmedId)) continue;
+				allExistingIds.add(trimmedId);
+				if (typeof item.password === "string" && item.password.length > 0) {
+					const normalizedUrl =
+						typeof item.url === "string" && isSafeProxyUrl(item.url.trim())
+							? normalizeProxyUrl(item.url)
+							: "";
+					if (normalizedUrl) {
+						existingEntries.set(trimmedId, {
+							password: item.password,
+							url: normalizedUrl,
+						});
+					}
+				}
+			}
+		}
+	}
+	const seenIds = new Set<string>();
+	const claimedPreviousIds = new Set<string>();
+	const staged: {
+		id: string;
+		previousId?: string;
+		item: Record<string, unknown>;
+	}[] = [];
+
+	for (const item of parsed) {
+		if (!isConfigRecord(item)) {
+			throw new Error("Each proxy must be an object.");
+		}
+		const id = typeof item.id === "string" ? item.id.trim() : "";
+		if (!isValidModelProxyId(id)) {
+			throw new Error(
+				`Proxy id '${id || "(empty)"}' must be a valid slug and must not be reserved (such as '${MODEL_PROXY_DIRECT}', 'constructor', 'prototype', or '__proto__').`,
+			);
+		}
+		if (seenIds.has(id)) {
+			throw new Error(`Duplicate proxy id '${id}'.`);
+		}
+		seenIds.add(id);
+
+		let previousId: string | undefined;
+		if (item.previous_id !== undefined && item.previous_id !== null && item.previous_id !== "") {
+			if (typeof item.previous_id !== "string") {
+				throw new Error(`Invalid previous_id for proxy '${id}'.`);
+			}
+			const trimmedPrev = item.previous_id.trim();
+			if (!isValidModelProxyId(trimmedPrev)) {
+				throw new Error(`Invalid previous_id '${trimmedPrev}' for proxy '${id}'.`);
+			}
+			if (!allExistingIds.has(trimmedPrev)) {
+				throw new Error(
+					`Cannot rename proxy '${id}': previous_id '${trimmedPrev}' does not match any existing saved proxy.`,
+				);
+			}
+			if (claimedPreviousIds.has(trimmedPrev)) {
+				throw new Error(`Ambiguous proxy rename: multiple proxies reference previous_id '${trimmedPrev}'.`);
+			}
+			claimedPreviousIds.add(trimmedPrev);
+			previousId = trimmedPrev;
+		}
+		staged.push({ id, previousId, item });
+	}
+
+	for (const entry of staged) {
+		if (entry.previousId && entry.previousId !== entry.id && seenIds.has(entry.previousId)) {
+			throw new Error(
+				`Ambiguous proxy rename: '${entry.previousId}' cannot be renamed to '${entry.id}' while another proxy keeps id '${entry.previousId}'.`,
+			);
+		}
+	}
+
+	return staged.map(({ id, previousId, item }) => {
+		const urlRaw = typeof item.url === "string" ? item.url.trim() : "";
+		if (!urlRaw) throw new Error(`Proxy URL is required for proxy '${id}'.`);
+		if (!isSafeProxyUrl(urlRaw)) {
+			throw new Error(
+				`Proxy URL for '${id}' must be a valid http, https, socks5, or socks5h URL without embedded credentials or path.`,
+			);
+		}
+		const normalizedUrl = normalizeProxyUrl(urlRaw);
+		const out: Record<string, unknown> = {
+			id,
+			...(typeof item.label === "string" && item.label.trim()
+				? { label: item.label.trim() }
+				: {}),
+			url: normalizedUrl,
+		};
+		if (typeof item.username === "string" && item.username.trim()) {
+			if (/[\0\r\n]/u.test(item.username)) {
+				throw new Error(
+					`Username for proxy '${id}' must not contain control characters or newlines.`,
+				);
+			}
+			out.username = item.username.trim();
+		}
+		const clearPassword = item.clear_password === true;
+		if (typeof item.password === "string" && item.password.length > 0) {
+			if (/[\0\r\n]/u.test(item.password)) {
+				throw new Error(
+					`Password for proxy '${id}' must not contain control characters or newlines.`,
+				);
+			}
+			out.password = item.password;
+		} else if (!clearPassword) {
+			const lookupId = previousId ?? id;
+			const prior = existingEntries.get(lookupId);
+			if (prior && prior.url === normalizedUrl) {
+				out.password = prior.password;
+			}
+		}
+		const protocol = new URL(normalizedUrl).protocol;
+		if (protocol === "socks5:" || protocol === "socks5h:") {
+			const username = typeof out.username === "string" ? out.username : undefined;
+			const password = typeof out.password === "string" ? out.password : undefined;
+			if (Boolean(username) !== Boolean(password)) {
+				throw new Error(
+					`SOCKS5 proxy '${id}' requires both username and password when authentication is enabled.`,
+				);
+			}
+			if (
+				(username && Buffer.byteLength(username, "utf8") > 255) ||
+				(password && Buffer.byteLength(password, "utf8") > 255)
+			) {
+				throw new Error(
+					`SOCKS5 proxy '${id}' username and password must each be at most 255 UTF-8 bytes.`,
+				);
+			}
+		}
+		return out;
+	});
+}
 
 export function redactedCustomProviders(value: unknown): string {
 	if (!Array.isArray(value)) return "[]";
@@ -95,6 +266,13 @@ export function decodeCustomProvidersEdit(
 		if (typeof item.default_model_id === "string" && item.default_model_id.trim()) {
 			out.default_model_id = item.default_model_id.trim();
 		}
+		if (typeof item.proxy_id === "string" && item.proxy_id.trim()) {
+			const proxyId = item.proxy_id.trim();
+			if (proxyId !== MODEL_PROXY_DIRECT && !isValidModelProxyId(proxyId)) {
+				throw new Error(`Invalid proxy id '${proxyId}' for provider '${id}'.`);
+			}
+			out.proxy_id = proxyId;
+		}
 		const clearKey = item.clear_api_key === true;
 		if (typeof item.api_key === "string" && item.api_key.trim()) {
 			if (/[\0\r\n]/u.test(item.api_key)) {
@@ -147,6 +325,9 @@ export function validateField(
 		case "custom_providers":
 			valid = Array.isArray(value) || typeof value === "string";
 			break;
+		case "model_proxies":
+			valid = Array.isArray(value) || typeof value === "string";
+			break;
 		case "model_aliases":
 			valid = Array.isArray(value) || typeof value === "string";
 			break;
@@ -192,6 +373,13 @@ export function validateField(
 			typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value);
 	if (valid && field.key.endsWith(".base_url"))
 		valid = typeof value === "string" && isSafeEndpointUrl(value);
+	if (
+		valid &&
+		(field.key === "models.default_proxy_id" || field.key.endsWith(".proxy_id"))
+	)
+		valid =
+			typeof value === "string" &&
+			(value === MODEL_PROXY_DIRECT || isValidModelProxyId(value));
 	if (valid && field.key === "image_generation.api_base_url")
 		valid = validImageApiBaseUrl(value);
 	if (valid && field.key === "image_generation.model")
@@ -213,6 +401,7 @@ export function safeFieldValue(
 	if (value === undefined || field.type === "secret") return undefined;
 	if (field.type === "mcp_servers") return redactedMcpServers(value);
 	if (field.type === "custom_providers") return redactedCustomProviders(value);
+	if (field.type === "model_proxies") return redactedModelProxies(value);
 	if (field.type === "model_aliases")
 		return Array.isArray(value) ? JSON.stringify(value) : "[]";
 	try {
@@ -235,11 +424,27 @@ export function validateEffective(
 	const model = resolveProductModelRuntimeConfig(
 		value.models as AuthoredModelRuntimeConfig | undefined,
 	);
-	if (!model.ok)
+	if (!model.ok) {
+		const proxyDiagnostics = model.diagnostics.filter((diagnostic) =>
+			diagnostic.code.startsWith("model_runtime.proxy"),
+		);
+		if (proxyDiagnostics.length > 0) {
+			throw new SettingsServiceError(
+				400,
+				proxyDiagnostics
+					.map((diagnostic) =>
+						diagnostic.path
+							? `${diagnostic.path}: ${diagnostic.message}`
+							: diagnostic.message,
+					)
+					.join(" "),
+			);
+		}
 		throw new SettingsServiceError(
 			400,
 			"The effective model configuration is invalid. Configure every selected provider with a model and valid authentication settings.",
 		);
+	}
 	const images = resolveImageGenerationConfig(value.image_generation);
 	if (images.diagnostics.length)
 		throw new SettingsServiceError(
@@ -275,6 +480,9 @@ export function resolvedSettingsValues(
 		const models = resolved.config;
 		setField(result, "models.default_provider_id", models.defaultProviderId);
 		setField(result, "models.default_model_id", models.defaultModelId);
+		if (models.defaultProxyId !== undefined) {
+			setField(result, "models.default_proxy_id", models.defaultProxyId);
+		}
 		for (const [id, provider] of Object.entries(models.providers)) {
 			if (!provider) continue;
 			for (const [key, entry] of Object.entries({
@@ -284,6 +492,7 @@ export function resolvedSettingsValues(
 				...(provider.apiKeyEnv ? { api_key_env: provider.apiKeyEnv } : {}),
 				api_key: provider.apiKey,
 				reasoning_effort: provider.reasoningEffort,
+				proxy_id: provider.proxyId,
 			}))
 				if (entry !== undefined)
 					setField(result, `models.providers.${id}.${key}`, entry);

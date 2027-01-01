@@ -75,7 +75,12 @@ import {
 import { createProductImageRuntimeCapabilities } from "../settings/imageRuntimeCapabilities";
 import { createSettingsService, SettingsServiceError } from "../settings/settingsService";
 import { applyHostModelLimits, applySettingsModelLimits, mergeRemoteModelLimits, type ModelLimitsOverrides } from "../../core";
-import { fetchCodexModelCatalog, readCodexModelCatalogCache } from "../../codexAccount";
+import {
+	acquireModelProxyBridgeLease,
+	createModelProxyFetch,
+	fetchCodexModelCatalog,
+	readCodexModelCatalogCache,
+} from "../../model";
 import { assertSettingsSessionIdle, createSettingsRuntimeGate, waitForSettingsRuntimeIdle } from "../settings/settingsRuntime";
 import { createInMemoryServerPushBus } from "../live";
 import { publishConversationTargetUpdated, publishFlowRunTargetUpdated } from "../live/publish";
@@ -431,6 +436,9 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	// Layers stay separate so a family entry in Settings still applies under an exact host entry.
 	applySettingsModelLimits(modelRuntime.config?.modelLimits);
 	applyHostModelLimits(input.modelLimits);
+	const proxyBridgeLease = acquireModelProxyBridgeLease();
+	let proxyLeaseTransferred = false;
+	try {
 	await applyCodexModelCatalogLimits(modelRuntime, input);
 	const settingsRuntimeGate = createSettingsRuntimeGate();
 	const workspaceMcp = createWorkspaceMcpRuntime({clientFactory: input.mcpClientFactory, now: input.now});
@@ -1016,12 +1024,14 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			await closeRuntime();
 			admission.dispose();
 			await closePhase("workspace MCP", () => workspaceMcp.close());
+			await closePhase("model proxy bridge", () => proxyBridgeLease.release());
 		})().catch((error) => { closing = undefined; throw error; });
 		// Both eager and lazy hosts reach this point after the listener is ready.
 		setImmediate(() => {
 			void sweepAttachmentsAtStartup({ projectRoot: workspaceRoot, globalConfigPath: input.globalConfigPath,
 				userHome: input.skillUserHome }).catch(() => console.warn("[nimblings] Attachment cleanup could not finish."));
 		});
+		proxyLeaseTransferred = true;
 		return {
 			workspaceRoot,
 			nimblingsDir,
@@ -1056,6 +1066,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 								await replayRestartClose();
 								admission.dispose();
 								await workspaceMcp.close();
+								await proxyBridgeLease.release();
 							},
 						}),
 					}
@@ -1086,6 +1097,11 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		await workspaceMcp.close();
 		throw error;
 	}
+	} finally {
+		if (!proxyLeaseTransferred) {
+			await proxyBridgeLease.release().catch(() => undefined);
+		}
+	}
 }
 
 /**
@@ -1103,7 +1119,13 @@ async function applyCodexModelCatalogLimits(
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 5_000);
 	try {
-		const live = await fetchCodexModelCatalog({ signal: controller.signal });
+		const fetchImpl = createModelProxyFetch(
+			modelRuntime.config?.providers.openai?.effectiveProxy,
+		);
+		const live = await fetchCodexModelCatalog({
+			fetch: fetchImpl,
+			signal: controller.signal,
+		});
 		const catalog = live.ok ? live : readCodexModelCatalogCache();
 		if (!catalog.ok) {
 			console.warn(`[nimblings] Model catalog unavailable; using built-in model limits. ${live.ok ? catalog.message : live.message}`);

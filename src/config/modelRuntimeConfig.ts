@@ -3,7 +3,41 @@ import { type ModelLimitsOverrides, parseModelLimitsOverrides } from "../core";
 import { isConfigRecord } from "./configFiles";
 import { optionalBoolean } from "./configFieldReaders";
 import type { ConfigDiagnostic } from "./configDiagnostic";
-import { isSafeEndpointUrl } from "./credentialsStore";
+import {
+	defaultPortForProxyProtocol,
+	isSafeEndpointUrl,
+	isSafeProxyUrl,
+	isValidModelProxyId,
+	normalizeProxyUrl,
+} from "./credentialsStore";
+
+export const MODEL_PROXY_DIRECT = "direct" as const;
+
+export type ModelProxyProtocol = "http" | "https" | "socks5" | "socks5h";
+
+export type AuthoredModelProxyConfig = {
+	id: string;
+	label?: string;
+	url: string;
+	username?: string;
+	password?: string;
+};
+
+export type ResolvedModelProxyConfig = {
+	id: string;
+	label: string;
+	protocol: ModelProxyProtocol;
+	url: string;
+	host: string;
+	port: number;
+	username?: string;
+	password?: string;
+};
+
+export type ResolvedEffectiveModelProxy =
+	| { mode: "system" }
+	| { mode: "direct" }
+	| { mode: "proxy"; proxy: ResolvedModelProxyConfig };
 
 export const MODEL_RUNTIME_SLOTS = [
 	"flow_runtime",
@@ -27,6 +61,7 @@ export type AuthoredCustomProviderConfig = {
 	api_key?: string;
 	api_key_env?: string;
 	default_model_id?: string;
+	proxy_id?: string;
 };
 
 export type ResolvedCustomProviderConfig = {
@@ -38,6 +73,8 @@ export type ResolvedCustomProviderConfig = {
 	apiKey?: string;
 	apiKeyEnv: string;
 	defaultModelId?: string;
+	proxyId?: string;
+	effectiveProxy: ResolvedEffectiveModelProxy;
 };
 
 export type AuthoredModelAliasConfig = {
@@ -66,6 +103,7 @@ export type AuthoredModelProviderConfig = {
 	auth_source?: string;
 	reasoning_effort?: string;
 	pricing?: AuthoredModelProviderPricingConfig;
+	proxy_id?: string;
 	[key: string]: unknown;
 };
 
@@ -94,6 +132,8 @@ export type AuthoredModelRuntimeConfig = {
 		[key: string]: unknown;
 	};
 	custom_providers?: AuthoredCustomProviderConfig[];
+	proxies?: AuthoredModelProxyConfig[];
+	default_proxy_id?: string;
 	aliases?: AuthoredModelAliasConfig[];
 	flow_runtime?: AuthoredModelRuntimeSelection;
 	captain_graph_generator?: AuthoredModelRuntimeSelection;
@@ -129,6 +169,8 @@ export type ResolvedModelProviderConfig = {
 	authSource: ModelProviderAuthSource;
 	reasoningEffort?: ModelReasoningEffort;
 	pricing?: ResolvedModelProviderPricingConfig;
+	proxyId?: string;
+	effectiveProxy?: ResolvedEffectiveModelProxy;
 };
 
 export type ResolvedModelProviderPricingConfig = {
@@ -167,6 +209,8 @@ export type ResolvedModelRuntimeConfig = {
 	defaultModelId: string;
 	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>;
 	customProviders?: ResolvedCustomProviderConfig[];
+	proxies?: ResolvedModelProxyConfig[];
+	defaultProxyId?: string;
 	aliases?: ResolvedModelAliasConfig[];
 	teammateDefault?: ResolvedModelRuntimeSelection;
 	selections: Record<ModelRuntimeSlot, ResolvedModelRuntimeSelection>;
@@ -244,6 +288,7 @@ export function resolveDefaultProductModelRuntimeConfig(): ResolvedModelRuntimeC
 /** Sparse Settings overrides inherit product defaults without authoring them to disk. */
 export function resolveProductModelRuntimeConfig(input: AuthoredModelRuntimeConfig | undefined): ResolveModelRuntimeConfigResult {
 	if (input === undefined) return resolveModelRuntimeConfig(DEFAULT_PRODUCT_MODEL_RUNTIME_CONFIG);
+	if (!isConfigRecord(input)) return resolveModelRuntimeConfig(input);
 	if (input.providers === undefined) return resolveModelRuntimeConfig({ ...input, providers: DEFAULT_PRODUCT_MODEL_RUNTIME_CONFIG.providers });
 	const openai = input.providers?.openai;
 	if (isConfigRecord(input.providers) && openai === undefined)
@@ -308,6 +353,8 @@ export function parseAuthoredModelRuntimeConfig(
 			key !== "default_model_id" &&
 			key !== "providers" &&
 			key !== "custom_providers" &&
+			key !== "proxies" &&
+			key !== "default_proxy_id" &&
 			key !== "aliases" &&
 			key !== "flow_runtime" &&
 			key !== "captain_graph_generator" &&
@@ -332,10 +379,25 @@ export function resolveModelRuntimeConfig(
 	input: AuthoredModelRuntimeConfig | undefined,
 ): ResolveModelRuntimeConfigResult {
 	const diagnostics: ConfigDiagnostic[] = [];
-	const providers = resolveProviders(input?.providers, diagnostics);
+	const proxies = resolveModelProxies(input?.proxies, diagnostics);
+	const proxyMap = new Map(proxies.map((proxy) => [proxy.id, proxy]));
+	const defaultProxyId = resolveProxyReference(
+		input?.default_proxy_id,
+		"models.default_proxy_id",
+		proxyMap,
+		diagnostics,
+	);
+	const providers = resolveProviders(
+		input?.providers,
+		proxyMap,
+		defaultProxyId,
+		diagnostics,
+	);
 	const customProviders = resolveCustomProviders(
 		input?.custom_providers,
 		providers,
+		proxyMap,
+		defaultProxyId,
 		diagnostics,
 	);
 	const customIds = new Set(customProviders.map((cp) => cp.id));
@@ -412,6 +474,8 @@ export function resolveModelRuntimeConfig(
 			defaultModelId,
 			providers,
 			...(customProviders.length ? { customProviders } : {}),
+			...(proxies.length ? { proxies } : {}),
+			...(defaultProxyId ? { defaultProxyId } : {}),
 			...(aliases.length ? { aliases } : {}),
 			...(teammateDefault ? { teammateDefault } : {}),
 			selections,
@@ -425,6 +489,8 @@ export function resolveModelRuntimeConfig(
 
 function resolveProviders(
 	providers: AuthoredModelRuntimeConfig["providers"] | undefined,
+	proxyMap: ReadonlyMap<string, ResolvedModelProxyConfig>,
+	defaultProxyId: string | undefined,
 	diagnostics: ConfigDiagnostic[],
 ): Partial<Record<ModelProviderId, ResolvedModelProviderConfig>> {
 	const resolved: Partial<
@@ -466,7 +532,8 @@ function resolveProviders(
 				providerField !== "api_key" &&
 				providerField !== "auth_source" &&
 				providerField !== "reasoning_effort" &&
-				providerField !== "pricing"
+				providerField !== "pricing" &&
+				providerField !== "proxy_id"
 			) {
 				diagnostics.push({
 					code: "model_runtime.provider_field_unsupported",
@@ -475,6 +542,12 @@ function resolveProviders(
 				});
 			}
 		}
+		const proxyId = resolveProxyReference(
+			value.proxy_id,
+			`models.providers.${key}.proxy_id`,
+			proxyMap,
+			diagnostics,
+		);
 		const modelId = optionalNonEmptyString(
 			value.model_id,
 			`models.providers.${key}.model_id`,
@@ -523,6 +596,8 @@ function resolveProviders(
 			authSource,
 			...(reasoningEffort ? { reasoningEffort } : {}),
 			...(pricing ? { pricing } : {}),
+			...(proxyId ? { proxyId } : {}),
+			effectiveProxy: resolveEffectiveProxy(proxyId, defaultProxyId, proxyMap),
 		};
 	}
 	return resolved;
@@ -666,6 +741,8 @@ function resolveProviderPricing(
 function resolveCustomProviders(
 	raw: unknown,
 	providers: Partial<Record<ModelProviderId, ResolvedModelProviderConfig>>,
+	proxyMap: ReadonlyMap<string, ResolvedModelProxyConfig>,
+	defaultProxyId: string | undefined,
 	diagnostics: ConfigDiagnostic[],
 ): ResolvedCustomProviderConfig[] {
 	if (raw === undefined) return [];
@@ -748,6 +825,13 @@ function resolveCustomProviders(
 			`${path}.default_model_id`,
 			diagnostics,
 		);
+		const proxyId = resolveProxyReference(
+			item.proxy_id,
+			`${path}.proxy_id`,
+			proxyMap,
+			diagnostics,
+		);
+		const effectiveProxy = resolveEffectiveProxy(proxyId, defaultProxyId, proxyMap);
 		const entry: ResolvedCustomProviderConfig = {
 			id,
 			label,
@@ -757,6 +841,8 @@ function resolveCustomProviders(
 			...(apiKey ? { apiKey } : {}),
 			apiKeyEnv,
 			...(defaultModelId ? { defaultModelId } : {}),
+			...(proxyId ? { proxyId } : {}),
+			effectiveProxy,
 		};
 		resolved.push(entry);
 		providers[id] = {
@@ -769,9 +855,323 @@ function resolveCustomProviders(
 			apiKeyEnv,
 			...(apiKey ? { apiKey } : {}),
 			authSource,
+			...(proxyId ? { proxyId } : {}),
+			effectiveProxy,
 		};
 	}
 	return resolved;
+}
+
+function parseResolvedProxyEntry(
+	rawUrl: string,
+): { protocol: ModelProxyProtocol; url: string; host: string; port: number } | undefined {
+	const trimmed = rawUrl.trim();
+	if (!isSafeProxyUrl(trimmed)) return undefined;
+	const normalized = normalizeProxyUrl(trimmed);
+	const parsed = new URL(normalized);
+	const protocol = parsed.protocol.slice(0, -1) as ModelProxyProtocol;
+	const rawHost = parsed.hostname;
+	const host =
+		rawHost.startsWith("[") && rawHost.endsWith("]")
+			? rawHost.slice(1, -1)
+			: rawHost;
+	const port = parsed.port
+		? Number(parsed.port)
+		: defaultPortForProxyProtocol(parsed.protocol);
+	return { protocol, url: normalized, host, port };
+}
+
+function validateSocks5Credentials(
+	protocol: ModelProxyProtocol,
+	username: string | undefined,
+	password: string | undefined,
+	path: string,
+	diagnostics: ConfigDiagnostic[],
+): boolean {
+	if (protocol !== "socks5" && protocol !== "socks5h") return true;
+	const hasUser = Boolean(username && username.length > 0);
+	const hasPass = Boolean(password && password.length > 0);
+	if (!hasUser && !hasPass) return true;
+	if (!hasUser || !hasPass) {
+		diagnostics.push({
+			code: "model_runtime.proxy_auth_invalid",
+			message: `${path} requires both username and password when SOCKS5 authentication is enabled.`,
+			path,
+		});
+		return false;
+	}
+	const userBytes = Buffer.byteLength(username as string, "utf8");
+	const passBytes = Buffer.byteLength(password as string, "utf8");
+	if (userBytes > 255 || passBytes > 255) {
+		diagnostics.push({
+			code: "model_runtime.proxy_auth_invalid",
+			message: `${path} SOCKS5 username and password must each be at most 255 UTF-8 bytes.`,
+			path,
+		});
+		return false;
+	}
+	return true;
+}
+
+function resolveModelProxies(
+	raw: unknown,
+	diagnostics: ConfigDiagnostic[],
+): ResolvedModelProxyConfig[] {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) {
+		diagnostics.push({
+			code: "model_runtime.proxies_invalid",
+			message: "models.proxies must be an array.",
+			path: "models.proxies",
+		});
+		return [];
+	}
+	const resolved: ResolvedModelProxyConfig[] = [];
+	const seen = new Set<string>();
+	for (let i = 0; i < raw.length; i += 1) {
+		const item = raw[i];
+		const path = `models.proxies[${i}]`;
+		if (!isConfigRecord(item)) {
+			diagnostics.push({
+				code: "model_runtime.proxy_invalid",
+				message: `${path} must be an object.`,
+				path,
+			});
+			continue;
+		}
+		for (const field of Object.keys(item)) {
+			if (
+				field !== "id" &&
+				field !== "label" &&
+				field !== "url" &&
+				field !== "username" &&
+				field !== "password"
+			) {
+				diagnostics.push({
+					code: "model_runtime.proxy_field_unsupported",
+					message: `Unsupported proxy config field: ${field}`,
+					path: `${path}.${field}`,
+				});
+			}
+		}
+		const id = optionalNonEmptyString(item.id, `${path}.id`, diagnostics)?.trim();
+		if (!id) {
+			if (item.id === undefined) {
+				diagnostics.push({
+					code: "model_runtime.proxy_id_invalid",
+					message: `${path}.id is required.`,
+					path: `${path}.id`,
+				});
+			}
+			continue;
+		}
+		if (!isValidModelProxyId(id)) {
+			diagnostics.push({
+				code: "model_runtime.proxy_id_invalid",
+				message: `${path}.id must be a unique slug (letters, digits, ., _, -) and must not be reserved (such as '${MODEL_PROXY_DIRECT}', 'constructor', 'prototype', or '__proto__').`,
+				path: `${path}.id`,
+			});
+			continue;
+		}
+		if (seen.has(id)) {
+			diagnostics.push({
+				code: "model_runtime.proxy_duplicate",
+				message: `Duplicate proxy id: ${id}`,
+				path: `${path}.id`,
+			});
+			continue;
+		}
+		seen.add(id);
+		const urlRaw = optionalNonEmptyString(item.url, `${path}.url`, diagnostics);
+		const parsedUrl = urlRaw ? parseResolvedProxyEntry(urlRaw) : undefined;
+		if (!parsedUrl) {
+			diagnostics.push({
+				code: "model_runtime.proxy_url_invalid",
+				message: `${path}.url must be a valid http, https, socks5, or socks5h proxy URL without embedded credentials or path.`,
+				path: `${path}.url`,
+			});
+			continue;
+		}
+		const label =
+			optionalNonEmptyString(item.label, `${path}.label`, diagnostics) ?? id;
+		const username = optionalNonEmptyString(
+			item.username,
+			`${path}.username`,
+			diagnostics,
+		);
+		let password: string | undefined;
+		if (item.password !== undefined) {
+			if (typeof item.password !== "string" || /[\0\r\n]/u.test(item.password)) {
+				diagnostics.push({
+					code: "model_runtime.proxy_password_invalid",
+					message: `${path}.password must be a valid string without control characters.`,
+					path: `${path}.password`,
+				});
+			} else if (item.password.length > 0) {
+				password = item.password;
+			}
+		}
+		if (username && /[\0\r\n]/u.test(username)) {
+			diagnostics.push({
+				code: "model_runtime.proxy_username_invalid",
+				message: `${path}.username must not contain control characters.`,
+				path: `${path}.username`,
+			});
+			continue;
+		}
+		if (
+			!validateSocks5Credentials(
+				parsedUrl.protocol,
+				username,
+				password,
+				path,
+				diagnostics,
+			)
+		) {
+			continue;
+		}
+		resolved.push({
+			id,
+			label,
+			protocol: parsedUrl.protocol,
+			url: parsedUrl.url,
+			host: parsedUrl.host,
+			port: parsedUrl.port,
+			...(username ? { username } : {}),
+			...(password ? { password } : {}),
+		});
+	}
+	return resolved;
+}
+
+function resolveProxyReference(
+	raw: unknown,
+	path: string,
+	proxyMap: ReadonlyMap<string, ResolvedModelProxyConfig>,
+	diagnostics: ConfigDiagnostic[],
+): string | undefined {
+	if (raw === undefined) return undefined;
+	const value = optionalNonEmptyString(raw, path, diagnostics)?.trim();
+	if (!value) return undefined;
+	if (value === MODEL_PROXY_DIRECT) return MODEL_PROXY_DIRECT;
+	if (!proxyMap.has(value)) {
+		diagnostics.push({
+			code: "model_runtime.proxy_unknown",
+			message: `Unknown proxy id '${value}' at ${path}.`,
+			path,
+		});
+		return undefined;
+	}
+	return value;
+}
+
+function resolveEffectiveProxy(
+	providerProxyId: string | undefined,
+	defaultProxyId: string | undefined,
+	proxyMap: ReadonlyMap<string, ResolvedModelProxyConfig>,
+): ResolvedEffectiveModelProxy {
+	const selectedId = providerProxyId ?? defaultProxyId;
+	if (!selectedId) return { mode: "system" };
+	if (selectedId === MODEL_PROXY_DIRECT) return { mode: "direct" };
+	const proxy = proxyMap.get(selectedId);
+	return proxy ? { mode: "proxy", proxy } : { mode: "system" };
+}
+
+export type ResolvedEffectiveModelProxyResult =
+	| { ok: true; proxy: ResolvedEffectiveModelProxy }
+	| { ok: false; diagnostics: ConfigDiagnostic[] };
+
+/**
+ * Strictly resolves the effective proxy for a provider from the Global models
+ * configuration. Returns `{ ok: false, diagnostics }` whenever proxy profiles
+ * or references are invalid instead of silently falling back to system routing.
+ */
+export function resolveEffectiveModelProxyForProviderStrict(
+	modelsRaw: unknown,
+	providerId: string,
+): ResolvedEffectiveModelProxyResult {
+	if (modelsRaw === undefined) {
+		return { ok: true, proxy: { mode: "system" } };
+	}
+	if (!isConfigRecord(modelsRaw)) {
+		return {
+			ok: false,
+			diagnostics: [
+				{
+					code: "model_runtime.models_invalid",
+					message: "models configuration must be an object.",
+					path: "models",
+				},
+			],
+		};
+	}
+	const diagnostics: ConfigDiagnostic[] = [];
+	const proxies = resolveModelProxies(modelsRaw.proxies, diagnostics);
+	const proxyMap = new Map(proxies.map((proxy) => [proxy.id, proxy]));
+	const defaultProxyId = resolveProxyReference(
+		modelsRaw.default_proxy_id,
+		"models.default_proxy_id",
+		proxyMap,
+		diagnostics,
+	);
+	let providerProxyId: string | undefined;
+	if (modelsRaw.providers !== undefined && !isConfigRecord(modelsRaw.providers)) {
+		diagnostics.push({
+			code: "model_runtime.providers_invalid",
+			message: "models.providers must be an object.",
+			path: "models.providers",
+		});
+	} else if (isConfigRecord(modelsRaw.providers)) {
+		const providerEntry = modelsRaw.providers[providerId];
+		if (providerEntry !== undefined && !isConfigRecord(providerEntry)) {
+			diagnostics.push({
+				code: "model_runtime.provider_invalid",
+				message: `models.providers.${providerId} must be an object.`,
+				path: `models.providers.${providerId}`,
+			});
+		} else if (isConfigRecord(providerEntry)) {
+			providerProxyId = resolveProxyReference(
+				providerEntry.proxy_id,
+				`models.providers.${providerId}.proxy_id`,
+				proxyMap,
+				diagnostics,
+			);
+		}
+	}
+	if (providerProxyId === undefined && Array.isArray(modelsRaw.custom_providers)) {
+		const match = modelsRaw.custom_providers.find(
+			(item): item is Record<string, unknown> =>
+				isConfigRecord(item) && typeof item.id === "string" && item.id.trim() === providerId,
+		);
+		if (match) {
+			providerProxyId = resolveProxyReference(
+				match.proxy_id,
+				`models.custom_providers[${providerId}].proxy_id`,
+				proxyMap,
+				diagnostics,
+			);
+		}
+	}
+	if (diagnostics.length > 0) {
+		return { ok: false, diagnostics };
+	}
+	return {
+		ok: true,
+		proxy: resolveEffectiveProxy(providerProxyId, defaultProxyId, proxyMap),
+	};
+}
+
+/**
+ * Resolves the effective proxy for any provider directly from raw/layered config,
+ * including built-in providers (such as anthropic via Claude OAuth) whose model_id
+ * has not been explicitly authored yet.
+ */
+export function resolveEffectiveModelProxyForProvider(
+	modelsRaw: unknown,
+	providerId: string,
+): ResolvedEffectiveModelProxy {
+	const result = resolveEffectiveModelProxyForProviderStrict(modelsRaw, providerId);
+	return result.ok ? result.proxy : { mode: "system" };
 }
 
 function resolveAliases(

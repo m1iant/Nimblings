@@ -82,10 +82,13 @@ export async function* openProviderStream(
 
 	await exchange.afterResponseHeaders?.(response);
 	if (!response.ok) {
-		const body = await safeResponseText(response, exchange.lifetime);
+		const isProxyAuth = response.status === 407;
+		const body = isProxyAuth
+			? (await response.body?.cancel().catch(() => undefined), "Proxy authentication required.")
+			: await safeResponseText(response, exchange.lifetime);
 		const cancellation = modelCancellationEvent(input, abortSignal);
 		if (cancellation) { yield cancellation; return undefined; }
-		const securityBlock = isProviderSecurityBlock(response, body);
+		const securityBlock = isProxyAuth ? false : isProviderSecurityBlock(response, body);
 		const httpError = providerHttpError(response.status, securityBlock, body);
 		await input.debug?.onProviderError?.({
 			provider_id: input.request.model.provider_id,
@@ -93,7 +96,7 @@ export async function* openProviderStream(
 			kind: "error",
 			mime: "text/plain",
 			body,
-			redaction: { applied: false },
+			redaction: { applied: isProxyAuth },
 		});
 		yield failedProviderEvent(
 			input,

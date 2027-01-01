@@ -29,6 +29,10 @@ export type ProviderTargetBinding = {
 	base_url: string;
 };
 
+export type ProxyTargetBinding = {
+	url: string;
+};
+
 export type McpServerTargetBinding =
 	| {
 			kind: "stdio";
@@ -44,12 +48,14 @@ export type McpServerTargetBinding =
 export type ScopedCredentialTargets = {
 	providers?: Record<string, ProviderTargetBinding>;
 	custom_providers?: Record<string, ProviderTargetBinding>;
+	proxies?: Record<string, ProxyTargetBinding>;
 	mcp_servers?: Record<string, McpServerTargetBinding>;
 };
 
 export type ScopedCredentials = {
 	providers?: Record<string, string>;
 	custom_providers?: Record<string, string>;
+	proxies?: Record<string, string>;
 	mcp_servers?: Record<string, McpServerCredentials>;
 	targets?: ScopedCredentialTargets;
 };
@@ -205,6 +211,70 @@ export function isSafeEndpointUrl(
 	}
 }
 
+const SUPPORTED_PROXY_PROTOCOLS = new Set(["http:", "https:", "socks5:", "socks5h:"]);
+const MODEL_PROXY_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+export function isValidModelProxyId(id: string): boolean {
+	return (
+		typeof id === "string" &&
+		MODEL_PROXY_ID_PATTERN.test(id) &&
+		id.toLowerCase() !== "direct" &&
+		isSafeMapKey(id)
+	);
+}
+
+export function defaultPortForProxyProtocol(protocol: string): number {
+	if (protocol === "https:") return 443;
+	if (protocol === "http:") return 80;
+	return 1080;
+}
+
+/** Rejects proxy URLs with unsupported schemes, embedded credentials, paths, query strings, or fragments. */
+export function isSafeProxyUrl(value: string): boolean {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		value.trim() !== value ||
+		/\s/u.test(value) ||
+		value.includes("@") ||
+		SECRET_CONTROL_CHARS.test(value) ||
+		!/^(?:http|https|socks5|socks5h):\/\//i.test(value)
+	) {
+		return false;
+	}
+	try {
+		const url = new URL(value);
+		if (
+			!SUPPORTED_PROXY_PROTOCOLS.has(url.protocol) ||
+			!url.hostname ||
+			url.username ||
+			url.password ||
+			url.search ||
+			url.hash ||
+			(url.pathname !== "" && url.pathname !== "/")
+		) {
+			return false;
+		}
+		if (url.port) {
+			const port = Number(url.port);
+			if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+				return false;
+			}
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function normalizeProxyUrl(value: string): string {
+	const trimmed = value.trim();
+	if (!isSafeProxyUrl(trimmed)) return trimmed.replace(/\/+$/g, "");
+	const url = new URL(trimmed);
+	const port = url.port ? Number(url.port) : defaultPortForProxyProtocol(url.protocol);
+	return `${url.protocol}//${url.hostname.toLowerCase()}:${port}`;
+}
+
 /** Pure ${ENV_VAR} (or Bearer/Basic ${ENV_VAR}) references are shareable non-secret templates. */
 export function isMcpEnvPlaceholderValue(value: string): boolean {
 	return ENV_PLACEHOLDER_VALUE.test(value.trim());
@@ -301,6 +371,22 @@ export function findPlaintextSecrets(record: Record<string, unknown>): string[] 
 				}
 			}
 		}
+		if (Array.isArray(models.proxies)) {
+			for (let i = 0; i < models.proxies.length; i++) {
+				const item = models.proxies[i];
+				if (!isRecord(item)) continue;
+				if (Object.hasOwn(item, "password")) {
+					paths.push(`models.proxies[${i}].password`);
+				}
+				if (
+					typeof item.url === "string" &&
+					item.url.trim().length > 0 &&
+					!isSafeProxyUrl(item.url.trim())
+				) {
+					paths.push(`models.proxies[${i}].url`);
+				}
+			}
+		}
 	}
 	const mcp = record.mcp;
 	if (isRecord(mcp) && Array.isArray(mcp.servers)) {
@@ -358,9 +444,11 @@ export function extractSecretsFromConfig(record: Record<string, unknown>): {
 	const clean = structuredClone(record);
 	const providers = makeNullProtoMap<string>();
 	const customProviders = makeNullProtoMap<string>();
+	const proxies = makeNullProtoMap<string>();
 	const mcpServers = makeNullProtoMap<McpServerCredentials>();
 	const providerTargets = makeNullProtoMap<ProviderTargetBinding>();
 	const customTargets = makeNullProtoMap<ProviderTargetBinding>();
+	const proxyTargets = makeNullProtoMap<ProxyTargetBinding>();
 	const mcpTargets = makeNullProtoMap<McpServerTargetBinding>();
 
 	if (isRecord(clean.models)) {
@@ -426,6 +514,34 @@ export function extractSecretsFromConfig(record: Record<string, unknown>): {
 						}
 					}
 					delete item.api_key;
+				}
+			}
+		}
+		if (Array.isArray(clean.models.proxies)) {
+			for (const item of clean.models.proxies) {
+				if (!isRecord(item)) continue;
+				const id = typeof item.id === "string" ? item.id.trim() : "";
+				const rawUrl = typeof item.url === "string" ? item.url.trim() : "";
+				if (rawUrl.length > 0 && !isSafeProxyUrl(rawUrl)) {
+					delete item.url;
+				}
+				if (Object.hasOwn(item, "password")) {
+					const rawPassword = item.password;
+					const boundUrl =
+						typeof item.url === "string" && isSafeProxyUrl(item.url.trim())
+							? normalizeProxyUrl(item.url)
+							: "";
+					if (
+						isValidModelProxyId(id) &&
+						boundUrl.length > 0 &&
+						typeof rawPassword === "string" &&
+						rawPassword.length > 0 &&
+						!SECRET_CONTROL_CHARS.test(rawPassword)
+					) {
+						proxies[id] = rawPassword;
+						proxyTargets[id] = { url: boundUrl };
+					}
+					delete item.password;
 				}
 			}
 		}
@@ -539,6 +655,9 @@ export function extractSecretsFromConfig(record: Record<string, unknown>): {
 	if (Object.keys(customTargets).length > 0) {
 		targets.custom_providers = toPlainSortedRecord(customTargets);
 	}
+	if (Object.keys(proxyTargets).length > 0) {
+		targets.proxies = toPlainSortedRecord(proxyTargets);
+	}
 	if (Object.keys(mcpTargets).length > 0) {
 		targets.mcp_servers = toPlainSortedRecord(mcpTargets);
 	}
@@ -548,6 +667,7 @@ export function extractSecretsFromConfig(record: Record<string, unknown>): {
 		credentials: pruneScopedCredentials({
 			providers: toPlainSortedRecord(providers),
 			custom_providers: toPlainSortedRecord(customProviders),
+			proxies: toPlainSortedRecord(proxies),
 			mcp_servers: toPlainSortedRecord(mcpServers),
 			targets,
 		}),
@@ -625,6 +745,37 @@ export function applyScopedCredentials(
 				}
 			}
 			item.api_key = key;
+		}
+	}
+
+	if (
+		credentials.proxies &&
+		isRecord(result.models) &&
+		Array.isArray(result.models.proxies)
+	) {
+		for (const item of result.models.proxies) {
+			if (!isRecord(item) || typeof item.id !== "string") continue;
+			const id = item.id.trim();
+			if (!isValidModelProxyId(id)) continue;
+			if (!Object.hasOwn(credentials.proxies, id)) continue;
+			const password = credentials.proxies[id];
+			if (password === undefined) continue;
+			const boundTarget = credentials.targets?.proxies?.[id];
+			if (
+				!boundTarget ||
+				typeof boundTarget.url !== "string" ||
+				!isSafeProxyUrl(boundTarget.url.trim())
+			) {
+				continue;
+			}
+			const currentUrl =
+				typeof item.url === "string" && isSafeProxyUrl(item.url.trim())
+					? normalizeProxyUrl(item.url)
+					: "";
+			if (!currentUrl || currentUrl !== normalizeProxyUrl(boundTarget.url)) {
+				continue;
+			}
+			item.password = password;
 		}
 	}
 
@@ -711,10 +862,13 @@ export function isScopedCredentialsEmpty(
 	const hasCustom =
 		credentials.custom_providers !== undefined &&
 		Object.keys(credentials.custom_providers).length > 0;
+	const hasProxies =
+		credentials.proxies !== undefined &&
+		Object.keys(credentials.proxies).length > 0;
 	const hasMcp =
 		credentials.mcp_servers !== undefined &&
 		Object.keys(credentials.mcp_servers).length > 0;
-	return !hasProviders && !hasCustom && !hasMcp;
+	return !hasProviders && !hasCustom && !hasProxies && !hasMcp;
 }
 
 export function pruneScopedCredentials(
@@ -738,6 +892,15 @@ export function pruneScopedCredentials(
 		}
 		if (Object.keys(custom).length > 0) {
 			out.custom_providers = toPlainSortedRecord(custom);
+		}
+	}
+	if (credentials.proxies) {
+		const proxyMap = makeNullProtoMap<string>();
+		for (const [k, v] of Object.entries(credentials.proxies)) {
+			if (isSafeMapKey(k)) proxyMap[k] = v;
+		}
+		if (Object.keys(proxyMap).length > 0) {
+			out.proxies = toPlainSortedRecord(proxyMap);
 		}
 	}
 	if (credentials.mcp_servers) {
@@ -795,6 +958,17 @@ export function pruneScopedCredentials(
 				targets.custom_providers = toPlainSortedRecord(ct);
 			}
 		}
+		if (credentials.targets.proxies && out.proxies) {
+			const prt = makeNullProtoMap<ProxyTargetBinding>();
+			for (const [id, binding] of Object.entries(credentials.targets.proxies)) {
+				if (isSafeMapKey(id) && Object.hasOwn(out.proxies, id)) {
+					prt[id] = { url: binding.url };
+				}
+			}
+			if (Object.keys(prt).length > 0) {
+				targets.proxies = toPlainSortedRecord(prt);
+			}
+		}
 		if (credentials.targets.mcp_servers && out.mcp_servers) {
 			const mt = makeNullProtoMap<McpServerTargetBinding>();
 			for (const [id, binding] of Object.entries(
@@ -814,7 +988,7 @@ export function pruneScopedCredentials(
 			}
 			if (Object.keys(mt).length > 0) targets.mcp_servers = toPlainSortedRecord(mt);
 		}
-		if (targets.providers || targets.custom_providers || targets.mcp_servers) {
+		if (targets.providers || targets.custom_providers || targets.proxies || targets.mcp_servers) {
 			out.targets = targets;
 		}
 	}
@@ -875,6 +1049,12 @@ export function mergeUpdatedScopedCredentials(input: {
 		? extracted.targets?.custom_providers
 		: existing?.targets?.custom_providers;
 
+	const proxiesTouched = changedKeys.has("models.proxies");
+	const proxies = proxiesTouched ? extracted.proxies : existing?.proxies;
+	const proxyTargets = proxiesTouched
+		? extracted.targets?.proxies
+		: existing?.targets?.proxies;
+
 	const mcpTouched = changedKeys.has("mcp.servers");
 	const mcpServers = mcpTouched ? extracted.mcp_servers : existing?.mcp_servers;
 	const mcpTargets = mcpTouched
@@ -884,12 +1064,14 @@ export function mergeUpdatedScopedCredentials(input: {
 	return pruneScopedCredentials({
 		providers: toPlainSortedRecord(providers),
 		...(customProviders ? { custom_providers: customProviders } : {}),
+		...(proxies ? { proxies } : {}),
 		...(mcpServers ? { mcp_servers: mcpServers } : {}),
 		targets: {
 			...(Object.keys(providerTargets).length > 0
 				? { providers: toPlainSortedRecord(providerTargets) }
 				: {}),
 			...(customTargets ? { custom_providers: customTargets } : {}),
+			...(proxyTargets ? { proxies: proxyTargets } : {}),
 			...(mcpTargets ? { mcp_servers: mcpTargets } : {}),
 		},
 	});
@@ -1412,6 +1594,7 @@ function parseScopedCredentials(raw: unknown): ScopedCredentials | undefined {
 		if (
 			key !== "providers" &&
 			key !== "custom_providers" &&
+			key !== "proxies" &&
 			key !== "mcp_servers" &&
 			key !== "targets"
 		) {
@@ -1428,6 +1611,11 @@ function parseScopedCredentials(raw: unknown): ScopedCredentials | undefined {
 		const custom = parseSecretStringMap(raw.custom_providers, true);
 		if (!custom) return undefined;
 		out.custom_providers = custom;
+	}
+	if (raw.proxies !== undefined) {
+		const proxies = parseSecretStringMap(raw.proxies, false);
+		if (!proxies) return undefined;
+		out.proxies = proxies;
 	}
 	if (raw.mcp_servers !== undefined) {
 		if (!isRecord(raw.mcp_servers)) return undefined;
@@ -1457,6 +1645,13 @@ function parseScopedCredentials(raw: unknown): ScopedCredentials | undefined {
 		if (!targets) return undefined;
 		out.targets = targets;
 	}
+	if (out.proxies) {
+		for (const id of Object.keys(out.proxies)) {
+			if (!isValidModelProxyId(id) || !out.targets?.proxies?.[id]) {
+				return undefined;
+			}
+		}
+	}
 	return pruneScopedCredentials(out);
 }
 
@@ -1468,6 +1663,7 @@ function parseScopedCredentialTargets(
 		if (
 			key !== "providers" &&
 			key !== "custom_providers" &&
+			key !== "proxies" &&
 			key !== "mcp_servers"
 		) {
 			return undefined;
@@ -1483,6 +1679,11 @@ function parseScopedCredentialTargets(
 		const custom = parseProviderTargetMap(raw.custom_providers);
 		if (!custom) return undefined;
 		out.custom_providers = custom;
+	}
+	if (raw.proxies !== undefined) {
+		const proxies = parseProxyTargetMap(raw.proxies);
+		if (!proxies) return undefined;
+		out.proxies = proxies;
 	}
 	if (raw.mcp_servers !== undefined) {
 		if (!isRecord(raw.mcp_servers)) return undefined;
@@ -1555,6 +1756,28 @@ function parseProviderTargetMap(
 			return undefined;
 		}
 		out[id] = { base_url: entry.base_url };
+	}
+	return toPlainSortedRecord(out);
+}
+
+function parseProxyTargetMap(
+	raw: unknown,
+): Record<string, ProxyTargetBinding> | undefined {
+	if (!isRecord(raw)) return undefined;
+	const out = makeNullProtoMap<ProxyTargetBinding>();
+	for (const [id, entry] of Object.entries(raw)) {
+		if (!isValidModelProxyId(id) || !isRecord(entry)) return undefined;
+		for (const k of Object.keys(entry)) {
+			if (k !== "url") return undefined;
+		}
+		if (
+			typeof entry.url !== "string" ||
+			SECRET_CONTROL_CHARS.test(entry.url) ||
+			!isSafeProxyUrl(entry.url.trim())
+		) {
+			return undefined;
+		}
+		out[id] = { url: normalizeProxyUrl(entry.url) };
 	}
 	return toPlainSortedRecord(out);
 }

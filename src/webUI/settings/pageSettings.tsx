@@ -598,7 +598,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 									}}
 								>
 									<Server size={15} />
-									Providers & Aliases
+									Providers & Proxies
 								</button>
 							) : null}
 							{(["global", "project"] as const).map((item) => {
@@ -639,7 +639,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 						</fieldset>
 						<span className="settings-scope-description">
 							{section === "models" && !normalizedSearch && modelsTab === "providers"
-								? "Configure Local OAuth, custom URLs, API keys, and model aliases"
+								? "Configure network proxies, Local OAuth, custom URLs, API keys, and model aliases"
 								: scope === "global"
 									? "Global defaults for all projects"
 									: "Inherit Global unless overridden in this project"}
@@ -763,18 +763,75 @@ export function SettingsPage(props: { onClose: () => void }) {
 												</span>
 											</div>
 										) : null}
-										{item.id === "models" && !normalizedSearch && data ? (
-											<ModelsWorkbench
-												tab={modelsTab}
-												data={data}
-												globalDrafts={drafts.global.fields}
-												projectDrafts={drafts.project.fields}
-												busy={busy}
-												refreshingProviders={refreshProvidersMutation.isPending}
-												onChangeField={changeFieldForScope}
-												onRefreshProviders={() => refreshProvidersMutation.mutate()}
-											/>
-										) : groupFields(fields).map((group) => (
+										{item.id === "models" && data ? (() => {
+											const isProviderOrProxyField = (key: string) =>
+												key === "models.proxies" ||
+												key === "models.default_proxy_id" ||
+												key === "models.custom_providers" ||
+												key === "models.aliases" ||
+												key.startsWith("models.providers.");
+											const hasProviderOrProxyMatch = fields.some((f) =>
+												isProviderOrProxyField(f.key),
+											);
+											const hasProjectModelMatch = fields.some(
+												(f) => !isProviderOrProxyField(f.key),
+											);
+											if (normalizedSearch && scope === "project" && hasProviderOrProxyMatch) {
+												return (
+													<div className="mw-stack">
+														<div className="settings-note" role="note">
+															<span>
+																Providers &amp; Network Proxies are Global-only settings. Switch to Global scope to view or edit them.
+															</span>
+															<button
+																type="button"
+																className="text-button"
+																onClick={() => {
+																	setScope("global");
+																	setModelsTab("providers");
+																	setError("");
+																	setNotice("");
+																}}
+															>
+																Switch to Global
+															</button>
+														</div>
+														{hasProjectModelMatch ? (
+															<ModelsWorkbench
+																tab="project"
+																data={data}
+																globalDrafts={drafts.global.fields}
+																projectDrafts={drafts.project.fields}
+																busy={busy}
+																refreshingProviders={refreshProvidersMutation.isPending}
+																onChangeField={changeFieldForScope}
+																onRefreshProviders={() => refreshProvidersMutation.mutate()}
+															/>
+														) : null}
+													</div>
+												);
+											}
+											return (
+												<ModelsWorkbench
+													tab={
+														normalizedSearch
+															? hasProviderOrProxyMatch
+																? "providers"
+																: scope === "project"
+																	? "project"
+																	: "global"
+															: modelsTab
+													}
+													data={data}
+													globalDrafts={drafts.global.fields}
+													projectDrafts={drafts.project.fields}
+													busy={busy}
+													refreshingProviders={refreshProvidersMutation.isPending}
+													onChangeField={changeFieldForScope}
+													onRefreshProviders={() => refreshProvidersMutation.mutate()}
+												/>
+											);
+										})() : groupFields(fields).map((group) => (
 											<SettingsGroup
 												key={group.name}
 												name={group.name}
@@ -787,7 +844,14 @@ export function SettingsPage(props: { onClose: () => void }) {
 														field={field}
 														scope={scope}
 														draft={current.fields[field.key]}
-														disabled={busy || (field.section === "attachments" && scope !== "global")}
+														disabled={
+															busy ||
+															(scope !== "global" &&
+																(field.section === "attachments" ||
+																	field.key === "models.proxies" ||
+																	field.key === "models.default_proxy_id" ||
+																	field.key.endsWith(".proxy_id")))
+														}
 														onChange={(draft) => changeField(field.key, draft)}
 													/>
 												))}

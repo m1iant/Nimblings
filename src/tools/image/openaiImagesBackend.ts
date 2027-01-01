@@ -67,6 +67,7 @@ export function createConfiguredOpenAiImageBackend(
 				fetch: fetchImpl,
 				readEnv,
 				now,
+				signal: context.signal,
 				codexHome: input.codexHome,
 				apiBaseUrl: input.apiBaseUrl,
 				codexBaseUrl: input.codexBaseUrl,
@@ -134,6 +135,7 @@ async function resolveImageRequestAuth(input: {
 	fetch: ModelProviderFetch;
 	readEnv: ModelProviderEnvReader;
 	now: ModelProviderClock;
+	signal?: AbortSignal;
 	codexHome?: string;
 	apiBaseUrl?: string;
 	codexBaseUrl?: string;
@@ -143,6 +145,7 @@ async function resolveImageRequestAuth(input: {
 			codexHome: input.codexHome,
 			fetch: input.fetch,
 			now: input.now,
+			signal: input.signal,
 		});
 		if (!resolved.ok) {
 			throw new ImageGenerationError({

@@ -70,6 +70,7 @@ export function createRuntimeModelProviderAdapters(
 										api_key: provider.apiKey,
 									}),
 				usageCostRates: provider.pricing,
+				effectiveProxy: provider.effectiveProxy,
 			}),
 		);
 	}

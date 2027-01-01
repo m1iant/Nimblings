@@ -43,11 +43,13 @@ import {
 	type ConfigFileInput,
 	SETTINGS_FIELDS,
 	resolveDefaultSkillPaths,
+	resolveEffectiveModelProxyForProviderStrict,
 	resolveProductModelRuntimeConfig,
 	type AuthoredModelRuntimeConfig,
 	validateCredentialsStoreRecord,
 	withCredentialsLock,
 } from "../../config";
+import { createModelProxyFetch, describeEffectiveModelProxy } from "../../model";
 import { validateModelAndReasoningEffort } from "./modelSelection";
 import {
 	ANTHROPIC_MODEL_PRESETS,
@@ -74,6 +76,7 @@ import {
 import {
 	decodeCustomProvidersEdit,
 	decodeModelAliasesEdit,
+	decodeModelProxiesEdit,
 	getField,
 	resolvedSettingsValues,
 	safeFieldValue,
@@ -238,14 +241,41 @@ export async function createSettingsService(
 		return out;
 	}
 
+	function formatStrictProxyError(
+		diagnostics: { path?: string; message: string }[],
+	): string {
+		const first = diagnostics[0];
+		if (!first) return "Invalid model proxy configuration.";
+		return first.path
+			? `Invalid proxy configuration (${first.path}): ${first.message}`
+			: `Invalid proxy configuration: ${first.message}`;
+	}
+
 	async function fetchCodexModels(
+		globalModelsRaw: unknown,
 		forceRefresh = false,
 	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
 		if (isTestEnv()) return { models: [...OPENAI_MODEL_PRESETS] };
-		let cacheKey = "codex_oauth:unavailable";
+		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
+			globalModelsRaw,
+			"openai",
+		);
+		if (!proxyResult.ok) {
+			return {
+				models: [...OPENAI_MODEL_PRESETS],
+				error: formatStrictProxyError(proxyResult.diagnostics),
+			};
+		}
+		const effectiveProxy = proxyResult.proxy;
+		const proxyKey = describeEffectiveModelProxy(effectiveProxy);
+		const fetchFn =
+			input.fetchImpl ?? createModelProxyFetch(effectiveProxy, { readEnv });
+		let cacheKey = `codex_oauth:unavailable|${proxyKey}`;
 		try {
 			const status = inspectCodexChatGptAuth();
-			if (status.status === "ready") cacheKey = credentialKey(readFileSync(status.auth_file_path));
+			if (status.status === "ready") {
+				cacheKey = `${credentialKey(readFileSync(status.auth_file_path))}|${proxyKey}`;
+			}
 		} catch {
 			// The catalog client handles missing or unreadable login state.
 		}
@@ -256,7 +286,10 @@ export async function createSettingsService(
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), 15_000);
 		try {
-			const live = await fetchCodexModelCatalog({ signal: controller.signal });
+			const live = await fetchCodexModelCatalog({
+				fetch: fetchFn,
+				signal: controller.signal,
+			});
 			const res = live.ok ? live : readCodexModelCatalogCache();
 			if (!res.ok) {
 				return { models: cached?.models ?? [...OPENAI_MODEL_PRESETS], error: live.ok ? res.message : live.message };
@@ -292,10 +325,24 @@ export async function createSettingsService(
 
 	async function fetchAnthropicModels(
 		config: Record<string, unknown>,
+		globalModelsRaw: unknown,
 		forceRefresh = false,
 	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
 		if (!input.fetchImpl && isTestEnv()) return { models: [...ANTHROPIC_MODEL_PRESETS] };
-		const fetchFn = input.fetchImpl ?? fetch;
+		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
+			globalModelsRaw,
+			"anthropic",
+		);
+		if (!proxyResult.ok) {
+			return {
+				models: [...ANTHROPIC_MODEL_PRESETS],
+				error: formatStrictProxyError(proxyResult.diagnostics),
+			};
+		}
+		const effectiveProxy = proxyResult.proxy;
+		const proxyKey = describeEffectiveModelProxy(effectiveProxy);
+		const fetchFn =
+			input.fetchImpl ?? createModelProxyFetch(effectiveProxy, { readEnv });
 		const authSource = getField(config, "models.providers.anthropic.auth_source");
 		let headers: Record<string, string> | undefined;
 		let cacheKey = "";
@@ -349,6 +396,7 @@ export async function createSettingsService(
 			forgetCatalog("anthropic");
 			return { models: [...ANTHROPIC_MODEL_PRESETS] };
 		}
+		cacheKey = `${cacheKey}|${proxyKey}`;
 		const cached = catalogFor("anthropic", cacheKey);
 		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
 			return { models: cached.models };
@@ -361,6 +409,17 @@ export async function createSettingsService(
 				signal: controller.signal,
 			});
 			if (!res.ok) {
+				await res.body?.cancel().catch(() => undefined);
+				if (res.status === 407) {
+					const authDetail =
+						effectiveProxy?.mode === "proxy"
+							? `Proxy authentication required (HTTP 407) for ${effectiveProxy.proxy.url}. Check the configured proxy username and password.`
+							: "Proxy authentication required (HTTP 407). Check the configured proxy username and password.";
+					return {
+						models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS],
+						error: authDetail,
+					};
+				}
 				return { models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS], error: `HTTP ${res.status}` };
 			}
 			const body = (await res.json()) as unknown;
@@ -388,18 +447,32 @@ export async function createSettingsService(
 		baseUrl: string,
 		apiKey: string,
 		protocol: "openai_responses" | "anthropic_messages",
+		globalModelsRaw: unknown,
 		forceRefresh = false,
 	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
 		if (!input.fetchImpl && isTestEnv()) {
 			return { models: [] };
 		}
-		const fetchFn = input.fetchImpl ?? fetch;
+		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
+			globalModelsRaw,
+			id,
+		);
+		if (!proxyResult.ok) {
+			return {
+				models: [],
+				error: formatStrictProxyError(proxyResult.diagnostics),
+			};
+		}
+		const effectiveProxy = proxyResult.proxy;
+		const proxyKey = describeEffectiveModelProxy(effectiveProxy);
+		const fetchFn =
+			input.fetchImpl ?? createModelProxyFetch(effectiveProxy, { readEnv });
 		const normalizedUrl = baseUrl.trim().replace(/\/+$/g, "");
 		if (!/^https?:\/\//i.test(normalizedUrl) || !apiKey) {
 			forgetCatalog(id);
 			return { models: [], error: !apiKey ? "API key not configured" : "Invalid base URL" };
 		}
-		const cacheKey = `${normalizedUrl}|${credentialKey(apiKey)}|${protocol}`;
+		const cacheKey = `${normalizedUrl}|${credentialKey(apiKey)}|${protocol}|${proxyKey}`;
 		const cached = catalogFor(id, cacheKey);
 		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
 			return { models: cached.models, ...(cached.error ? { error: cached.error } : {}) };
@@ -422,9 +495,21 @@ export async function createSettingsService(
 							baseUrl: normalizedUrl,
 							headers,
 							signal: controller.signal,
+							fetch: fetchFn,
 						}),
 			]);
 			if (!res.ok) {
+				await res.body?.cancel().catch(() => undefined);
+				if (res.status === 407) {
+					const authDetail =
+						effectiveProxy?.mode === "proxy"
+							? `Proxy authentication required (HTTP 407) for ${effectiveProxy.proxy.url}. Check the configured proxy username and password.`
+							: "Proxy authentication required (HTTP 407). Check the configured proxy username and password.";
+					return {
+						models: cached?.models ?? [],
+						error: authDetail,
+					};
+				}
 				const err = `HTTP ${res.status}`;
 				return { models: cached?.models ?? [], error: err };
 			}
@@ -486,6 +571,7 @@ export async function createSettingsService(
 
 	async function buildProviderCatalog(
 		config: Record<string, unknown>,
+		globalModelsRaw: unknown,
 		forceRefresh = false,
 	): Promise<Record<string, ProviderCatalogEntryDTO>> {
 		const catalog: Record<string, ProviderCatalogEntryDTO> = {};
@@ -521,8 +607,8 @@ export async function createSettingsService(
 				: ("not_set" as const);
 		};
 		const builtins = Promise.all([
-			fetchCodexModels(forceRefresh),
-			fetchAnthropicModels(config, forceRefresh),
+			fetchCodexModels(globalModelsRaw, forceRefresh),
+			fetchAnthropicModels(config, globalModelsRaw, forceRefresh),
 		]);
 		const gateway = async () => {
 			if (typeof gwBaseUrl === "string" && gwBaseUrl.trim()) {
@@ -537,7 +623,7 @@ export async function createSettingsService(
 						: (typeof keyDirect === "string" && keyDirect.trim()) ||
 							(typeof keyEnv === "string" && keyEnv.trim() && readEnv(keyEnv.trim())?.trim()) ||
 							"";
-				const fetched = await fetchRemoteModels("gateway", gwBaseUrl, apiKey, "openai_responses", forceRefresh);
+				const fetched = await fetchRemoteModels("gateway", gwBaseUrl, apiKey, "openai_responses", globalModelsRaw, forceRefresh);
 				catalog.gateway = {
 					id: "gateway",
 					label: "Custom Gateway",
@@ -568,7 +654,7 @@ export async function createSettingsService(
 								? keyDirect
 								: keyDirect || (keyEnv ? readEnv(keyEnv)?.trim() ?? "" : "");
 						const fetched = baseUrl
-							? await fetchRemoteModels(id, baseUrl, apiKey, protocol, forceRefresh)
+							? await fetchRemoteModels(id, baseUrl, apiKey, protocol, globalModelsRaw, forceRefresh)
 							: { models: [] };
 						catalog[id] = {
 							id,
@@ -592,6 +678,7 @@ export async function createSettingsService(
 			protocol: "openai_responses",
 			auth_status: providerStatus("openai"),
 			models: openaiFetched.models,
+			...(openaiFetched.error ? { error: openaiFetched.error } : {}),
 		};
 		catalog.anthropic = {
 			id: "anthropic",
@@ -600,6 +687,7 @@ export async function createSettingsService(
 			protocol: "anthropic_messages",
 			auth_status: providerStatus("anthropic"),
 			models: anthropicFetched.models,
+			...(anthropicFetched.error ? { error: anthropicFetched.error } : {}),
 		};
 		return catalog;
 	}
@@ -611,7 +699,7 @@ export async function createSettingsService(
 		const attachmentRetention = resolveAttachmentRetention(layers.globalValue.attachments);
 		const sweep = paths.workspaceIndexHome ? await readAttachmentSweepStatus(paths.workspaceIndexHome) : undefined;
 		const defaults = resolvedSettingsValues({});
-		const providerCatalog = await buildProviderCatalog(effective, forceRefresh);
+		const providerCatalog = await buildProviderCatalog(effective, layers.globalValue.models, forceRefresh);
 		const dynamicProviderOptions = [
 			{ value: "openai", label: "OpenAI" },
 			{ value: "anthropic", label: "Anthropic" },
@@ -964,6 +1052,14 @@ export async function createSettingsService(
 			if (!field) throw new SettingsServiceError(400, "Unknown settings field.");
 			if (field.section === "attachments" && scope !== "global")
 				throw new SettingsServiceError(400, "Attachment retention can only be changed in Global settings.");
+			if (
+				scope !== "global" &&
+				(field.key === "models.proxies" ||
+					field.key === "models.default_proxy_id" ||
+					field.key.endsWith(".proxy_id"))
+			) {
+				throw new SettingsServiceError(400, "Model proxy settings can only be changed in Global settings.");
+			}
 			let value: unknown = change.value;
 			if (change.reset !== true && field.type === "mcp_servers") {
 				try { value = decodeMcpServersEdit(change.value, getField(updated, field.key)); }
@@ -971,6 +1067,16 @@ export async function createSettingsService(
 			} else if (change.reset !== true && field.type === "custom_providers") {
 				try { value = decodeCustomProvidersEdit(change.value, getField(updated, field.key)); }
 				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid custom provider configuration."); }
+				if (
+					scope !== "global" &&
+					Array.isArray(value) &&
+					value.some((entry) => isConfigRecord(entry) && typeof entry.proxy_id === "string" && entry.proxy_id.trim())
+				) {
+					throw new SettingsServiceError(400, "Model proxy settings can only be changed in Global settings.");
+				}
+			} else if (change.reset !== true && field.type === "model_proxies") {
+				try { value = decodeModelProxiesEdit(change.value, getField(updated, field.key)); }
+				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid model proxy configuration."); }
 			} else if (change.reset !== true && field.type === "model_aliases") {
 				try { value = decodeModelAliasesEdit(change.value); }
 				catch (error) { throw new SettingsServiceError(400, error instanceof Error ? error.message : "Invalid model alias configuration."); }
@@ -1272,7 +1378,7 @@ export async function createSettingsService(
 			try {
 				const layers = await readLayeredConfig(readInput);
 				const effective = resolvedSettingsValues(layers.value);
-				const catalog = await buildProviderCatalog(effective, true);
+				const catalog = await buildProviderCatalog(effective, layers.globalValue.models, true);
 				const summary = Object.values(catalog)
 					.map((entry) => `${entry.id}:${entry.models.length}`)
 					.join(", ");

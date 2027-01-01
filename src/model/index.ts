@@ -32,4 +32,5 @@ export * from "./modelResponseAdmission";
 export * from "../codexAccount";
 export * from "./recording/recordedProviderAdapter";
 export * from "./providers/http/httpProviderAdapter";
+export * from "./providers/http/proxyFetch";
 export { defaultModelProviderFetch } from "./providers/http/requestAuth";

@@ -21,7 +21,7 @@ export type SettingsFieldDefinition = {
 	label: string;
 	description: string;
 	section: "attachments" | "models" | "images" | "skills" | "runtime" | "mcp";
-	type: "secret" | "string" | "number" | "boolean" | "string_list" | "select" | "mcp_servers" | "custom_providers" | "model_aliases";
+	type: "secret" | "string" | "number" | "boolean" | "string_list" | "select" | "mcp_servers" | "custom_providers" | "model_proxies" | "model_aliases";
 	options?: { value: string; label: string }[];
 	default_value?: SettingsValue;
 	min?: number;
@@ -65,6 +65,32 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		"Custom URL providers",
 		"OpenAI-Compatible or Anthropic-Compatible gateways with their own Base URL and credentials.",
 		{ type: "custom_providers", default_value: "[]" },
+	),
+	models(
+		"proxies",
+		"Network proxies",
+		"Reusable HTTP/HTTPS and SOCKS5 proxy profiles shared across model providers. Passwords are stored in credentials.json and never returned.",
+		{ type: "model_proxies", default_value: "[]" },
+	),
+	models(
+		"default_proxy_id",
+		"Global model proxy",
+		"Saved proxy used by all model providers unless a provider overrides it or selects Direct.",
+	),
+	models(
+		"providers.openai.proxy_id",
+		"OpenAI proxy",
+		"Proxy override for OpenAI (Codex OAuth / API Key). Leave unset to inherit the Global model proxy, or set to direct to bypass proxies.",
+	),
+	models(
+		"providers.anthropic.proxy_id",
+		"Anthropic proxy",
+		"Proxy override for Anthropic (Claude OAuth / API Key). Leave unset to inherit the Global model proxy, or set to direct to bypass proxies.",
+	),
+	models(
+		"providers.gateway.proxy_id",
+		"Custom Gateway proxy",
+		"Proxy override for Custom Gateway. Leave unset to inherit the Global model proxy, or set to direct to bypass proxies.",
 	),
 	models(
 		"aliases",

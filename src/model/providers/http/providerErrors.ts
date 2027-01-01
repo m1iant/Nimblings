@@ -1,6 +1,7 @@
 import { ProviderRequestLifetime, ProviderRequestTimeoutError, readProviderResponseText } from "./requestLifetime";
 import type { AdapterStreamInput } from "../adapter";
 import type { ModelError, ModelStreamEvent } from "../../response";
+import { ModelProxyError } from "./proxyFetch";
 import { failedProviderEvent } from "./streamEvents";
 import { isRecord, stringFrom } from "./valueReaders";
 
@@ -10,6 +11,9 @@ export function providerNetworkErrorMessage(
 ): string {
 	if (error instanceof ProviderRequestTimeoutError) {
 		return `${providerName} did not respond before the request timed out. Check the network connection and configured proxy or VPN, then try again.`;
+	}
+	if (error instanceof ModelProxyError) {
+		return `Proxy error while connecting to ${providerName}: ${error.message}`;
 	}
 	const detail =
 		error instanceof Error &&
@@ -35,6 +39,9 @@ export function providerHttpErrorMessage(
 	body: string,
 	securityBlock: boolean,
 ): string {
+	if (response.status === 407) {
+		return "Proxy authentication required (HTTP 407). Check the configured proxy username and password.";
+	}
 	if (securityBlock) {
 		return `${providerName} was blocked by a network security layer (HTTP ${response.status}). Check the configured proxy or VPN, then try again.`;
 	}

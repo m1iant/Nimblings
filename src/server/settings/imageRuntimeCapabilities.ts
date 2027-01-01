@@ -3,6 +3,7 @@ import {
 	type ResolvedImageGenerationConfig,
 	type ResolvedModelRuntimeConfig,
 } from "../../config";
+import { createModelProxyFetch } from "../../model";
 import {
 	createConfiguredOpenAiImageBackend,
 	createImageGenerationToolHandler,
@@ -113,6 +114,7 @@ function resolveImageGenerationCapability(
 	return {
 		backend: createConfiguredOpenAiImageBackend({
 			provider,
+			fetch: createModelProxyFetch(provider.effectiveProxy),
 			apiBaseUrl: input.imageGenerationConfig?.apiBaseUrl,
 			authBlocked: input.imageGenerationConfig?.authBlocked,
 		}),

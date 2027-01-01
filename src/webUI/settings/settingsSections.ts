@@ -82,6 +82,14 @@ export function groupFields(fields: SettingsFieldDTO[]) {
 				f.key.startsWith("models.nimbling_agent."),
 		},
 		{
+			name: "Network proxies",
+			note: "Reusable HTTP/HTTPS and SOCKS5 proxies for model providers (Global only)",
+			matches: (f: SettingsFieldDTO) =>
+				f.key === "models.proxies" ||
+				f.key === "models.default_proxy_id" ||
+				f.key.endsWith(".proxy_id"),
+		},
+		{
 			name: "Provider access",
 			note: "Local OAuth, API Key, and Gateway Base URL",
 			matches: (f: SettingsFieldDTO) =>

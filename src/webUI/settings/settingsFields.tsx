@@ -206,6 +206,15 @@ export function SettingsField(props: {
 						disabled={props.disabled}
 						onChange={(event) => props.onChange({ input: event.target.value })}
 					/>
+				) : field.type === "model_proxies" || field.type === "custom_providers" ? (
+					<input
+						id={id}
+						type="text"
+						value="Managed in Models & Providers"
+						aria-describedby={`${id}-help`}
+						readOnly
+						disabled
+					/>
 				) : (
 					<input
 						id={id}

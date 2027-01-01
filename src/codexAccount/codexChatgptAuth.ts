@@ -271,6 +271,7 @@ async function refreshAndPersistCodexAuth(input: {
 		}),
 	});
 	if (!response.ok) {
+		await response.body?.cancel().catch(() => undefined);
 		throw new Error(
 			`Codex ChatGPT token refresh failed with HTTP ${response.status}.`,
 		);

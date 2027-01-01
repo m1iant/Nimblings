@@ -107,7 +107,10 @@ export async function fetchCodexModelCatalog(input: {
 	} catch (error) {
 		return { ok: false, message: `Model catalog request failed: ${error instanceof Error ? error.message : String(error)}` };
 	}
-	if (!response.ok) return { ok: false, message: `Model catalog request returned HTTP ${response.status}.` };
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => undefined);
+		return { ok: false, message: `Model catalog request returned HTTP ${response.status}.` };
+	}
 	let body: unknown;
 	try {
 		body = await response.json();

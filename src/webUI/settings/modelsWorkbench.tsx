@@ -1,4 +1,5 @@
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Globe2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { MODEL_REASONING_EFFORTS, effortDisplayName } from "../../core";
 import type {
 	ProviderCatalogEntryDTO,
@@ -11,6 +12,20 @@ import { fieldInput, type SettingDraft } from "./settingsDraft";
 
 export type ModelsTab = "providers" | "global" | "project";
 
+type ProxyProtocol = "http" | "https" | "socks5h" | "socks5";
+
+type ModelProxyDraft = {
+	id: string;
+	previous_id?: string;
+	label?: string;
+	url: string;
+	username?: string;
+	password?: string;
+	password_set?: boolean;
+	clear_password?: boolean;
+	malformed_reason?: string;
+};
+
 type CustomProviderDraft = {
 	id: string;
 	label?: string;
@@ -21,6 +36,7 @@ type CustomProviderDraft = {
 	api_key_set?: boolean;
 	clear_api_key?: boolean;
 	api_key_env?: string;
+	proxy_id?: string;
 };
 
 type AliasDraft = {
@@ -28,6 +44,229 @@ type AliasDraft = {
 	provider_id: string;
 	model_id: string;
 };
+
+const PROXY_DIRECT_VALUE = "direct";
+const PROXY_ID_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const RESERVED_PROXY_IDS = new Set([
+	"direct",
+	"__proto__",
+	"constructor",
+	"prototype",
+	"tostring",
+	"valueof",
+	"hasownproperty",
+]);
+
+function isValidUiProxyId(raw: string): boolean {
+	const trimmed = raw.trim();
+	return (
+		PROXY_ID_SLUG_RE.test(trimmed) &&
+		!RESERVED_PROXY_IDS.has(trimmed.toLowerCase())
+	);
+}
+
+function defaultProxyPort(protocol: ProxyProtocol): number {
+	if (protocol === "https") return 443;
+	if (protocol === "http") return 80;
+	return 1080;
+}
+
+function normalizeUiProxyEndpoint(rawUrl: unknown): string {
+	if (typeof rawUrl !== "string") return "";
+	const trimmed = rawUrl.trim();
+	if (!trimmed) return "";
+	try {
+		const parsed = new URL(trimmed);
+		const scheme = parsed.protocol.slice(0, -1).toLowerCase();
+		if (
+			scheme !== "http" &&
+			scheme !== "https" &&
+			scheme !== "socks5" &&
+			scheme !== "socks5h"
+		) {
+			return "";
+		}
+		if (!parsed.hostname || parsed.username || parsed.password) return "";
+		if (
+			(parsed.pathname && parsed.pathname !== "/") ||
+			parsed.search ||
+			parsed.hash
+		) {
+			return "";
+		}
+		const port = parsed.port
+			? Number(parsed.port)
+			: defaultProxyPort(scheme as ProxyProtocol);
+		if (!Number.isInteger(port) || port < 1 || port > 65535) return "";
+		return `${scheme}://${parsed.hostname.toLowerCase()}:${port}`;
+	} catch {
+		return "";
+	}
+}
+
+function splitProxyUrl(rawUrl: unknown): { protocol: ProxyProtocol; authority: string } {
+	if (typeof rawUrl !== "string") return { protocol: "http", authority: "" };
+	const trimmed = rawUrl.trim();
+	const match = /^(https?|socks5h?):\/\/(.*)$/i.exec(trimmed);
+	if (match) {
+		const scheme = match[1].toLowerCase() as ProxyProtocol;
+		return { protocol: scheme, authority: match[2].replace(/\/+$/u, "") };
+	}
+	return { protocol: "http", authority: trimmed.replace(/\/+$/u, "") };
+}
+
+function composeProxyUrl(protocol: ProxyProtocol, rawAuthority: string): string {
+	const trimmed = rawAuthority.trim();
+	const explicit = /^(https?|socks5h?):\/\/(.*)$/i.exec(trimmed);
+	if (explicit) {
+		return `${explicit[1].toLowerCase()}://${explicit[2].replace(/\/+$/u, "")}`;
+	}
+	return `${protocol}://${trimmed.replace(/\/+$/u, "")}`;
+}
+
+function looksLikeCredentialedInput(raw: string): boolean {
+	const withoutScheme = raw.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "");
+	const authorityEnd = withoutScheme.search(/[/?#]/);
+	const authority =
+		authorityEnd >= 0 ? withoutScheme.slice(0, authorityEnd) : withoutScheme;
+	return authority.includes("@");
+}
+
+function parsePastedProxyInput(
+	protocol: ProxyProtocol,
+	rawValue: string,
+): { url?: string; username?: string; password?: string; error?: string } {
+	const trimmed = rawValue.trim();
+	const hasScheme = /^(https?|socks5h?):\/\//i.test(trimmed);
+	const hasAt = looksLikeCredentialedInput(trimmed);
+	if (hasAt) {
+		const candidate = hasScheme ? trimmed : `${protocol}://${trimmed}`;
+		try {
+			const parsed = new URL(candidate);
+			const scheme = parsed.protocol.slice(0, -1).toLowerCase();
+			if (
+				(scheme !== "http" &&
+					scheme !== "https" &&
+					scheme !== "socks5" &&
+					scheme !== "socks5h") ||
+				!parsed.hostname
+			) {
+				return {
+					error:
+						"Invalid credentialed proxy URL. Enter host:port and credentials separately.",
+				};
+			}
+			if (
+				(parsed.pathname && parsed.pathname !== "/") ||
+				parsed.search ||
+				parsed.hash
+			) {
+				return {
+					error:
+						"Proxy URL must not contain a path, query string, or fragment.",
+				};
+			}
+			const username = parsed.username
+				? decodeURIComponent(parsed.username)
+				: undefined;
+			const password = parsed.password
+				? decodeURIComponent(parsed.password)
+				: undefined;
+			const hostPart = parsed.port
+				? `${parsed.hostname}:${parsed.port}`
+				: parsed.hostname;
+			const resolvedUrl = `${scheme}://${hostPart}`;
+			if (!normalizeUiProxyEndpoint(resolvedUrl)) {
+				return {
+					error:
+						"Proxy URL must specify a valid host and port (1–65535).",
+				};
+			}
+			return {
+				url: resolvedUrl,
+				...(username !== undefined ? { username } : {}),
+				...(password !== undefined ? { password } : {}),
+			};
+		} catch {
+			return {
+				error:
+					"Could not parse credentials from pasted URL. Enter host:port and credentials in their own fields.",
+			};
+		}
+	}
+	if (hasScheme) {
+		try {
+			const parsed = new URL(trimmed);
+			if (
+				(parsed.pathname && parsed.pathname !== "/") ||
+				parsed.search ||
+				parsed.hash
+			) {
+				return {
+					error:
+						"Proxy URL must not contain a path, query string, or fragment.",
+				};
+			}
+		} catch {
+			// Allow incomplete host:port while the user is still typing.
+		}
+	}
+	return { url: composeProxyUrl(protocol, rawValue) };
+}
+
+function proxyProtocolLabel(protocol: ProxyProtocol): string {
+	switch (protocol) {
+		case "https":
+			return "HTTPS TLS";
+		case "socks5h":
+			return "SOCKS5";
+		case "socks5":
+			return "SOCKS5 (local DNS)";
+		default:
+			return "HTTP/HTTPS";
+	}
+}
+
+function safeValidatedHostPort(rawUrl: unknown): { protocol: ProxyProtocol; hostPort: string } {
+	const { protocol } = splitProxyUrl(rawUrl);
+	if (typeof rawUrl !== "string") return { protocol, hostPort: "" };
+	try {
+		const parsed = new URL(rawUrl.trim());
+		const scheme = parsed.protocol.slice(0, -1).toLowerCase();
+		if (
+			(scheme === "http" ||
+				scheme === "https" ||
+				scheme === "socks5" ||
+				scheme === "socks5h") &&
+			parsed.hostname &&
+			!parsed.username &&
+			!parsed.password &&
+			(!parsed.pathname || parsed.pathname === "/") &&
+			!parsed.search &&
+			!parsed.hash
+		) {
+			const hostPort = parsed.port
+				? `${parsed.hostname}:${parsed.port}`
+				: parsed.hostname;
+			return { protocol: scheme as ProxyProtocol, hostPort };
+		}
+	} catch {
+		// Never leak unvalidated strings (which might contain credentials) into option labels.
+	}
+	return { protocol, hostPort: "" };
+}
+
+function formatProxyOptionLabel(proxy: ModelProxyDraft): string {
+	const { protocol, hostPort } = safeValidatedHostPort(proxy.url);
+	const title =
+		(typeof proxy.label === "string" && proxy.label.trim()) ||
+		(typeof proxy.id === "string" && proxy.id.trim()) ||
+		"Proxy";
+	const detail = hostPort
+		? `${proxyProtocolLabel(protocol)} · ${hostPort}`
+		: proxyProtocolLabel(protocol);
+	return `${title} (${detail})`;
+}
 
 function parseJsonArray<T>(raw: unknown): T[] {
 	if (typeof raw !== "string" || !raw.trim()) return [];
@@ -37,6 +276,40 @@ function parseJsonArray<T>(raw: unknown): T[] {
 	} catch {
 		return [];
 	}
+}
+
+function parseProxyDrafts(raw: unknown): ModelProxyDraft[] {
+	const items = parseJsonArray<unknown>(raw);
+	return items.map((entry) => {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+			return {
+				id: "",
+				url: "http://",
+				malformed_reason: "Malformed proxy entry in config; edit or remove it.",
+			};
+		}
+		const rec = entry as Record<string, unknown>;
+		const idValid = typeof rec.id === "string";
+		const urlValid = typeof rec.url === "string";
+		const reasons: string[] = [];
+		if (!idValid) reasons.push("missing or non-string proxy ID");
+		if (!urlValid) reasons.push("missing or invalid proxy URL");
+		return {
+			id: idValid ? (rec.id as string) : "",
+			...(typeof rec.previous_id === "string" && rec.previous_id.trim()
+				? { previous_id: rec.previous_id.trim() }
+				: {}),
+			...(typeof rec.label === "string" ? { label: rec.label } : {}),
+			url: urlValid ? (rec.url as string) : "http://",
+			...(typeof rec.username === "string" ? { username: rec.username } : {}),
+			...(typeof rec.password === "string" ? { password: rec.password } : {}),
+			...(rec.password_set === true ? { password_set: true } : {}),
+			...(rec.clear_password === true ? { clear_password: true } : {}),
+			...(reasons.length > 0
+				? { malformed_reason: `Malformed proxy entry (${reasons.join(", ")}); fix or remove it.` }
+				: {}),
+		};
+	});
 }
 
 export function ModelsWorkbench(props: {
@@ -67,8 +340,98 @@ export function ModelsWorkbench(props: {
 	const customProviders = parseJsonArray<CustomProviderDraft>(
 		readVal("models.custom_providers", "global"),
 	);
+	const persistedProxies = parseProxyDrafts(
+		fieldMap.get("models.proxies")?.global_value ??
+			fieldMap.get("models.proxies")?.effective_value,
+	);
+	const savedProxyEndpointById = new Map<string, string>();
+	for (const saved of persistedProxies) {
+		const id = saved.id.trim();
+		const endpoint = normalizeUiProxyEndpoint(saved.url);
+		if (id && endpoint) savedProxyEndpointById.set(id, endpoint);
+	}
+	const proxies = parseProxyDrafts(readVal("models.proxies", "global"));
+	const globalRevision = props.data.scopes.global.revision;
+	const hasProxiesDraft = props.globalDrafts["models.proxies"] !== undefined;
+	const proxySyncKey = `${globalRevision}:${hasProxiesDraft ? "draft" : "saved"}`;
+	const lastProxySyncKeyRef = useRef(proxySyncKey);
+	const proxyRowKeySeqRef = useRef(0);
+	const proxyRowKeysRef = useRef<string[]>([]);
+	const committedProxyIdsRef = useRef<Map<string, string>>(new Map());
+	const passwordBoundEndpointRef = useRef<Map<string, string>>(new Map());
+	const [proxyRowErrors, setProxyRowErrors] = useState<Record<string, string>>({});
+
+	// Reconcile per-row tracking cleanly whenever global revision advances or drafts are discarded.
+	if (lastProxySyncKeyRef.current !== proxySyncKey) {
+		lastProxySyncKeyRef.current = proxySyncKey;
+		if (!hasProxiesDraft) {
+			committedProxyIdsRef.current.clear();
+			passwordBoundEndpointRef.current.clear();
+		}
+	}
+	useEffect(() => {
+		if (!hasProxiesDraft) {
+			setProxyRowErrors((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+		}
+	}, [hasProxiesDraft]);
+
+	while (proxyRowKeysRef.current.length < proxies.length) {
+		proxyRowKeySeqRef.current += 1;
+		proxyRowKeysRef.current.push(`proxy-row-${proxyRowKeySeqRef.current}`);
+	}
+	if (proxyRowKeysRef.current.length > proxies.length) {
+		const removedKeys = proxyRowKeysRef.current.splice(proxies.length);
+		for (const key of removedKeys) {
+			committedProxyIdsRef.current.delete(key);
+			passwordBoundEndpointRef.current.delete(key);
+		}
+	}
+	for (let i = 0; i < proxies.length; i += 1) {
+		const rowKey = proxyRowKeysRef.current[i];
+		const proxy = proxies[i];
+		if (!rowKey || !proxy) continue;
+		if (!committedProxyIdsRef.current.has(rowKey)) {
+			const trimmed = proxy.id.trim();
+			const isUniqueValid =
+				isValidUiProxyId(trimmed) &&
+				!proxies.some((other, otherIdx) => otherIdx !== i && other.id.trim() === trimmed);
+			const initialId = isUniqueValid ? trimmed : (proxy.previous_id?.trim() ?? "");
+			if (initialId) committedProxyIdsRef.current.set(rowKey, initialId);
+		}
+		if (!passwordBoundEndpointRef.current.has(rowKey) && proxy.password) {
+			const ep = normalizeUiProxyEndpoint(proxy.url);
+			if (ep) passwordBoundEndpointRef.current.set(rowKey, ep);
+		}
+	}
+
+	const defaultProxyId = readVal("models.default_proxy_id", "global").trim();
 	const aliases = parseJsonArray<AliasDraft>(readVal("models.aliases", "global"));
 
+	const saveProxies = (next: ModelProxyDraft[]) => {
+		const serialized = next.map(({ malformed_reason: _ignored, ...rest }) => rest);
+		props.onChangeField("global", "models.proxies", {
+			input: JSON.stringify(serialized),
+		});
+	};
+	const setGlobalProxy = (proxyId: string) => {
+		const trimmed = proxyId.trim();
+		props.onChangeField(
+			"global",
+			"models.default_proxy_id",
+			trimmed ? { input: trimmed } : { reset: true },
+		);
+	};
+	const setBuiltinProviderProxy = (
+		providerId: "openai" | "anthropic" | "gateway",
+		proxyId: string,
+	) => {
+		const trimmed = proxyId.trim();
+		props.onChangeField(
+			"global",
+			`models.providers.${providerId}.proxy_id`,
+			trimmed ? { input: trimmed } : { reset: true },
+		);
+	};
 	const saveCustomProviders = (next: CustomProviderDraft[]) => {
 		props.onChangeField("global", "models.custom_providers", {
 			input: JSON.stringify(next),
@@ -78,6 +441,49 @@ export function ModelsWorkbench(props: {
 		props.onChangeField("global", "models.aliases", {
 			input: JSON.stringify(next),
 		});
+	};
+
+	const savedProxyOptions = proxies
+		.filter((proxy) => proxy.id.trim())
+		.map((proxy) => ({
+			value: proxy.id.trim(),
+			label: formatProxyOptionLabel(proxy),
+		}));
+
+	const missingProxyOption = (selectedId: string) =>
+		selectedId &&
+		selectedId !== PROXY_DIRECT_VALUE &&
+		!savedProxyOptions.some((opt) => opt.value === selectedId) ? (
+			<option value={selectedId}>{selectedId} (unknown proxy)</option>
+		) : null;
+
+	const globalProxySummary = (() => {
+		if (!defaultProxyId) return "System default";
+		if (defaultProxyId === PROXY_DIRECT_VALUE) return "Direct";
+		const match = proxies.find((proxy) => proxy.id.trim() === defaultProxyId);
+		return match ? (match.label?.trim() || match.id.trim()) : defaultProxyId;
+	})();
+
+	const propagateProxyIdChange = (oldId: string, nextId: string | null) => {
+		const prev = oldId.trim();
+		if (!prev) return;
+		if (defaultProxyId === prev) {
+			setGlobalProxy(nextId ?? "");
+		}
+		for (const builtinId of ["openai", "anthropic", "gateway"] as const) {
+			if (readVal(`models.providers.${builtinId}.proxy_id`, "global").trim() === prev) {
+				setBuiltinProviderProxy(builtinId, nextId ?? "");
+			}
+		}
+		if (customProviders.some((cp) => (cp.proxy_id ?? "").trim() === prev)) {
+			saveCustomProviders(
+				customProviders.map((cp) => {
+					if ((cp.proxy_id ?? "").trim() !== prev) return cp;
+					const { proxy_id: _removed, ...rest } = cp;
+					return nextId ? { ...rest, proxy_id: nextId } : rest;
+				}),
+			);
+		}
 	};
 
 	const allProviderOptions: { value: string; label: string }[] = [
@@ -100,14 +506,356 @@ export function ModelsWorkbench(props: {
 	if (props.tab === "providers") {
 		const openaiInfo = catalog.openai;
 		const anthropicInfo = catalog.anthropic;
+		const openaiProxyId = readVal("models.providers.openai.proxy_id", "global").trim();
+		const anthropicProxyId = readVal("models.providers.anthropic.proxy_id", "global").trim();
+		const gatewayProxyId = readVal("models.providers.gateway.proxy_id", "global").trim();
 
 		return (
 			<div className="mw-stack">
+				<section className="mw-group" aria-label="Network Proxies">
+					<header className="mw-group-header">
+						<div className="mw-group-header-copy">
+							<h3>Network Proxies</h3>
+							<span>
+								Save HTTPS / HTTP or SOCKS5 proxies. Mark one as Global to route all model providers through it by default, or select a proxy per provider below.
+							</span>
+						</div>
+						<div className="mw-header-actions">
+							<button
+								type="button"
+								className="mw-btn mw-btn-primary"
+								disabled={props.busy}
+								onClick={() => {
+									const existingIds = new Set(proxies.map((p) => p.id.trim()));
+									let idx = proxies.length + 1;
+									while (existingIds.has(`proxy-${idx}`)) idx += 1;
+									saveProxies([
+										...proxies,
+										{
+											id: `proxy-${idx}`,
+											label: `Proxy ${idx}`,
+											url: "http://127.0.0.1:7890",
+										},
+									]);
+								}}
+							>
+								<Plus size={13} /> Add Proxy
+							</button>
+						</div>
+					</header>
+
+					<div className="mw-proxy-global-bar">
+						<div className="mw-proxy-global-copy">
+							<span className="mw-row-title">Global Default Proxy</span>
+							<span className="mw-row-sub">
+								Applies to every provider set to Inherit Global (OAuth, API Key, LiteLLM, and model catalog fetches).
+							</span>
+						</div>
+						<select
+							className="mw-mode-select"
+							aria-label="Global model proxy"
+							value={defaultProxyId}
+							disabled={props.busy}
+							onChange={(e) => setGlobalProxy(e.target.value)}
+						>
+							<option value="">System default (No Nimblings proxy)</option>
+							<option value={PROXY_DIRECT_VALUE}>Direct (Bypass system proxy)</option>
+							{missingProxyOption(defaultProxyId)}
+							{savedProxyOptions.map((opt) => (
+								<option key={opt.value} value={opt.value}>
+									{opt.label}
+								</option>
+							))}
+						</select>
+					</div>
+
+					{proxies.length === 0 ? (
+						<p className="mw-empty">
+							No proxies saved yet. Click <strong>Add Proxy</strong> to configure an HTTP/HTTPS or SOCKS5 proxy.
+						</p>
+					) : null}
+
+					{proxies.map((proxy, index) => {
+						const trimmedId = proxy.id.trim();
+						const rowKey = proxyRowKeysRef.current[index] ?? `proxy-row-fallback-${proxy.id}`;
+						const committedId = committedProxyIdsRef.current.get(rowKey) ?? "";
+						const originSavedId = proxy.previous_id?.trim() || committedId || trimmedId;
+						const savedEndpoint = savedProxyEndpointById.get(originSavedId) ?? "";
+						const currentEndpoint = normalizeUiProxyEndpoint(proxy.url);
+						const savedPasswordInvalidated =
+							Boolean(proxy.password_set) &&
+							!proxy.clear_password &&
+							Boolean(savedEndpoint) &&
+							currentEndpoint !== savedEndpoint;
+						const isGlobal = Boolean(committedId) && defaultProxyId === committedId;
+						const { protocol, authority } = splitProxyUrl(proxy.url);
+						const duplicateId =
+							Boolean(trimmedId) &&
+							proxies.some((other, otherIdx) => otherIdx !== index && other.id.trim() === trimmedId);
+						const idValidationError = !trimmedId
+							? "Proxy ID is required."
+							: !isValidUiProxyId(trimmedId)
+								? `Invalid or reserved proxy ID '${trimmedId}'.`
+								: duplicateId
+									? `Duplicate proxy ID '${trimmedId}'.`
+									: undefined;
+						const rowError = proxyRowErrors[rowKey] ?? proxy.malformed_reason ?? idValidationError;
+						const setRowError = (message: string | undefined) => {
+							setProxyRowErrors((prev) => {
+								if (!message) {
+									if (!(rowKey in prev)) return prev;
+									const { [rowKey]: _drop, ...rest } = prev;
+									return rest;
+								}
+								return { ...prev, [rowKey]: message };
+							});
+						};
+						const updateProxy = (patch: Partial<ModelProxyDraft>) => {
+							const copy = [...proxies];
+							copy[index] = { ...proxy, ...patch };
+							saveProxies(copy);
+						};
+						const applyEndpointChange = (
+							nextUrl: string,
+							extraPatch?: Partial<ModelProxyDraft>,
+						) => {
+							const nextEndpoint = normalizeUiProxyEndpoint(nextUrl);
+							const hasNewPastedPassword =
+								extraPatch?.password !== undefined && extraPatch.password.length > 0;
+							if (hasNewPastedPassword) {
+								if (!nextEndpoint) {
+									passwordBoundEndpointRef.current.delete(rowKey);
+									const { password: _dropPw, ...safeExtra } = extraPatch ?? {};
+									updateProxy({ url: nextUrl, ...safeExtra, password: undefined });
+									return;
+								}
+								passwordBoundEndpointRef.current.set(rowKey, nextEndpoint);
+								updateProxy({ url: nextUrl, ...extraPatch });
+								return;
+							}
+							const boundEndpoint =
+								passwordBoundEndpointRef.current.get(rowKey) ?? savedEndpoint;
+							// Never carry an unbound draft password or a password bound to a different endpoint.
+							const shouldDropPassword =
+								!boundEndpoint || nextEndpoint !== boundEndpoint;
+							if (shouldDropPassword) {
+								passwordBoundEndpointRef.current.delete(rowKey);
+							}
+							updateProxy({
+								url: nextUrl,
+								...extraPatch,
+								...(shouldDropPassword && proxy.password ? { password: undefined } : {}),
+							});
+						};
+						return (
+							<div className="mw-row" key={rowKey} data-testid={`model-proxy-${index}`}>
+								<div className="mw-row-head">
+									<div className="mw-row-head-left">
+										<span className="mw-row-title">{proxy.label?.trim() || trimmedId || "New Proxy"}</span>
+										<span className="mw-badge">{proxyProtocolLabel(protocol)}</span>
+									</div>
+									<div className="mw-row-head-right">
+										<button
+											type="button"
+											className={`mw-scope-btn${isGlobal ? " is-global" : ""}`}
+											aria-pressed={isGlobal}
+											disabled={props.busy || !trimmedId || Boolean(idValidationError)}
+											onClick={() => {
+												if (committedId && committedId !== trimmedId) {
+													propagateProxyIdChange(committedId, trimmedId);
+												}
+												committedProxyIdsRef.current.set(rowKey, trimmedId);
+												setGlobalProxy(isGlobal ? "" : trimmedId);
+											}}
+										>
+											<Globe2 size={12} />
+											{isGlobal ? "Global (All providers)" : "Set as Global"}
+										</button>
+										<button
+											type="button"
+											className="mw-icon-btn"
+											title="Remove proxy"
+											aria-label={`Remove proxy ${index + 1}`}
+											disabled={props.busy}
+											onClick={() => {
+												proxyRowKeysRef.current.splice(index, 1);
+												committedProxyIdsRef.current.delete(rowKey);
+												passwordBoundEndpointRef.current.delete(rowKey);
+												setRowError(undefined);
+												saveProxies(proxies.filter((_, i) => i !== index));
+												// Only remove references owned by this row's last validated committed ID;
+												// never clear another proxy's references if the user typed a duplicate/invalid draft ID.
+												if (committedId && isValidUiProxyId(committedId)) {
+													propagateProxyIdChange(committedId, null);
+												}
+											}}
+										>
+											<Trash2 size={14} />
+										</button>
+									</div>
+								</div>
+								{rowError ? (
+									<p className="mw-inline-error" role="alert">
+										{rowError}
+									</p>
+								) : null}
+								<div className="mw-grid-3">
+									<label className="mw-field">
+										<span>Proxy ID</span>
+										<input
+											type="text"
+											aria-label={`Proxy ${index + 1} ID`}
+											value={proxy.id}
+											placeholder="local-socks5"
+											disabled={props.busy}
+											onChange={(e) => {
+												const nextId = e.target.value;
+												const stablePreviousId =
+													proxy.previous_id?.trim() ||
+													(savedProxyEndpointById.has(committedId) ? committedId : undefined);
+												updateProxy({
+													id: nextId,
+													previous_id:
+														stablePreviousId && nextId.trim() !== stablePreviousId
+															? stablePreviousId
+															: undefined,
+												});
+											}}
+											onBlur={() => {
+												if (!trimmedId || idValidationError) return;
+												if (committedId && committedId !== trimmedId) {
+													propagateProxyIdChange(committedId, trimmedId);
+												}
+												committedProxyIdsRef.current.set(rowKey, trimmedId);
+											}}
+										/>
+									</label>
+									<label className="mw-field">
+										<span>Display Name</span>
+										<input
+											type="text"
+											aria-label={`Proxy ${index + 1} name`}
+											value={proxy.label ?? ""}
+											placeholder="Local SOCKS5 / Example HTTPS"
+											disabled={props.busy}
+											onChange={(e) => updateProxy({ label: e.target.value })}
+										/>
+									</label>
+									<label className="mw-field">
+										<span>Protocol</span>
+										<select
+											aria-label={`Proxy ${index + 1} protocol`}
+											value={protocol}
+											disabled={props.busy}
+											onChange={(e) => {
+												const nextProtocol = e.target.value as ProxyProtocol;
+												setRowError(undefined);
+												applyEndpointChange(
+													composeProxyUrl(nextProtocol, authority || "127.0.0.1:7890"),
+												);
+											}}
+										>
+											<option value="http">HTTP / HTTPS Proxy (http://)</option>
+											<option value="https">HTTPS TLS Proxy (https://)</option>
+											<option value="socks5h">SOCKS5 Proxy — Remote DNS (socks5h://)</option>
+											<option value="socks5">SOCKS5 Proxy — Local DNS (socks5://)</option>
+										</select>
+									</label>
+									<label className="mw-field">
+										<span>Proxy Address</span>
+										<input
+											type="text"
+											aria-label={`Proxy ${index + 1} address`}
+											value={authority}
+											placeholder={protocol.startsWith("socks5") ? "127.0.0.1:1080" : "127.0.0.1:7890"}
+											disabled={props.busy}
+											onChange={(e) => {
+												const parsed = parsePastedProxyInput(protocol, e.target.value);
+												if (parsed.error || !parsed.url) {
+													setRowError(
+														parsed.error ??
+															"Invalid proxy address.",
+													);
+													return;
+												}
+												setRowError(undefined);
+												applyEndpointChange(parsed.url, {
+													...(parsed.username !== undefined ? { username: parsed.username } : {}),
+													...(parsed.password !== undefined
+														? { password: parsed.password, clear_password: false }
+														: {}),
+												});
+											}}
+										/>
+									</label>
+									<label className="mw-field">
+										<span>Username (Optional)</span>
+										<input
+											type="text"
+											aria-label={`Proxy ${index + 1} username`}
+											value={proxy.username ?? ""}
+											placeholder="Optional"
+											disabled={props.busy}
+											onChange={(e) => updateProxy({ username: e.target.value })}
+										/>
+									</label>
+									<label className="mw-field">
+										<span>Password (Optional)</span>
+										<div className="mw-proxy-password-row">
+											<input
+												type="password"
+												aria-label={`Proxy ${index + 1} password`}
+												value={proxy.password ?? ""}
+												placeholder={
+													!currentEndpoint
+														? "Enter a valid proxy address first"
+														: savedPasswordInvalidated
+															? "Endpoint changed · re-enter password"
+															: proxy.password_set && !proxy.clear_password
+																? "Password saved · enter to replace"
+																: "Optional"
+												}
+												disabled={props.busy || !currentEndpoint}
+												onChange={(e) => {
+													if (!currentEndpoint) return;
+													const nextPw = e.target.value;
+													if (nextPw) {
+														passwordBoundEndpointRef.current.set(rowKey, currentEndpoint);
+													} else {
+														passwordBoundEndpointRef.current.delete(rowKey);
+													}
+													updateProxy({
+														password: nextPw,
+														clear_password: false,
+													});
+												}}
+											/>
+											{proxy.password_set &&
+											!savedPasswordInvalidated &&
+											!proxy.clear_password &&
+											!proxy.password ? (
+												<button
+													type="button"
+													className="mw-btn mw-btn-sm"
+													disabled={props.busy}
+													onClick={() => updateProxy({ password: "", clear_password: true })}
+												>
+													Clear
+												</button>
+											) : null}
+										</div>
+									</label>
+								</div>
+							</div>
+						);
+					})}
+				</section>
+
 				<section className="mw-group" aria-label="Local OAuth Modes">
 					<header className="mw-group-header">
 						<div className="mw-group-header-copy">
 							<h3>Local OAuth Modes (Built-in)</h3>
-							<span>Always available side-by-side via your local machine logins. Add API keys or gateways below.</span>
+							<span>Always available side-by-side via your local machine logins. Override the proxy per provider if needed.</span>
 						</div>
 					</header>
 
@@ -122,6 +870,24 @@ export function ModelsWorkbench(props: {
 							<div className="mw-field-note">
 								Uses <code>~/.codex/auth.json</code> · {openaiInfo?.models.length ?? 0} models
 							</div>
+							<label className="mw-field mw-oauth-proxy">
+								<span>Proxy</span>
+								<select
+									aria-label="OpenAI proxy"
+									value={openaiProxyId}
+									disabled={props.busy}
+									onChange={(e) => setBuiltinProviderProxy("openai", e.target.value)}
+								>
+									<option value="">Inherit Global ({globalProxySummary})</option>
+									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
+									{missingProxyOption(openaiProxyId)}
+									{savedProxyOptions.map((opt) => (
+										<option key={opt.value} value={opt.value}>
+											{opt.label}
+										</option>
+									))}
+								</select>
+							</label>
 						</div>
 
 						<div className="mw-oauth-cell">
@@ -134,8 +900,52 @@ export function ModelsWorkbench(props: {
 							<div className="mw-field-note">
 								Uses <code>~/.claude/.credentials.json</code> · {anthropicInfo?.models.length ?? 0} models
 							</div>
+							<label className="mw-field mw-oauth-proxy">
+								<span>Proxy</span>
+								<select
+									aria-label="Anthropic proxy"
+									value={anthropicProxyId}
+									disabled={props.busy}
+									onChange={(e) => setBuiltinProviderProxy("anthropic", e.target.value)}
+								>
+									<option value="">Inherit Global ({globalProxySummary})</option>
+									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
+									{missingProxyOption(anthropicProxyId)}
+									{savedProxyOptions.map((opt) => (
+										<option key={opt.value} value={opt.value}>
+											{opt.label}
+										</option>
+									))}
+								</select>
+							</label>
 						</div>
 					</div>
+					{catalog.gateway ? (
+						<div className="mw-row mw-gateway-proxy-row">
+							<div className="mw-row-head">
+								<div>
+									<span className="mw-row-title">Custom Gateway (Built-in)</span>
+									<div className="mw-row-sub">{catalog.gateway.models.length} models configured</div>
+								</div>
+								<select
+									className="mw-mode-select"
+									aria-label="Custom Gateway proxy"
+									value={gatewayProxyId}
+									disabled={props.busy}
+									onChange={(e) => setBuiltinProviderProxy("gateway", e.target.value)}
+								>
+									<option value="">Inherit Global ({globalProxySummary})</option>
+									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
+									{missingProxyOption(gatewayProxyId)}
+									{savedProxyOptions.map((opt) => (
+										<option key={opt.value} value={opt.value}>
+											{opt.label}
+										</option>
+									))}
+								</select>
+							</div>
+						</div>
+					) : null}
 				</section>
 
 				<section className="mw-group" aria-label="API Key and Gateway Providers">
@@ -312,6 +1122,27 @@ export function ModelsWorkbench(props: {
 											/>
 										</label>
 									)}
+									<label className="mw-field">
+										<span>Proxy</span>
+										<select
+											aria-label={`Provider ${index + 1} proxy`}
+											value={cp.proxy_id ?? ""}
+											disabled={props.busy}
+											onChange={(e) => {
+												const nextProxy = e.target.value.trim();
+												update({ proxy_id: nextProxy || undefined });
+											}}
+										>
+											<option value="">Inherit Global ({globalProxySummary})</option>
+											<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
+											{missingProxyOption(cp.proxy_id ?? "")}
+											{savedProxyOptions.map((opt) => (
+												<option key={opt.value} value={opt.value}>
+													{opt.label}
+												</option>
+											))}
+										</select>
+									</label>
 								</div>
 							</div>
 						);

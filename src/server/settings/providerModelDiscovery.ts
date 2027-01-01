@@ -212,7 +212,10 @@ async function fetchJsonFirstOk(
 	for (const url of urls) {
 		try {
 			const res = await doFetch(url, { headers, signal });
-			if (!res.ok) continue;
+			if (!res.ok) {
+				await res.body?.cancel().catch(() => undefined);
+				continue;
+			}
 			return await res.json();
 		} catch {
 			// Best-effort probe; silently fall through to next URL or omit.
