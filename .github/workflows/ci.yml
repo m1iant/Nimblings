@@ -38,23 +38,6 @@ jobs:
         run: |
           NODE_OPTIONS=--max-old-space-size=5120 bun run typecheck
           bun run build:web
-      - name: Run tooling, database, browser and replay checks
-        run: |
-          run_root=$(mktemp -d "${RUNNER_TEMP}/nimblings-ci.XXXXXX")
-          trap 'rm -rf -- "$run_root"' EXIT
-          export TMPDIR="$run_root/tmp"
-          export XDG_DATA_HOME="$run_root/data"
-          export NIMBLINGS_TEST_OUTPUT_DIR="$run_root/browser"
-          mkdir -p "$TMPDIR" "$XDG_DATA_HOME"
-
-          bun run test:audit
-          bun run db:erd:verify
-          bun run test:erd
-          sh scripts/with-localhost-no-proxy.sh bun node_modules/@playwright/test/cli.js test \
-            --config src/test/tooling/config/playwright.config.ts --workers=1 productHostSmoke.e2e.ts \
-            -g 'persists Captain and Nimbling portraits'
-          sh scripts/with-localhost-no-proxy.sh bun run replay:run --scenario example-3-parallel-audit \
-            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --artifact-root "$run_root/replay"
       - name: Package CLI and verify a clean global installation
         run: |
           node scripts/package-cli.mjs
@@ -68,8 +51,7 @@ jobs:
           ./bin/nimblings --no-open --port 0 >server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in {1..60}; do
-            kill -0 "$pid" || break
+          while kill -0 "$pid" 2>/dev/null; do
             url=$(sed -n 's/^Nimblings WebUI: //p' server.log | head -1)
             if [ -n "$url" ] && curl -fsSL "$url" -o page.html && grep -qi '<html' page.html; then
               exit 0
@@ -78,6 +60,29 @@ jobs:
           done
           cat server.log
           exit 1
+      - name: Run tooling, database, browser and replay checks
+        run: |
+          run_root=$(mktemp -d "${RUNNER_TEMP}/nimblings-ci.XXXXXX")
+          trap 'rm -rf -- "$run_root"' EXIT
+          export TMPDIR="$run_root/tmp"
+          export XDG_DATA_HOME="$run_root/data"
+          # Keep Vite's browser fixture cache under its project root.
+          export NIMBLINGS_TEST_OUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/test-runs/$GITHUB_RUN_ID"
+          export NIMBLINGS_TEST_TIME_SCALE=3
+          mkdir -p "$TMPDIR" "$XDG_DATA_HOME"
+
+          bun run test:audit
+          bun run db:erd:verify
+          bun run test:erd
+          sh scripts/with-localhost-no-proxy.sh bun node_modules/@playwright/test/cli.js test \
+            --config src/test/tooling/config/playwright.config.ts --workers=1 productHostSmoke.e2e.ts \
+            -g 'persists Captain and Nimbling portraits'
+          sh scripts/with-localhost-no-proxy.sh bun run replay:run --scenario example-3-parallel-audit \
+            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --artifact-root "$run_root/replay"
+      - name: Show browser failure context
+        if: failure()
+        run: |
+          find artifacts/test-runs -name error-context.md -exec head -80 {} \; || true
       - name: Upload verified npm package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
