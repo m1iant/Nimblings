@@ -209,9 +209,9 @@ describe("Captain Agent model request", () => {
 		);
 		expect(NIMBLINGS_BASE_PROMPT_MANIFEST).toEqual({
 			prompt_id: "nimblings.base.instructions",
-			prompt_version: 33,
+			prompt_version: 35,
 			content_hash:
-				"2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+				"f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 			reference: {
 				commit: "7093e8c480715667a5a75b602fd8c9ca2cad1780",
 				path: "codex-rs/protocol/src/prompts/base_instructions/default.md",
@@ -229,8 +229,8 @@ describe("Captain Agent model request", () => {
 			"@scratch/",
 			"@run/out/",
 			"@run/in/",
-			"Use what is already in your context (history, summaries, tool results) before reading anything again",
-			"Read again only when something is missing, truncated or may have changed",
+			"Use what is already in your context (history, summaries, tool results, delegated agent results) before reading or running anything again",
+			"Read or re-check only when something is missing, truncated, contradictory or may have changed, or the user asks for a fresh check",
 			"Do not repeat a read that returned the same information",
 			"When something fails, read the actual error and fix its cause",
 			"Current project files: file.read, search.glob",
@@ -466,11 +466,11 @@ describe("Captain Agent model request", () => {
 			  ],
 			  "overlay_count": 1,
 			  "prompt_identity": {
-			    "content_hash": "2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+			    "content_hash": "f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 			    "prompt_id": "nimblings.base.instructions",
-			    "prompt_version": 33,
+			    "prompt_version": 35,
 			  },
-			  "prompt_identity_ref": "prompt:nimblings.base.instructions@33#sha256:2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+			  "prompt_identity_ref": "prompt:nimblings.base.instructions@35#sha256:f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 			  "request_keys": [
 			    "input",
 			    "limits",
@@ -487,7 +487,7 @@ describe("Captain Agent model request", () => {
 			      "schema_sha256": "12ed9447fbbb261381b19f521a226cefef9dd3f6250b42a14873a051886c18e7",
 			    },
 			    {
-			      "description": "Delegate a scoped task, with the context it needs and the result you expect. The target decides who works: omit it (or use target.kind: new) to start a new Nimbling (include a short single-line title of 2-6 words so it is recognizable in the sidebar while working), use target.kind: teammate to give the task to that Teammate, or target.kind: agent to continue an Agent you already started, keeping its identity. New ordinary Agents are not available. For a new Teammate role, first read teammate.list {view: icons}, choose the meaning that fits the role, and pass it as ui.icon_meaning to teammate.create before spawning target.kind: teammate; the program picks an avatar that no other Teammate uses. Reuse the saved icon for existing Teammates; change it intentionally with teammate.update. Nimbling images are assigned automatically by the program: never supply an icon or try to use a reserved Nimbling image for a Teammate. Use target to continue a known Agent instead of respawning pending work. Omit requested_ability_policy by default (the child inherits the allowed parent and Teammate abilities); supply it only to narrow scope, never to widen it, and then also say the limits in the prompt: they are checked when a call is made, and a Teammate is still shown its usual tools. If supplied, id is required; file allow accepts "*" or an array such as ["README.md","docs/**","*.md"], file deny accepts an array such as ["secrets/**"]; a bare "**" is invalid. A response that calls agent.spawn must contain only agent.spawn calls (one or several); do other tool work in a separate response. By default (mode "foreground") you wait until every Agent spawned in the foreground in that response has finished and its result is back, so foreground Agents run at the same time only when they are spawned in the same response: when several Agents must work at the same time and you only need all their results before you go on, spawn them together in one response with the default mode and every result comes back at once; put independent tasks in one response, and do reading or small work yourself, which is faster than waiting for a delegate. Use mode "background" when the user should hear from you before the result is back, when you have other work to do meanwhile, or when you will spawn more Agents in later responses (a foreground spawn holds you until it returns, so you can launch nothing else until then): the call returns at once, the Agent keeps working while you go on (also while you spawn more in later responses), and its result arrives later as a runtime notice. Background is available only to Captain and to a named Teammate in its own chat with no FlowRun running; either may start a new Nimbling, give a task to a Teammate, or continue an Agent it started (the same target rules as in the foreground). Everywhere else (inside a graph node, a Nimbling, a Teammate while a FlowRun is running) a background call is refused when it is made and nothing starts: use mode "foreground" (or omit it) and spawn independent tasks in the same response to run them at the same time. The batch is atomic: if any spawn is invalid, none starts; fix the reported arguments and resubmit the whole batch. A Teammate keeps one Conversation for the whole Session and works on one task at a time: a task for a busy Teammate waits behind its current work. A Teammate cannot take a task from itself, or from work it is itself waiting on (that would wait forever); do that part yourself.",
+			      "description": "Delegate an independent, end-to-end scoped task (child does not see your history: pass governing requirements, exclusive write scope—reserving shared index/router files for integration—concise path:line anchors, and required checks; send delta-only when continuing a Teammate; never paste whole files). Parallel execution: a response calling agent.spawn must contain ONLY agent.spawn calls (one or several; put other tools in a separate response) and the batch is atomic (if any call is invalid, none starts). Foreground (default) blocks until every foreground spawn in that response finishes. Whenever 2+ independent owners are ready outside a Graph (with no FlowRun active), ALWAYS pass mode "background" on the first N-1 agent.spawn calls (each returns immediately so the next starts right away instead of serializing) and pass mode "foreground" on the final independent owner (or mode "background" on all if you also have disjoint local work or owe an early reply, then proceed without polling or touching their files). Never block on a solo foreground spawn while another ready independent owner is unlaunched. Target selection: omit target (or target.kind: new) with a 2-6 word single-line title for a new Nimbling—reserved for independent multi-step deliverables, high-noise log/search funnels, or background sidecars (never microtasks or tightly coupled shared-state edits); use target.kind: teammate (ID from the Project Teammate catalog directly) for a substantial matching task decided before deep-reading target files, unless asked to do it directly or you already read the files with only a small fix left; use target.kind: agent to continue an Agent you already started. New ordinary Agents are not available. For a new Teammate role, first read teammate.list {view: icons}, choose the meaning that fits the role, and pass it as ui.icon_meaning to teammate.create before spawning target.kind: teammate; the program picks an avatar that no other Teammate uses. Reuse the saved icon for existing Teammates; change it intentionally with teammate.update. Nimbling images are assigned automatically by the program: never supply an icon or try to use a reserved Nimbling image for a Teammate. Omit requested_ability_policy by default (the child inherits the allowed parent and Teammate abilities); supply it only to narrow scope, never to widen it, and then also say the limits in the prompt: they are checked when a call is made, and a Teammate is still shown its usual tools. If supplied, id is required; file allow accepts "*" or an array such as ["README.md","docs/**","*.md"], file deny accepts an array such as ["secrets/**"]; a bare "**" is invalid. Background is available only to Captain and to a named Teammate in its own chat with no FlowRun running; either may start a new Nimbling, give a task to a Teammate, or continue an Agent it started (the same target rules as in the foreground). Everywhere else (inside a graph node, a Nimbling, a Teammate while a FlowRun is running) a background call is refused when it is made and nothing starts: use mode "foreground" (or omit it) and emit all independent tasks in the same response to run them concurrently. During an AINode task a Teammate cannot delegate to another Teammate with agent.spawn, even in the foreground. Do the work yourself or omit target to start a foreground Nimbling. A Teammate keeps one Conversation for the whole Session and works on one task at a time: a task for a busy Teammate waits behind its current work. A Teammate cannot take a task from itself, or from work it is itself waiting on (that would wait forever); do that part yourself.",
 			      "id": "tool:agent.spawn",
 			      "schema_sha256": "398f7f479950a3bb150bf37f88196a915c694e66736704acb135d6f97f408f67",
 			    },
@@ -617,7 +617,7 @@ describe("Captain Agent model request", () => {
 			      "schema_sha256": "0906eeab5f093ab88f3a84df8085c1e8d61fdf034f23478ad2b437e6d0290fec",
 			    },
 			    {
-			      "description": "List file-backed project Teammate definitions, IDs and saved ui icons. Set view: icons to read the built-in avatar meanings (src/teammateIcons/teammate-icons.json): each meaning with its avatars and the Teammate IDs already showing each one (used_by), plus reserved Nimbling images.",
+			      "description": "List file-backed project Teammate definitions with ID, name, description, tags and saved ui icons. Set view: icons to read the built-in avatar meanings (src/teammateIcons/teammate-icons.json): each meaning with its avatars and the Teammate IDs already showing each one (used_by), plus reserved Nimbling images.",
 			      "id": "tool:teammate.list",
 			      "schema_sha256": "0c4a2cf45ef02a5c9ff907ab467c13dce5279560f0e7150d37e0a6717ec848c3",
 			    },
@@ -692,11 +692,11 @@ describe("Captain Agent model request", () => {
 			  ],
 			  "overlay_count": 1,
 			  "prompt_identity": {
-			    "content_hash": "2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+			    "content_hash": "f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 			    "prompt_id": "nimblings.base.instructions",
-			    "prompt_version": 33,
+			    "prompt_version": 35,
 			  },
-			  "prompt_identity_ref": "prompt:nimblings.base.instructions@33#sha256:2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+			  "prompt_identity_ref": "prompt:nimblings.base.instructions@35#sha256:f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 			  "request_keys": [
 			    "input",
 			    "limits",

@@ -17,7 +17,7 @@ import {
 import { normalizedToolSpecHash } from "../../../../../tools/specMetadata";
 
 const EXPECTED_SPEC_HASH =
-	"9d53ce45aca01633bdace978bdaa1fa4042e663a907e78e4f4946e4517cf2a9a";
+	"1a05a2f8da1f388216d361cf3a26a681ea797fc1a05f5464685f99ad2351d9b2";
 const providerSchema = providerJsonSchemaPayload(
 	AGENT_SPAWN_TOOL_SPEC.input_schema,
 );

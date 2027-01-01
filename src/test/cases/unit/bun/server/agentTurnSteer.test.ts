@@ -13,18 +13,18 @@ import { createGraphFixtureBuilder } from "../../../../support";
 import { checkCaptainReminders } from "../../../../../server/runtime/reminderWatch";
 
 describe("Graph-external Teammate Guide admission and controls", () => {
-	it("rejects a grandchild Teammate whose node ancestor is above its immediate Teammate parent", async () => {
+	it("rejects a grandchild Agent whose node ancestor is above its immediate Teammate parent", async () => {
 		let reviewerId = "";
-		await withAsyncKeepWorld({ tag: "guide-recursive-node", teammates: [steerTeammate(), { ...steerTeammate(), id: "leaf", name: "Leaf" }], script: call => {
+		await withAsyncKeepWorld({ tag: "guide-recursive-node", teammates: [steerTeammate()], script: call => {
 			if (call.request.provenance.node_run_id && call.turnRequest === 1) return { tools: [{ tool_call_id: "review", tool_id: "tool:agent.spawn", arguments_json: { prompt: "REVIEW", target: { kind: "teammate", teammate_id: STEER_TEAMMATE } } }] };
-			if (call.actorId === reviewerId && call.turnRequest === 1) return { tools: [{ tool_call_id: "leaf", tool_id: "tool:agent.spawn", arguments_json: { prompt: "LEAF", target: { kind: "teammate", teammate_id: "leaf" } } }] };
+			if (call.actorId === reviewerId && call.turnRequest === 1) return { tools: [{ tool_call_id: "leaf", tool_id: "tool:agent.spawn", arguments_json: { prompt: "LEAF", target: { kind: "new" } } }] };
 			if (call.request.provenance.node_run_id) return { tools: [{ tool_call_id: "complete", tool_id: "tool:ai_node.complete", arguments_json: { text: "DONE" } }] };
 			return { text: "DONE" };
 		} }, async world => {
 			reviewerId = teammateOwner(world).actorId;
-			const saved = await world.saveGraph(createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: STEER_TEAMMATE }, { teammateId: "leaf" }] } }).start("start")
+			const saved = await world.saveGraph(createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: STEER_TEAMMATE }] } }).start("start")
 				.aiNode("node", { context_mode: "fresh", initial_prompt: "DELEGATE" }).end("end").edge("in", "start", "node").edge("out", "node", "end").build());
-			const held = world.model.holdRequest(call => call.actorId === world.teammates.get("leaf")!.actorId);
+			const held = world.model.holdRequest(call => !call.request.provenance.node_run_id && call.actorId !== reviewerId && call.actorId !== "actor_captain");
 			const started = await world.context.flowRunService.startGraphVersionRun({ ...saved, clientCommandId: "node-run", requestedBy: { actorId: "actor_captain" } });
 			const running = world.context.flowRuntimeService!.kick({ flowRunId: started.flowRunId! });
 			try {

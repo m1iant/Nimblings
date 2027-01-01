@@ -154,8 +154,8 @@ export async function captureVisibilityScene(sceneId: VisibilityScene, output: s
    await close(); db = await reopenTempSessionDb(db); phase = "current"; ordinals.clear(); context = open();
    await sendTeammate(reviewerOwner.conversation_id, "current-task", scene.prompt);
   } else if (scene.role === "node" || scene.parent === "node worker") {
-   const graph = createGraphFixtureBuilder({ contract: { variables: [], teammate_refs: [{ teammateId: "reviewer" }, { teammateId: "planner" }] } }).start("start")
-    .aiNode("worker", { context_mode: "fresh", initial_prompt: scene.prompt, teammate_ref: { teammateId: scene.role === "node" ? "reviewer" : "planner" } })
+   const graph = createGraphFixtureBuilder({ contract: { variables: [], teammate_refs: [{ teammateId: "reviewer" }] } }).start("start")
+    .aiNode("worker", { context_mode: "fresh", initial_prompt: scene.prompt, ...(scene.role === "node" ? { teammate_ref: { teammateId: "reviewer" } } : {}) })
     .end("end").edge("s", "start", "worker").edge("e", "worker", "end").build();
    await persistCompiledGraph(db, "refusal_graph", graph, { teammateResolver: { resolveTeammateRef: async ref => ({ ok: true, ref }) } });
    const run = await runGraphVersionCommand(context, { graphId: testGraphIdForVersion("refusal_graph"), graphVersionId: "refusal_graph", clientCommandId: "run-refusal-node", requestedBy: { actorId: "actor_captain" } });

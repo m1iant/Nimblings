@@ -72,6 +72,7 @@ export function buildStaticAINodeModelRequest(
 			input.sessionProjectRoot,
 			input.sessionProjectContextTitle,
 		),
+		...teammateCatalogItems(input.teammateCatalog),
 		...renderNodeTasks(input.nodeTasks),
 		...renderVisit(input.visit),
 		...renderRepairContext(input.repairContext),
@@ -127,6 +128,14 @@ function renderActorDefinition(
 		title: input?.title ?? "Role",
 		text: snapshotText(input?.text) ?? "No role text was supplied.",
 	});
+}
+
+/** A separate baseline item. Only the project block carries workspace recording spans. */
+export function teammateCatalogItems(text?: string): ModelInputItem[] {
+	return text ? [{
+		kind: "context", role_hint: "user", layer: "session_project_context",
+		title: "Project Teammate catalog", text, priority: 3.5, provenance: { component: "config" },
+	}] : [];
 }
 
 function renderSessionProjectContext(

@@ -38,7 +38,7 @@ named Teammate; an AINode without a Teammate behaves as the AINode column.
 | `search.glob`, `search.grep` | Yes | Yes | Yes | Yes |
 | `shell.exec` | Foreground and background | Foreground and background; limited while bound to a FlowRun | Foreground only | Foreground only |
 | `shell.stop`, `agent.stop` | Yes | Yes | Listed, refused | Listed, refused |
-| `agent.spawn` | Foreground and background | Foreground and background | Foreground only | No |
+| `agent.spawn` | Foreground and background | Foreground and background when no FlowRun is running | Foreground only. Bound nodes can start Nimblings. Unbound nodes can also delegate to bound Teammates | No |
 | `captain.reminder_set`, `captain.reminder_cancel` | Yes | Yes; setting is refused while bound to a non-terminal FlowRun | No | No |
 | `restart.resolve` | With an attached reopen report | With an attached report, for items it owns | Named Teammate only, same restrictions | No |
 | `introspection.overview`, `.graph`, `.flow`, `.query` | Yes; full `graph` schema | Yes; reduced schema | Yes | Yes |
@@ -55,6 +55,13 @@ named Teammate; an AINode without a Teammate behaves as the AINode column.
 
 Notes:
 
+- An unbound AINode can delegate in the foreground to a Teammate bound
+  to the same Graph, for example to resolve a dispute between parallel checks.
+  Once a named Teammate appears in the node's Turn chain, neither it nor its
+  descendants can delegate to another Teammate, even through an existing
+  Agent ID. The Teammate can do the work itself or omit `target` to start
+  a foreground Nimbling when allowed.
+- `teammate.list` returns IDs, names and saved UI icons, plus description and tags when present. The model receives a single-line description of up to 200 characters.
 - Captain and a Teammate outside a Graph have the same asynchronous abilities:
   background commands, background agents, reminders, `handback_seconds` on a
   foreground command, `agent.stop` and `shell.stop`. Graph nodes always work
@@ -92,6 +99,7 @@ case is not acceptable.
 | Situation | Code | The message tells the model |
 |---|---|---|
 | The role may never use this tool | `graph_tools_captain_only`, `teammate_tool_forbidden`, `agent_spawn_nimbling_parent_denied` | Who can do it, and to do the work itself or describe the needed change in its reply |
+| A node Turn chain with a named Teammate targets another Teammate | `teammate_spawn_forbidden_in_graph` | No child starts in the batch. Do the work directly or omit `target` for a foreground Nimbling. An unbound AINode can still delegate directly to a same-Graph Teammate |
 | The tool is not in this request | `tool_not_visible` | The nearest tool names from this request only |
 | Listed, but the place of execution forbids it | `tool_not_allowed_outside_node` | That it applies only inside a node visit |
 | Listed, but the delegating task or settings narrowed it | `tool_not_allowed_in_task` | Who handed over the task with fewer abilities; to finish with what is allowed or say what could not be done |

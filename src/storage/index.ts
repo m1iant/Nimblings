@@ -784,7 +784,7 @@ export {
  namedToolCallerAllowed, stopShellTargetAllowed,
  backgroundShellCallerDenialReason, backgroundSpawnCallerDenialReason,
  spawnTargetReservationDenial, spawnParentIsNimbling, readCaptainFlowRunAdmissionBlock,
- TEAMMATE_RESERVED_BY_FLOW, TEAMMATE_NOT_BOUND_TO_GRAPH,
+ TEAMMATE_RESERVED_BY_FLOW, TEAMMATE_NOT_BOUND_TO_GRAPH, TEAMMATE_SPAWN_FORBIDDEN_IN_GRAPH,
 } from "./sessions/runtimeAdmissionRules";
 export { readCallerFlowRunId, type RuntimeSpawnTarget } from "./sessions/runtimeCallerFacts";
 

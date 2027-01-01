@@ -10,6 +10,7 @@ import {
 } from "../../../../../model";
 import { FakeProviderAdapter } from "../../../../support/fakes/modelProviderFake";
 import {
+	createAINodeTurn,
 	createFlowRun,
 	createGraphWithSnapshot,
 	createNodeRun,
@@ -34,7 +35,7 @@ import { teammateDefinition, teammateRegistryFor } from "../../../../support/fix
 // Teammates that graph binds belong to the Flow. Someone outside the Flow (Captain, another Teammate) cannot hand them a
 // task with agent.spawn (wait or notify, single or batch): the call is refused inside the admission transaction, before
 // any child Turn or spawn record exists. A graph node can only hand tasks to Teammates its own graph binds.
-// Direct chat, the Flow's own nodes, ended Flows, unbound Teammates, anonymous Agents and Nimblings are not affected.
+// After a Teammate enters a node's delegation chain it cannot delegate to another Teammate.
 
 const RESERVED = "teammate_reserved_by_flow";
 const NOT_BOUND = "teammate_not_bound_to_graph";
@@ -73,11 +74,11 @@ function spawnCall(id: string, target: Target, mode: Mode = "foreground"): Model
 type Parent = { actorId: string; conversationId: string; turnId: string; surface: "captain_agent_tool_call" | "agent_tool_call" | "ai_node_tool_call" };
 type StatusInFlow = "queued" | "running" | "paused" | "waiting_input" | "waiting_agent" | "waiting_tool";
 
-/** A graph that binds `bound`; one AINode "work" runs as tester. */
-function graphBinding(bound: string[]) {
+/** A graph that binds `bound`; one AINode "work" runs as tester or an ordinary Actor. */
+function graphBinding(bound: string[], ordinary = false) {
 	return createGraphFixtureBuilder({ contract: { teammate_refs: bound.map((teammateId) => ({ teammateId: teammateId })) } })
 		.start("start")
-		.aiNode("work", { context_mode: "fresh", initial_prompt: "work", teammate_ref: { teammateId: "tester" } })
+		.aiNode("work", { context_mode: "fresh", initial_prompt: "work", ...(ordinary ? {} : { teammate_ref: { teammateId: "tester" } }) })
 		.end("end")
 		.edge("s_w", "start", "work")
 		.edge("w_e", "work", "end")
@@ -110,11 +111,11 @@ async function fixture(options: { beforeTeammateGet?: () => void | Promise<void>
 		teammateRegistry: registryWithHook,
 		teammateIdleRuntime: () => ({ heldProcessRefs: new Set<string>() }),
 	});
-	for (const [id, bound] of [["gv_tester", ["tester"]], ["gv_two", ["tester", "reviewer"]]] as const) {
+	for (const [id, bound] of [["gv_tester", ["tester"]], ["gv_two", ["tester", "reviewer"]], ["gv_ordinary", ["tester", "reviewer"]]] as const) {
 		createGraphWithSnapshot(db, {
 			graph_id: `graph_${id}`,
 			graph_snapshot_id: id,
-			graph_json: graphSnapshotDocument(graphBinding([...bound])),
+			graph_json: graphSnapshotDocument(graphBinding([...bound], id === "gv_ordinary")),
 		});
 	}
 	let flowCounter = 0;
@@ -157,11 +158,13 @@ async function fixture(options: { beforeTeammateGet?: () => void | Promise<void>
 		startTurn(db, `turn_${id}`, clock.tick());
 		return { actorId: owner.actor_id, conversationId: owner.conversation_id, turnId: `turn_${id}`, surface: nodeRunId ? "ai_node_tool_call" : "agent_tool_call" };
 	};
-	/** A visit of the Flow's node "work": the Turn of tester that belongs to it. */
-	const nodeParent = (flowRunId: string): Parent => {
+	/** A visit of the Flow's node "work": use an unbound caller only with gv_ordinary. */
+	const nodeParent = (flowRunId: string, ordinary = false): Parent => {
 		const nodeRun = createNodeRun(db, { flow_run_id: flowRunId, graph_node_id: "work", status: "ready", created_at: clock.tick() });
 		startNodeRun(db, nodeRun.node_run_id, clock.tick());
-		return teammateParent("tester", nodeRun.node_run_id);
+		if (!ordinary) return teammateParent("tester", nodeRun.node_run_id);
+		const turn = createAINodeTurn(db, { node_run_id: nodeRun.node_run_id, parent_actor_id: "actor_captain", prompt: "work", created_at: clock.tick() });
+		return { actorId: turn.actor_id!, conversationId: turn.conversation_id, turnId: turn.turn_id, surface: "ai_node_tool_call" };
 	};
 	let callCounter = 0;
 	/** The Model response that holds the spawn calls, then the real ToolInvocation of each (a batch when there are several). */
@@ -383,8 +386,8 @@ describe("Flow period: bound Teammates belong to the Flow", () => {
 	it.each(["single", "batch"] as const)("a graph node can only hand work to a Teammate its own graph binds (%s)", async (shape) => {
 		const env = await fixture();
 		try {
-			const flowRunId = env.openFlow("gv_two", "running");
-			const node = env.nodeParent(flowRunId);
+			const flowRunId = env.openFlow("gv_ordinary", "running");
+			const node = env.nodeParent(flowRunId, true);
 			const before = counts(env.db);
 			const calls = shape === "single"
 				? [spawnCall("node_unbound", { kind: "teammate", teammate_id: "other" })]
@@ -398,12 +401,60 @@ describe("Flow period: bound Teammates belong to the Flow", () => {
 		}
 	});
 
-	it.each([
-		["a Teammate its graph binds", spawnCall("nb1", { kind: "teammate", teammate_id: "reviewer" })],
-		["a Nimbling", spawnCall("nb2", { kind: "new" })],
-	])("lets a graph node hand work to %s", async (ignoredName, call) => {
-		const [result] = await spawnInFreshSession(() => undefined, [call], "node");
+	it("lets a Teammate node start a foreground Nimbling", async () => {
+		const [result] = await spawnInFreshSession(() => undefined, [spawnCall("nb2", { kind: "new" })], "node");
 		expect(result).toMatchObject({ ok: true });
+	});
+
+	it.each(["teammate", "agent", "batch", "self", "self_actor"] as const)("checks named node delegation before starting any children (%s)", async (shape) => {
+		const env = await fixture();
+		try {
+			const node = env.nodeParent(env.openFlow("gv_two"));
+			const id = shape.startsWith("self") ? "tester" : "reviewer";
+			const target: Target = shape === "agent" || shape === "self_actor"
+				? { kind: "agent", actor_id: ensureTeammateConversation(env.db, { teammate_id: id, created_at: env.clock.tick() }).actor_id }
+				: { kind: "teammate", teammate_id: id };
+			const calls = [spawnCall("named", target)];
+			if (shape === "batch") calls.push(spawnCall("nimbling", { kind: "new" }));
+			const before = counts(env.db);
+			const refused = (await env.spawn(node, calls)).map(refusal);
+			expect(refused).toHaveLength(calls.length);
+			expect(refused.map(r => r.code)).toContain(id === "tester" ? "agent_spawn_teammate_self" : "teammate_spawn_forbidden_in_graph");
+			expect(counts(env.db)).toEqual(before);
+		} finally {
+			await stop(env);
+		}
+	});
+
+	it("allows an ordinary node's first delegation but refuses the delegated Teammate's second hop", async () => {
+		const env = await fixture();
+		try {
+			const node = env.nodeParent(env.openFlow("gv_ordinary"), true);
+			const [first] = await env.spawn(node, [spawnCall("first", { kind: "teammate", teammate_id: "tester" })]);
+			expect(first).toMatchObject({ ok: true });
+			const child = env.db.sqlite.prepare("SELECT actor_id, conversation_id, turn_id, status FROM turns WHERE parent_turn_id=?").get(node.turnId) as {
+				actor_id: string; conversation_id: string; turn_id: string; status: string;
+			};
+			if (child.status === "queued") startTurn(env.db, child.turn_id, env.clock.tick());
+			const before = counts(env.db);
+			const [second] = await env.spawn({ actorId: child.actor_id, conversationId: child.conversation_id, turnId: child.turn_id, surface: "agent_tool_call" },
+				[spawnCall("second", { kind: "teammate", teammate_id: "reviewer" })]);
+			expect(refusal(second).code).toBe("teammate_spawn_forbidden_in_graph");
+			expect(counts(env.db)).toEqual(before);
+		} finally {
+			await stop(env);
+		}
+	});
+
+	it("allows a chat Teammate to delegate to a free peer during an unrelated Flow", async () => {
+		const env = await fixture();
+		try {
+			env.openFlow("gv_tester");
+			const [result] = await env.spawn(env.teammateParent("other"), [spawnCall("peer", { kind: "teammate", teammate_id: "reviewer" })]);
+			expect(result).toMatchObject({ ok: true });
+		} finally {
+			await stop(env);
+		}
 	});
 });
 

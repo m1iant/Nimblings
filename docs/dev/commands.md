@@ -115,6 +115,7 @@ Without a script:
 | `src/test/tooling/promptEvaluation/` | Prompt comparison experiments; see its README | **Yes** |
 | `src/test/tooling/turnRuntime/requestCaptureRunner.ts` | Captures turn requests for before/after comparison; see its README | No |
 | `scripts/usage-report.py` | Read-only token usage statistics. Run it with a Python built for the machine's native architecture | No |
+| `scripts/delegation-report.ts` | Read-only Tier-1 delegation telemetry from a Session SQLite DB (parallel overlap, write conflicts, overlap reads, handoff compression, `--compare` A/B speedup/token ratios); see [delegation prompt evaluation](delegation-prompt-evaluation.md) | No |
 | `scripts/with-localhost-no-proxy.sh` | Runs a command with proxies disabled for local addresses | — |
 
 ## Keeping this page true

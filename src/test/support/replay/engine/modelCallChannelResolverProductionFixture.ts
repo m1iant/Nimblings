@@ -1782,7 +1782,7 @@ async function createProductionResolverFixture(
 	const { captainCall, captainGraphToolCall } = captainGraph;
 	const { effectivePolicy: parentPolicy } = await appendGraphRuntimeTurn(db, {
 		actorId: HOST_GRAPH_ACTOR_ID,
-		teammateId: HOST_TEAMMATE_ID,
+		parentActorId: CAPTAIN_ACTOR_ID,
 		conversationId: PARENT_GRAPH_CONVERSATION_ID,
 		graphVersionId: PARENT_GRAPH_VERSION_ID,
 		flowRunId: PARENT_FLOW_RUN_ID,
@@ -2757,6 +2757,7 @@ async function appendGraphRuntimeTurn(
 	db: SessionDbHandle,
 	input: {
 		actorId?: string;
+		parentActorId?: string;
 		teammateId?: string;
 		conversationId: string;
 		graphVersionId: string;
@@ -2792,9 +2793,10 @@ async function appendGraphRuntimeTurn(
 		status: "ready",
 		created_at: nodeCreatedAt,
 	});
-	if ((input.actorId === undefined) !== (input.teammateId === undefined)) {
+	if ((input.teammateId && input.parentActorId) ||
+		Boolean(input.actorId) !== Boolean(input.teammateId || input.parentActorId)) {
 		throw new Error(
-			"A Teammate Graph fixture requires both actorId and teammateId.",
+			"An explicit Graph actor requires exactly one owner binding, teammateId or parentActorId.",
 		);
 	}
 	await appendProductionPolicyEvaluation(db, {
@@ -2824,6 +2826,7 @@ async function appendGraphRuntimeTurn(
 		conversation_id: input.conversationId,
 		input_item_id: "item_" + input.turnId,
 		turn_id: input.turnId,
+		...(input.parentActorId ? { actor_id: input.actorId, parent_actor_id: input.parentActorId } : {}),
 		...(input.teammateId
 			? {
 					teammate_id: input.teammateId,
@@ -3234,11 +3237,7 @@ function scenarioWithDeclaredRoutes(
 	inputState: "authoring",
 ): LoadedScenarioInput {
 	return parseScenario(toolCallIds, inputState, [
-		{
-			...graphChannel("spawn-parent", "host", PARENT_GRAPH_NODE_ID),
-			expected_actor_kind: "teammate",
-			expected_teammate_id: HOST_TEAMMATE_ID,
-		},
+		graphChannel("spawn-parent", "captain", PARENT_GRAPH_NODE_ID),
 		spawnChannel("child-a", "child-a", productionSpawnIds.childA.toolCallId),
 		spawnChannel("child-b", "child-b", productionSpawnIds.childB.toolCallId),
 		spawnChannel(
@@ -3444,11 +3443,7 @@ function scenarioWithoutSpawnedRoutes(
 	inputState: "authoring" | "strict_ready",
 ): LoadedScenarioInput {
 	return parseScenario(toolCallIds, inputState, [
-		{
-			...graphChannel("spawn-parent", "host", PARENT_GRAPH_NODE_ID),
-			expected_actor_kind: "teammate",
-			expected_teammate_id: HOST_TEAMMATE_ID,
-		},
+		graphChannel("spawn-parent", "captain", PARENT_GRAPH_NODE_ID),
 	]);
 }
 
@@ -3488,13 +3483,6 @@ function parseScenario(
 			actor_key: "reviewer",
 			expected_kind: "teammate",
 			teammate_id: REVIEWER_TEAMMATE_ID,
-		});
-	}
-	if (actorKeys.has("host")) {
-		actors.push({
-			actor_key: "host",
-			expected_kind: "teammate",
-			teammate_id: HOST_TEAMMATE_ID,
 		});
 	}
 	const entries = [
@@ -3729,7 +3717,6 @@ function scenarioDraftGraph(extraBoundTeammateIds: readonly string[] = []) {
 			{
 				graph_node_id: PARENT_GRAPH_NODE_ID,
 				kind: "AINode",
-				teammate_ref: { teammateId: HOST_TEAMMATE_ID },
 				config: {
 					initial_prompt: "Resolve exact production runtime lineage.",
 					context_mode: "fresh",

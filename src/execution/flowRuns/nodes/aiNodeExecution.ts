@@ -14,6 +14,7 @@ import { readFlowRunContinuationSourceSync, readInheritedNodeRunFactsSync, readP
 import { prepareAINodeModelRequest, readConversationResultHandoffs } from "./aiNodeModelHistory";
 import { readUnsettledToolCalls } from "../../agents/unsettledToolCalls";
 import type { ToolResultFollowupSnapshot } from "../../../modelContext";
+import { canListTeammatePeers, readTurnTeammateCatalog } from "../../context/teammateCatalog";
 import { baselineContextVersions, rebaseTurnContext, settleTurnContext } from "../../context/conversationContext";
 import { AI_NODE_NO_MESSAGE_TEXT, NODE_TASKS_PROMPT } from "../../../prompts";
 import {
@@ -583,6 +584,12 @@ export async function executeAINode(
 					now: input.now,
 				})
 			: undefined;
+		const peerOwnerId = teammate?.id;
+		const listsPeers = peerOwnerId !== undefined && canListTeammatePeers(teammateToolListPolicy ?? teammateEffectivePolicy);
+		const teammateCatalog = listsPeers
+			? await readTurnTeammateCatalog(input.db, turn.conversation_id, executingTurnId,
+				() => lane?.listProjectTeammates?.(), peerOwnerId)
+			: undefined;
 		const runtimeLimits = aiNodeRuntimeLimits(
 			input.runtimeLimits,
 			teammate?.maxTurns,
@@ -720,6 +727,8 @@ export async function executeAINode(
 					},
 					...(continuesVisit ? { continuesVisit } : {}),
 					readResultHandoffs: () => readConversationResultHandoffs(input.db, executingTurnId),
+					teammateCatalog,
+					listsTeammatePeers: listsPeers,
 					settleTurnContext: (current) => settleTurnContext(input.db, { conversationId: turn.conversation_id, turnId: executingTurnId, current }),
 					readContextBaseline: () => baselineContextVersions(input.db, turn.conversation_id),
 					...continuedFromForFirstTurn(input.db, input.flowRunId, turn.conversation_id, executingTurnId),

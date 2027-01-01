@@ -32,7 +32,7 @@ type CaptainTurnService
 } from "../../turnLoop";
 import { type JsonObject, type JsonValue, materializeUserVisibleRuntimeText } from "../../core";
 import type { ModelInputContentPart } from "../../core";
-import { baselineContextVersions, deliverTurnNotices, deliverRuntimeNoticesForTurn, readToolResultFollowups, rebaseTurnContext, receivedContextChanges, settleTurnContext } from "../../execution";
+import { readTurnTeammateCatalog, baselineContextVersions, deliverTurnNotices, deliverRuntimeNoticesForTurn, readToolResultFollowups, rebaseTurnContext, receivedContextChanges, settleTurnContext } from "../../execution";
 import { turnScratchScopeKey } from "../../tools";
 import { ExecutionIntentionalYieldError, isExecutionIntentionalYieldError, SESSION_RUNTIME_CLOSING_MESSAGE } from "../../execution";
 import { isDurableModelCallIntentionalYieldError, modelFinalText, ModelEmptyResponseError } from "../../model";
@@ -416,6 +416,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 	private runtimeLimits!: ReturnType<typeof resolveCaptainRuntimeLimits>;
 	private refreshCaptainBudget!: () => void;
 	private fileSystem!: { defaultCwd: string };
+	private currentTeammateCatalog?: string;
 	private currentProjectContext!: Awaited<ReturnType<NonNullable<CaptainTurnService["resolveProjectContext"]>>>;
 	private projectContextTokens!: () => number;
 	private projectContextTokensByCall!: Map<string, number>;
@@ -610,13 +611,22 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 		// message at the start of the Turn that first sees it (flow/conversation-context), so the cached prefix survives.
 		const resolvedProjectContext = (yield* wait((this.captainAgentService.resolveProjectContext?.({ ...this.requestInput, modelCallId: this.baseModelCallId } as never) ?? Promise.resolve(undefined))));
 		if (this.modelCallCount === 0 && !this.durableResponse) {
+			const registry = input.input.context.teammateRegistry;
+			const currentCatalog = yield* wait(readTurnTeammateCatalog(
+				input.input.context.db, this.conversationId, this.captainTurnId,
+				() => registry?.list?.(this.requestInput.projectRoot),
+			));
 			// Graph revisions the user saved on the Graph page since Captain last heard join the same context update.
 			const graphNotices = (yield* wait(untoldGraphWebEdits(input.input.context, { conversationId: this.conversationId, turnId: this.captainTurnId })));
 			settleTurnContext(input.input.context.db, {
-				conversationId: this.conversationId, turnId: this.captainTurnId, current: resolvedProjectContext?.text !== undefined ? { project: resolvedProjectContext.text } : {},
+				conversationId: this.conversationId, turnId: this.captainTurnId, current: {
+					...(resolvedProjectContext?.text !== undefined ? { project: resolvedProjectContext.text } : {}),
+					...(currentCatalog !== undefined ? { teammates: currentCatalog } : {}),
+				},
 				...(graphNotices ? { graphNotices } : {}),
 			});
 		}
+		const baselineTeammateCatalog = () => baselineContextVersions(input.input.context.db, this.conversationId)?.teammates;
 		const baselineProjectContext = () => {
 			const baseline = baselineContextVersions(input.input.context.db, this.conversationId);
 			if (!baseline) return resolvedProjectContext;
@@ -629,10 +639,11 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 				.filter((change) => lineage.has(change.turn_id)).map(captainContextChangeItem);
 		};
 		this.currentProjectContext = baselineProjectContext();
+		this.currentTeammateCatalog = baselineTeammateCatalog();
 		this.requestInput.contextChanges = turnContextChanges();
 		const probeRequest = () => buildCaptainModelRequest(
 			{ model: this.captainAgentService.model, limits: modelLimits },
-			{ ...this.requestInput, history: [], tools: probeToolSet.modelTools, skillCandidates: probeToolSet.skillCandidates, projectContext: this.currentProjectContext },
+			{ ...this.requestInput, history: [], tools: probeToolSet.modelTools, skillCandidates: probeToolSet.skillCandidates, teammateCatalog: this.currentTeammateCatalog, projectContext: this.currentProjectContext },
 		);
 		// The project instructions as the request carries them; the same estimator records them beside every call's usage.
 		const { imageMissing } = createSessionImageResolver(input.input.context.db);
@@ -659,7 +670,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 			const built = buildCaptainModelRequest(
 				{ model: this.captainAgentService.model, limits: modelLimits },
 				{
-					...this.requestInput, tools: probeToolSet.modelTools, skillCandidates: probeToolSet.skillCandidates, projectContext: this.currentProjectContext,
+					...this.requestInput, tools: probeToolSet.modelTools, skillCandidates: probeToolSet.skillCandidates, teammateCatalog: this.currentTeammateCatalog, projectContext: this.currentProjectContext,
 					toolResultFollowups: this.toolResultFollowups, continuationHistory: this.currentContinuationHistory(pending),
 					steerSelection: { turn_id: this.captainTurnId, command_ids: pending.map((item) => item.command.command_id), input_item_ids: pending.map(item => item.input_item_id) },
 					contextRequiredItemIds: [...pending.map((item) => item.input_item_id), ...readRuntimeNoticeCorrectionItemIdsSync(input.input.context.db, this.captainTurnId)],
@@ -701,7 +712,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 		/** What the next work request (and a compaction built from it) is made of. */
 		const workInput = (toolSet: CaptainToolSet, pending: ReturnType<typeof readPendingTurnSteersSync>, modelCallId: string) => ({
 			...this.requestInput,
-			projectContext: this.currentProjectContext,
+			teammateCatalog: this.currentTeammateCatalog, projectContext: this.currentProjectContext,
 			contextCalibration,
 			contextRequiredItemIds: [...pending.map((item) => item.input_item_id), ...readRuntimeNoticeCorrectionItemIdsSync(input.input.context.db, this.captainTurnId)],
 			steerSelection: { turn_id: this.captainTurnId, command_ids: pending.map((item) => item.command.command_id), input_item_ids: pending.map(item => item.input_item_id) },
@@ -783,6 +794,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 				created_at: authority.now?.(),
 			}), () => { rebaseTurnContext(db, { conversationId: this.conversationId, turnId: this.captainTurnId }); });
 			this.currentProjectContext = baselineProjectContext();
+			this.currentTeammateCatalog = baselineTeammateCatalog();
 			this.requestInput.contextChanges = turnContextChanges();
 			this.requestInput.history = readRequestHistory();
 			return { kind: "compacted" };
@@ -903,7 +915,7 @@ class CaptainTurnOwner implements ModelTurnLoopOwner<CaptainUserMessageServiceRe
 								const pending = readPendingTurnSteersSync(input.input.context.db,this.captainTurnId);
 								return {
 									history: this.requestInput.history,
-									projectContext: this.currentProjectContext,
+									teammateCatalog: this.currentTeammateCatalog, projectContext: this.currentProjectContext,
 									continuationHistory: this.currentContinuationHistory(pending),
 								steerSelection: {turn_id:this.captainTurnId,command_ids:pending.map(item => item.command.command_id),input_item_ids:pending.map(item => item.input_item_id)},
 									contextRequiredItemIds: [...pending.map(item => item.input_item_id), ...readRuntimeNoticeCorrectionItemIdsSync(input.input.context.db, this.captainTurnId)],

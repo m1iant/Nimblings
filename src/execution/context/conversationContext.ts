@@ -14,7 +14,7 @@ import {
 } from "../../storage";
 
 /**
- * The project instructions and Teammate definition a conversation was given stay where they were sent: the
+ * The project instructions, catalog and Teammate definition a conversation was given stay where they were sent: the
  * request keeps opening with the baseline versions, and a change made later reaches the model as one message
  * at the start of the next Turn, so the cached prefix survives an edit. A compaction starts a new baseline
  * with the versions the model has by then; a new conversation starts with the current files.
@@ -22,11 +22,12 @@ import {
 
 const SUBJECTS: Record<keyof ContextVersions, string> = {
 	project: "The project instructions",
+	teammates: "The project Teammate catalog",
 	definition: "Your Teammate definition",
 };
 
 /** The versions the model has now: the baseline with every later change it actually received applied. */
-function effectiveContextVersions(db: StorageReader, conversationId: string, currentTurnId?: string): ContextVersions | undefined {
+export function effectiveContextVersions(db: StorageReader, conversationId: string, currentTurnId?: string): ContextVersions | undefined {
 	const baseline = readContextBaseline(db, conversationId);
 	if (!baseline) return undefined;
 	return receivedChanges(db, conversationId, baseline.ordinal, currentTurnId).at(-1)?.versions ?? baseline.versions;
@@ -55,7 +56,7 @@ export function baselineContextVersions(db: StorageReader, conversationId: strin
 
 /**
  * At the first model call of a Turn. A conversation without a baseline takes the current versions as one; an
- * existing one whose project instructions or definition differ from what the model has gets one change message
+ * existing one whose instructions, catalog or definition differ from what the model has gets one change message
  * for this Turn. A Turn settles once: a change made while it runs waits for the next Turn. Graph revisions a person
  * saved on the Graph page (graphNotices) go into the same message, which records their Snapshots as told.
  */

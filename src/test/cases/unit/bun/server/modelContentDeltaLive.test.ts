@@ -293,7 +293,7 @@ describe("server live model content_delta composition", () => {
 		const db = await openTempSessionDb("session_app_server");
 		const graphVersionId = "graph_version_teammate_http_live";
 		const graph = createGraphFixtureBuilder({
-			contract: { teammate_refs: [{ teammateId: "reviewer" }, { teammateId: "child" }] },
+			contract: { teammate_refs: [{ teammateId: "reviewer" }] },
 		})
 			.start("start")
 			.aiNode("parent", {
@@ -344,7 +344,6 @@ describe("server live model content_delta composition", () => {
 			model: { provider_id: fake.id, model_id: "deterministic" },
 			teammateRegistry: createInMemoryTeammateRegistry([
 				teammateDefinition("reviewer", "Reviewer live fixture"),
-				teammateDefinition("child", "Child live fixture"),
 			]).registry,
 			adapter: {
 				id: fake.id,
@@ -384,7 +383,7 @@ describe("server live model content_delta composition", () => {
 							arguments_json: spawn
 								? {
 										prompt: "Inspect the handoff.",
-										target: { kind: "teammate", teammate_id: "child" },
+										target: { kind: "new" },
 									}
 								: { text: `${key} complete` },
 						},

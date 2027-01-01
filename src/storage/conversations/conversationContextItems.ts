@@ -26,7 +26,7 @@ export const HOSTED_SEARCH_KIND = "hostedSearch";
 export type StoredNodeTasks = { item_id: string; title: string; text: string };
 
 /** The texts a conversation's requests are built from; an absent field is one this conversation has none of. */
-export type ContextVersions = { project?: string; definition?: string };
+export type ContextVersions = { project?: string; definition?: string; teammates?: string };
 
 export type StoredContextBaseline = { item_id: string; ordinal: number; versions: ContextVersions };
 
@@ -157,14 +157,16 @@ function latest(db: StorageReader, conversationId: string, kind: string) {
 function versionsBody(versions: ContextVersions): Record<string, JsonValue> {
 	return {
 		...(versions.project !== undefined ? { project: versions.project } : {}),
+		...(versions.teammates !== undefined ? { teammates: versions.teammates } : {}),
 		...(versions.definition !== undefined ? { definition: versions.definition } : {}),
 	};
 }
 
 function parseVersions(jsonBody: string): ContextVersions {
-	const body = JSON.parse(jsonBody) as { project?: unknown; definition?: unknown };
+	const body = JSON.parse(jsonBody) as { project?: unknown; definition?: unknown; teammates?: unknown };
 	return {
 		...(typeof body.project === "string" ? { project: body.project } : {}),
+		...(typeof body.teammates === "string" ? { teammates: body.teammates } : {}),
 		...(typeof body.definition === "string" ? { definition: body.definition } : {}),
 	};
 }

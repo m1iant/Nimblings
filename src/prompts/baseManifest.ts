@@ -1,8 +1,8 @@
 export const NIMBLINGS_BASE_PROMPT_MANIFEST = Object.freeze({
 	prompt_id: "nimblings.base.instructions",
-	prompt_version: 33,
+	prompt_version: 35,
 	content_hash:
-		"2aafd13dbffa991260a3039df0ffb832dc39da390f721ba3cf83f9278a54e96a",
+		"f6417ecc2dc0c8e5829494e82cf9a2da705fcef979b513e1a227986f0549e431",
 	reference: Object.freeze({
 		commit: "7093e8c480715667a5a75b602fd8c9ca2cad1780",
 		path: "codex-rs/protocol/src/prompts/base_instructions/default.md",

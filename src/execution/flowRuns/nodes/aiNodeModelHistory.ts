@@ -166,7 +166,7 @@ function withStoredNodeTasks(input: ModelInputItem[], stored: { title: string; t
 	if (!stored) return input;
 	const at = input.findIndex((item) => item.layer === "node_tasks");
 	if (at >= 0) return input.map((item, index) => index === at ? { ...item, title: stored.title, text: stored.text } : item);
-	const after = input.findIndex((item) => item.layer === "session_project_context");
+	const after = input.findLastIndex((item) => item.layer === "session_project_context");
 	const block: ModelInputItem = { kind: "context", role_hint: "user", layer: "node_tasks", title: stored.title, text: stored.text, priority: 4, provenance: { component: "storage" } };
 	return [...input.slice(0, after + 1), block, ...input.slice(after + 1)];
 }

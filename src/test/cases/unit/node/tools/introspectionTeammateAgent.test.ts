@@ -150,21 +150,27 @@ describe("tools invocation service: introspection teammate and agent tools", () 
 						return { allowed: true };
 					},
 					list(input) {
+						const teammates: JsonValue[] = [
+							{
+								id: "developer",
+								name: "Developer",
+								definitionHash: "hash_developer",
+								prompt: "full-teammate-prompt-sentinel",
+								description: "  Code\n  review\t" + "x".repeat(200),
+								tags: [" review ", "", "  ", null, 5, "tests"],
+							},
+							{ id: "empty", description: "   ", tags: [""] },
+							{ id: "missing" },
+						];
 						return {
 							ok: true,
-							summary: "Loaded 1 Teammate definition.",
+							summary: "Loaded 3 Teammate definitions.",
 							structured: {
 								kind: "teammate.list",
 								...(input.project_root
 									? { project_root: input.project_root }
 									: {}),
-								teammates: [
-									{
-										id: "developer",
-										name: "Developer",
-										definitionHash: "hash_developer",
-									},
-								],
+								teammates,
 							},
 						};
 					},
@@ -182,20 +188,22 @@ describe("tools invocation service: introspection teammate and agent tools", () 
 			provenance: { actor_id: "actor_captain" },
 		});
 
-		expect(result.result).toMatchObject({
-			ok: true,
-			structured: {
-				kind: "teammate.list",
-				total_count: 1,
-				truncated: false,
-				teammates: [
-					{
-						teammate_id: "developer",
-						name: "Developer",
-						status: "active",
-					},
-				],
-			},
+		expect(result.result.ok).toBe(true);
+		expect(result.result.structured).toStrictEqual({
+			kind: "teammate.list",
+			total_count: 3,
+			truncated: false,
+			teammates: [
+				{
+					teammate_id: "developer",
+					name: "Developer",
+					status: "active",
+					description: "Code review " + "x".repeat(187) + "…",
+					tags: ["review", "tests"],
+				},
+				{ teammate_id: "empty", name: "empty", status: "active" },
+				{ teammate_id: "missing", name: "missing", status: "active" },
+			],
 		});
 		expect(result.result.structured).not.toHaveProperty("snapshot_event_seq");
 		expect(JSON.stringify(result.result)).not.toContain(

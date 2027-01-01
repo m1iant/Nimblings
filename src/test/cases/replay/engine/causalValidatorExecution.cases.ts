@@ -1011,7 +1011,6 @@ describe("REPLAY-002 behavioral causal validator", () => {
 					input_item_id: item.item_id,
 					actor_id: graph.actorId,
 					node_run_id: continuedNodeRunId,
-					execution_teammate_id: "resolver-host",
 					created_at: "2099-07-17T05:13:03.000Z",
 				});
 			});

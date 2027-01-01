@@ -32,7 +32,7 @@ or its [editable source](../nimblings-database-design-current.drawio).
 |---|---|
 | Graph compilation, scheduling, variables, queues or FlowRun controls | [Runtime design](../runtime-design.md) |
 | Background work, notices, Interrupt, Stop or reopening | [Async runtime](async-runtime.md) |
-| What an agent sees or can call | [Prompt context](../prompt-context-matrix.md), [prompt sources](../../src/prompts/README.md), [tools](tools.md), [introspection](../introspection.md) |
+| What an agent sees or can call | [Prompt context](../prompt-context-matrix.md), [prompt sources](../../src/prompts/README.md), [delegation prompt evaluation](delegation-prompt-evaluation.md), [tools](tools.md), [introspection](../introspection.md) |
 | Object names and ownership across subsystems | [Terminology](../terminology.md) |
 | A page, the canvas or a tool result row | [WebUI](../webui-layout-and-interaction.md), [Graph visualizer](../graph-canvas.md), [tool display](../ui-components/tool-display.md), [avatars](../../src/webUI/assets/teammateAvatars/README.md) |
 | Configuration, providers, images or MCP | [Settings and image APIs](../settings-and-image-apis.md) |

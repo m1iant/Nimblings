@@ -25,6 +25,22 @@ export function readCallerFlowRunId(source: { sqlite: SessionDbHandle["sqlite"] 
 		.get(turnId) as { flow_run_id: string } | null | undefined;
 	return row?.flow_run_id;
 }
+/** Include the caller and every delegating Turn, even when only the root has a node_run_id. */
+export function readGraphTeammateSpawnCallerFacts(source: RuntimeFactSource, turnId: string | undefined) {
+	if (!turnId) return undefined;
+	return source.sqlite.prepare(`${TURN_CHAIN_SQL}
+		SELECT COUNT(chain.node_run_id) AS in_node,
+		       COUNT(actor.teammate_id) AS teammate_in_chain,
+		       MAX(CASE WHEN chain.turn_id = ? THEN actor.teammate_id END) AS caller_teammate_id
+		FROM chain
+		JOIN turns t ON t.turn_id = chain.turn_id
+		JOIN conversations c ON c.conversation_id = t.conversation_id
+		LEFT JOIN actors actor ON actor.actor_id = COALESCE(t.actor_id, c.owner_actor_id)
+			AND actor.actor_kind = 'teammate'
+		HAVING COUNT(*) > 0
+	`).get(turnId, turnId) as { in_node: number; teammate_in_chain: number; caller_teammate_id: string | null } | null;
+}
+
 export function readBackgroundCallerTurnFacts(db: RuntimeFactSource, turnId: string | undefined) {
 	return turnId
 		? (db.sqlite.prepare(`${TURN_CHAIN_SQL}

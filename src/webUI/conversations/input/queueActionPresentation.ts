@@ -41,6 +41,7 @@ const UNAVAILABLE_TEXT: Readonly<Record<string, string>> = {
  conversation_stale: "This conversation is no longer available. Refresh the page.",
  ainode_target_stale: "This node's task changed. Refresh the conversation before sending.",
  teammate_reserved_by_flow: "This Teammate is working in a FlowRun. Open its current task to continue.",
+ teammate_spawn_forbidden_in_graph: "A Teammate in this Graph cannot delegate to another Teammate. Complete the task in the current node.",
  teammate_not_bound_to_graph: "This Teammate is not assigned to this Graph. Refresh the current task.",
 };
 

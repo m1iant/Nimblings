@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_sha256": "508d527cf199cef7a84c43938b9724b48642fecf0e15cb2a540acc2d8f41037f",
+  "input_sha256": "3175355a77f53ff43fce5b32ac81ee6378fc4ef3d7a5b06448f363b20a631731",
   "captain_user_turns": [
     {
       "source_action_id": "captain-turn-01",

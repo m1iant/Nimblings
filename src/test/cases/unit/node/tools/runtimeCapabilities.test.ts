@@ -221,6 +221,7 @@ describe("model-correctable atomic spawn admission", () => {
 		"agent_spawn_notify_unavailable",
 		"teammate_reserved_by_flow",
 		"teammate_not_bound_to_graph",
+		"teammate_spawn_forbidden_in_graph",
 		"agent_spawn_teammate_budget",
 	])("returns %s to both calls and leaves the caller able to continue", async (code) => {
 		const persistence = createInMemoryToolInvocationPersistence();

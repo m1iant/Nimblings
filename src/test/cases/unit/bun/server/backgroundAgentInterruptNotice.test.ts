@@ -16,7 +16,7 @@ import { teammateDefinition } from "../../../../support/fixtures/execution/flowR
 
 const until = (condition: () => boolean | Promise<boolean>, label: string) => waitUntil(condition, label, { timeoutMs: 15_000 });
 const spawn: ModelToolCall = { tool_call_id: "delegate", tool_id: "tool:agent.spawn", arguments_json: { prompt: "CHILD-JOB", mode: "background" } };
-const isChild = (call: KeepRequest) => keepRequestText(call).includes("CHILD-JOB") && call.turnRequest === 1 && !keepRequestText(call).includes("delegate");
+const isChild = (call: KeepRequest) => keepRequestText(call).includes("CHILD-JOB") && call.turnRequest === 1 && !keepRequestText(call).includes("delegate the job");
 const USER_TAIL = "Its work may be partly done. Check what it changed before relying on it. Nothing more will come from this spawn. The user stopped it, so whether to run it again is for the user to say.";
 
 function spawnFacts(world: AsyncKeepWorld) {

@@ -47,6 +47,11 @@ describe("REPLAY-002 production ModelCall/channel authority", () => {
 				turn_ordinal: 1,
 				call_ordinal: 1,
 			});
+			expect(fixture.db.sqlite.prepare(
+				"SELECT actor_kind, parent_actor_id, teammate_id FROM actors WHERE actor_id=?",
+			).get("actor_graph_host")).toEqual({
+				actor_kind: "ordinary", parent_actor_id: "actor_captain", teammate_id: null,
+			});
 			expect(resolve(fixture, fixture.parentCall)).toMatchObject({
 				channel_id: "spawn-parent",
 				channel_kind: "graph_ai_node",

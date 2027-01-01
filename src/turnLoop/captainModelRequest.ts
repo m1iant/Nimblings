@@ -17,6 +17,7 @@ import { renderAvailableAbilities, renderToolReadProgressWarning } from "../mode
 import {
 	type InternalRecordingNormalizationSpan,
 	type ModelInputItem,
+	teammateCatalogItems,
 	markModelInputItemForRecordingNormalization,
 	markModelRequestForRecordingNormalization,
 	markRequiredContextItem,
@@ -85,6 +86,7 @@ export type CaptainTurnServiceInput = {
 	contextChanges?: readonly CaptainHistoryItem[];
 	sessionId: string;
 	projectRoot: string;
+	teammateCatalog?: string;
 	messageText: string;
 	messageContent?: readonly import("../core").ModelInputContentPart[];
 	messageItemId?: string;
@@ -97,7 +99,7 @@ export type CaptainTurnServiceInput = {
 	contextRequiredItemIds?: readonly string[];
 	executionCheckpoint?: () => Promise<void>;
 	shouldYieldForHostClose?: () => boolean;
-	refreshRetryContext?: () => Pick<CaptainTurnServiceInput, "history" | "continuationHistory" | "steerSelection" | "contextRequiredItemIds" | "projectContext"> | Promise<Pick<CaptainTurnServiceInput, "history" | "continuationHistory" | "steerSelection" | "contextRequiredItemIds" | "projectContext">>;
+	refreshRetryContext?: () => Pick<CaptainTurnServiceInput, "history" | "continuationHistory" | "steerSelection" | "contextRequiredItemIds" | "projectContext" | "teammateCatalog"> | Promise<Pick<CaptainTurnServiceInput, "history" | "continuationHistory" | "steerSelection" | "contextRequiredItemIds" | "projectContext" | "teammateCatalog">>;
 	graphMutationCompleted?: boolean;
 	graphRepair?: { action: "create" | "update"; graphId?: string };
 	skillCandidates?: readonly import("../abilityPolicy").SkillCandidateSummary[];
@@ -249,6 +251,7 @@ export function buildCaptainModelRequest(
 				priority: 2,
 			})),
 			captainSessionProjectContext(input),
+			...teammateCatalogItems(input.teammateCatalog),
 			...history,
 			// A change to the project instructions opens the Turn that first saw it, before its message.
 			...(input.contextChanges ?? []).flatMap(historyItem),

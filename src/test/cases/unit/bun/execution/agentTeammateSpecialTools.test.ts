@@ -1172,7 +1172,7 @@ describe("normalized Phase 2D Agent, Teammate, and TypeScript production vertica
 			completion_tools: [],
 			input_request_tool: "tool:user.input_request",
 			result_contract_text:
-				"Return concise assistant text to the parent after completing the delegated work. Tool calls may precede that final result.",
+				"Return concise assistant text to the parent after completing and verifying the delegated work. Tool calls may precede that final result.",
 		});
 		// A Teammate lists its own tools in every Turn; the spawn's narrower policy decides what this Turn may call,
 		// and the delegated task's opening line says so.
@@ -2135,8 +2135,7 @@ describe("normalized Phase 2D Agent, Teammate, and TypeScript production vertica
 
 function directTeammateFrontierGraph(withAgentChild = false) {
 	const graph = createGraphFixtureBuilder({
-		// A node can only hand work to Teammates its own graph binds, so the child Teammate is bound too.
-		contract: { teammate_refs: [{ teammateId: "reviewer" }, ...(withAgentChild ? [{ teammateId: "qa-child" }] : [])] },
+		contract: { teammate_refs: [{ teammateId: "reviewer" }] },
 	})
 		.start("start")
 		.aiNode("left", {
@@ -2250,7 +2249,7 @@ describe("direct Graph Teammate frontier", () => {
 							tool_id: "tool:agent.spawn",
 							arguments_json: {
 								prompt: "CHILD-REVIEW",
-								target: { kind: "teammate", teammate_id: "qa-child" },
+								target: { kind: "new" },
 							},
 						},
 					};
@@ -2312,12 +2311,7 @@ describe("direct Graph Teammate frontier", () => {
 				adapter,
 				teammateRegistry: {
 					async get(ignoredProjectRoot: string, id: string) {
-						return id === "reviewer" || id === "qa-child"
-							? teammateDefinition(
-									id,
-									id === "reviewer" ? "SHARED-REVIEWER" : "CHILD-REVIEWER",
-								)
-							: null;
+						return id === "reviewer" ? teammateDefinition(id, "SHARED-REVIEWER") : null;
 					},
 				} as TeammateRegistry,
 				extraHandlers: [tool],

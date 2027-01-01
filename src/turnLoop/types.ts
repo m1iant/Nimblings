@@ -88,6 +88,8 @@ export type AINodeTurnContext = {
 	skillCandidates?: readonly SkillCandidateSummary[];
 	loadedSkillFragments?: readonly LoadedSkillFragmentSnapshot[];
 	actorDefinition?: ActorDefinitionSnapshot;
+	teammateCatalog?: string;
+	listsTeammatePeers?: boolean;
 	/**
 	 * The node tasks this conversation serves in the current Graph (NODE_TASKS_PROMPT). The normalized request
 	 * renders the block stored for the conversation; this one is used where nothing is stored.

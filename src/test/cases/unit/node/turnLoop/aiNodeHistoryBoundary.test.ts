@@ -178,7 +178,7 @@ describe("AINode owning-actor history boundary", () => {
 			// Agents that run AINodes never see the Graph vocabulary; it is Captain's.
 			expect(base).not.toContain("DecisionNode");
 			expect(base).toContain(
-				"Use what is already in your context (history, summaries, tool results) before reading anything again",
+				"Use what is already in your context (history, summaries, tool results, delegated agent results) before reading or running anything again",
 			);
 			if (teammate) {
 				const name = text === undefined ? "reviewer" : "Exact configured name";

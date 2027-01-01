@@ -54,6 +54,8 @@ describe("shared context compaction", () => {
 		expect(request.inference).toEqual({ reasoning_effort: "high", max_tokens: 16_384 });
 		expect(request.input.slice(0, -1)).toEqual(normal.input.slice(0, -1));
 		expect(request.input.at(-1)).toMatchObject({ role_hint: "user", title: "Context checkpoint request" });
+		expect(request.input.at(-1)?.text).toContain("your Teammate definition, the project Teammate catalog, and Context update diffs for project instructions, your Teammate definition, or the project Teammate catalog");
+		expect(request.input.at(-1)?.text).not.toContain("all Context update messages");
 		const tools = createProviderToolMappings(request.tools);
 		const before = openAiResponsesRequestBody({ request: normal } as never, tools, { requireInstructions: true });
 		const body = openAiResponsesRequestBody({ request } as never, tools, { requireInstructions: true });

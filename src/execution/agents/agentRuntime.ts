@@ -30,6 +30,7 @@ import {
 	SPAWNED_AGENT_PROMPT,
 } from "../../prompts";
 import { buildConversationTurnRequest } from "./teammateConversationRequest";
+import { canListTeammatePeers, readTurnTeammateCatalog } from "../context/teammateCatalog";
 import { baselineContextVersions, rebaseTurnContext, settleTurnContext } from "../context/conversationContext";
 import { readConversationResultHandoffs } from "../flowRuns/nodes/aiNodeModelHistory";
 import type { ContextVersions } from "../../storage";
@@ -787,11 +788,20 @@ function drainAgentTurn(
 			// given; a change reaches it as a message at the start of the next Turn.
 			const sharedConversation = acquisition.teammate !== undefined || turn.actor_kind === "teammate"
 				|| (!turn.agent_spawn_id && readDirectChatOwnerNode(input.db, turn.conversation_id) !== undefined);
+			const listsPeers = acquisition.teammate && listPolicy && canListTeammatePeers(listPolicy);
+			let teammateCatalog: string | undefined;
 			// Every Agent conversation keeps the project instructions it was given; a Teammate's also its definition.
 			if (!replayDurableResponse && modelCallCount(input.db, turnId) === 0) {
 				const project = input.sessionProjectContext ?? suppliedProjectContext?.text;
+				if (listsPeers && acquisition.teammate) {
+					teammateCatalog = yield* wait(readTurnTeammateCatalog(
+						input.db, turn.conversation_id, turnId,
+						() => input.teammateLane.listProjectTeammates?.(), acquisition.teammate.id,
+					));
+				}
 				settleTurnContext(input.db, { conversationId: turn.conversation_id, turnId, current: {
 					...(project !== undefined ? { project } : {}),
+					...(teammateCatalog !== undefined ? { teammates: teammateCatalog } : {}),
 					...(acquisition.teammate?.prompt !== undefined ? { definition: acquisition.teammate.prompt } : {}),
 				} });
 			}
@@ -821,6 +831,7 @@ function drainAgentTurn(
 				sessionProjectContext: input.sessionProjectContext ?? suppliedProjectContext?.text,
 				sessionProjectContextTitle: suppliedProjectContext?.title,
 				...(contextBaseline ? { contextBaseline } : {}),
+				teammateCatalog: listsPeers ? (contextBaseline ? contextBaseline.teammates : teammateCatalog) : undefined,
 				...(listPolicy ? { listPolicy } : {}),
 				effectivePolicy,
 				toolSpecs: input.toolInvocationService.listSpecs(),
@@ -1198,6 +1209,7 @@ function buildAgentModelRequest(input: {
 	sessionProjectContextTitle?: string;
 	/** The versions a Teammate's or node agent's conversation opens with (see conversation-context). */
 	contextBaseline?: ContextVersions;
+	teammateCatalog?: string;
 	/** The Teammate's tool list, when it differs from what this Turn may call. */
 	listPolicy?: EffectiveAbilityPolicy;
 	toolSpecs: readonly ToolSpec[];
@@ -1224,6 +1236,7 @@ function buildAgentModelRequest(input: {
 			baseInstructions: input.baseInstructions,
 			role,
 			actorKind: teammate ? "teammate" : "ordinary_agent",
+			teammateCatalog: input.teammateCatalog,
 			sessionProjectContext: input.contextBaseline ? input.contextBaseline.project : input.sessionProjectContext,
 			sessionProjectContextTitle: input.sessionProjectContextTitle,
 			listPolicy: input.listPolicy ?? input.effectivePolicy,

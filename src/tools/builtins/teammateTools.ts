@@ -556,8 +556,15 @@ function teammateSummary(
 	const teammateId =
 		optionalStringValue(record.teammate_id) ?? optionalStringValue(record.id);
 	if (!teammateId) return undefined;
+	const description = optionalStringValue(record.description)?.replace(/\s+/g, " ").trim();
+	const characters = Array.from(description ?? "");
+	const tags = Array.isArray(record.tags)
+		? record.tags.flatMap(tag => typeof tag === "string" && tag.trim() ? [tag.trim()] : [])
+		: [];
 	return {
 		teammate_id: teammateId,
+		...(description ? { description: characters.length > 200 ? characters.slice(0, 199).join("") + "…" : description } : {}),
+		...(tags.length ? { tags } : {}),
 		name: optionalStringValue(record.name) ?? teammateId,
 		status: optionalStringValue(record.status) ?? "active",
 		...(objectValueOrUndefined(record.ui) ? { ui: record.ui } : {}),

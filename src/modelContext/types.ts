@@ -286,6 +286,7 @@ export type BuildStaticAINodeModelRequestInput = {
 	baseInstructions?: TextSnapshot;
 	actorDefinition?: ActorDefinitionSnapshot;
 	sessionProjectContext?: TextSnapshot;
+	teammateCatalog?: string;
 	sessionProjectRoot?: string;
 	sessionProjectContextTitle?: string;
 	visit?: AINodeVisitSnapshot;

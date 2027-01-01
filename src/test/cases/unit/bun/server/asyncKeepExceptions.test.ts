@@ -120,11 +120,11 @@ describe("async keep E2: work that fails by itself", () => {
 	it("async keep E2/R12: a failed Turn does not stop the next queued message", async () => {
 		await withAsyncKeepWorld({
 			tag: "e2-r12",
-			script: (call) => keepRequestText(call).includes("FIRST")
+			script: (call) => keepRequestText(call).includes("FIRST message")
 				? { fail: { code: "provider_bad_request", message: "boom" } }
 				: { text: "second answered" },
 		}, async (world) => {
-			const hold = world.model.holdRequest((call) => keepRequestText(call).includes("FIRST"));
+			const hold = world.model.holdRequest((call) => keepRequestText(call).includes("FIRST message"));
 			const first = world.sendCaptain("FIRST message");
 			await hold.entered;
 			const second = world.sendCaptain("SECOND message");

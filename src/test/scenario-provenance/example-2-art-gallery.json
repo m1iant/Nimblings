@@ -76,9 +76,9 @@
     },
     {
       "entry_id": "response-captain-002-003",
-      "sha256": "9bacf3b586f63226a2b27a791b202b937b9a60b7b2c194f1594bdd27902bfb34",
+      "sha256": "a9f6de36e2962831657284d381d4ed23858336872b17995473af143a3639ea62",
       "classification": "modified",
-      "reason": "Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual Captain/2/3 request eab678b318ae440fbee40fced02a280aa92f2928d1a79f1eecee9f1e16ecff6e: correct returned Preview identity; preserve original build Guard and authorize minimal erased types; native missing-QA evidence failure, Input and QA-only reevaluation. Replacements split by behavioral node sections to preserve bounded strings. Replacements split by behavioral node sections to preserve bounded strings. Task102/3: remove the question node Teammate binding as authorized; keep first recovery option. Updated the example text while removing locale-specific samples.",
+      "reason": "Removed the implementation binding from review_qa_1 so an ordinary node can delegate to gallery-qa. Previous recording provenance: Translated into English; model prose translated without changing tool calls. For response-captain-002-003 only, encoded the existing routing character as a Unicode escape to preserve predicate behavior. Actual Captain/2/3 request eab678b318ae440fbee40fced02a280aa92f2928d1a79f1eecee9f1e16ecff6e: correct returned Preview identity; preserve original build Guard and authorize minimal erased types; native missing-QA evidence failure, Input and QA-only reevaluation. Replacements split by behavioral node sections to preserve bounded strings. Replacements split by behavioral node sections to preserve bounded strings. Task102/3: remove the question node Teammate binding as authorized; keep first recovery option. Updated the example text while removing locale-specific samples.",
       "original": {
         "commit": "1aff49e9655b7192d1d3fc6cb26226cbb21199df",
         "conversation_path": "src/test/data/scenarios/example-2-art-gallery/conversation.jsonl",
@@ -424,9 +424,9 @@
     },
     {
       "entry_id": "response-graph-review-qa-001-001",
-      "sha256": "8f864ea6040865888516d55cccb71df17392483f7f83712976ad0f177ba22154",
+      "sha256": "b66f9060a3e9d53d999d463af4272a9f3d41ccdd4ece2f34a0a808e0dcbda2b1",
       "classification": "modified",
-      "reason": "Actual QA/2/3 work request f89b68c97d539ef795a75a053ff9d2d3d4e47d59b451e53ed961dea574dfc54f: original bounded foreground child workflow after real user repair, current post-Guard source freeze and review artifact.",
+      "reason": "Moved the foreground QA spawn to QA/2/2 after removing the shared-history checkpoint. Previous recording provenance: Actual QA/2/3 work request f89b68c97d539ef795a75a053ff9d2d3d4e47d59b451e53ed961dea574dfc54f: original bounded foreground child workflow after real user repair, current post-Guard source freeze and review artifact.",
       "original": {
         "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
         "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
@@ -484,9 +484,9 @@
     },
     {
       "entry_id": "response-graph-review-qa-001-002",
-      "sha256": "448432af1a6ec6a14cf9f742db53819bd4493ad365397ef34963ef531223c9d4",
+      "sha256": "1a60fb947149ae940433ef676db93735785b06b622474e0330a67a225f29937c",
       "classification": "modified",
-      "reason": "Actual QA/2/4 request c08ae15b260d790be4e497415c8e7429aed8a1bef073042380646e6140cf6cbd: native foreground child accepted, current post-Guard freeze and repaired review verified, original limitations retained. Correct embedded native parent spawn/acceptance coordinates to QA2/3 and QA2/4.",
+      "reason": "Moved completion to QA/2/3 and updated the references to the read, spawn and returned result. Previous recording provenance: Actual QA/2/4 request c08ae15b260d790be4e497415c8e7429aed8a1bef073042380646e6140cf6cbd: native foreground child accepted, current post-Guard freeze and repaired review verified, original limitations retained. Correct embedded native parent spawn/acceptance coordinates to QA2/3 and QA2/4.",
       "original": {
         "commit": "844c4cd93d4f5efdc7b7d7f82770f5019d7364f5",
         "conversation_path": "src/test/data/scenarios/example-4-art-gallery/conversation.jsonl",
@@ -633,16 +633,10 @@
       "reason": "Actual request 18d51e450f376536feefcaa012f8e7713326ff31393577b23e48839adfdc40e3 at {\"channel_id\":\"graph-repair-review\",\"turn_ordinal\":1,\"call_ordinal\":4}: Actual verifier exited 0, verified saved reduced-motion behavior, wrote the missing independent review, and returned identical five-path before/after hashes; complete evidence repair before QA-only reevaluation."
     },
     {
-      "entry_id": "response-gallery-qa-recheck-checkpoint-002-001",
-      "sha256": "8831eeb0108429be52881367f8af6a3e9a4f9f05ca2ee6331883ea2a08a057e3",
-      "classification": "authored",
-      "reason": "Actual QA/2/1 compaction request bc149346503ed08153a50a5fbeb599e8767f330507cca0192d51b37216fc7a3d: concise self-contained continuation checkpoint only, no tools. Explicit request_purpose=context_compaction marker required by the existing ledger."
-    },
-    {
       "entry_id": "response-gallery-qa-recheck-read-002-002",
-      "sha256": "b1911d159e6696a9f9cae9a4b6f0795b855bdb1ac8d2c8fdbf4374ed335fbb74",
-      "classification": "authored",
-      "reason": "Actual request 517f43069a1715d88c22a278b9eee42b2c18fa8539e7918cda9d785498b2a5c7 at {\"channel_id\":\"graph-review-qa\",\"turn_ordinal\":2,\"call_ordinal\":2}: Actual post-compaction QA work request has AINode completion tools; read the repaired review and frozen hashes before spawning the original bounded read-only QA child."
+      "sha256": "eac3ce386cb2840904040112952e92cdb29793f0976b7766a4eaceb87d76284f",
+      "classification": "modified",
+      "reason": "QA/2/1 now reads the repair directly because this unbound node no longer inherits the long implementation history. Previous recording provenance: Actual request 517f43069a1715d88c22a278b9eee42b2c18fa8539e7918cda9d785498b2a5c7 at {\"channel_id\":\"graph-review-qa\",\"turn_ordinal\":2,\"call_ordinal\":2}: Actual post-compaction QA work request has AINode completion tools; read the repaired review and frozen hashes before spawning the original bounded read-only QA child."
     },
     {
       "entry_id": "response-gallery-child-review-001-004",

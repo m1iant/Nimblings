@@ -22,6 +22,7 @@ export type TeammateTurnLaneAcquisition =
 	  };
 
 export type TeammateTurnLane = {
+	listProjectTeammates?(): Promise<TeammateDefinition[]>;
 	acquire(turnId: string): Promise<TeammateTurnLaneAcquisition>;
 	/** Reclaims the one durable running Turn after process loss. */
 	recover(turnId: string): Promise<TeammateTurnLaneAcquisition>;
@@ -90,6 +91,9 @@ export function createTeammateTurnLane(input: {
 	}
 
 	return {
+		async listProjectTeammates() {
+			return input.teammateRegistry?.list?.(input.projectRoot ?? input.db.session.project_root) ?? [];
+		},
 		async acquire(turnId) {
 			const acquired = await runSessionExecutionStart(input.db, () => immediate(input.db, (tx) => {
 				const teammateId = readTurn(input.db, turnId)?.execution_teammate_id;

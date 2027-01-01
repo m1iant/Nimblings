@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as storage from "../../../../../storage";
 import { readQueuedApplicationBlock, readCaptainFlowRunQueueBlock } from "../../../../../storage/sessions/runtimeAdmissionRules";
 import { interruptSettledTurnForRecovery } from "../../../../../storage/conversations/turnWriter";
-import { admissionScene, addAdmissionGraph, type AdmissionCaller } from "../../../../support/fixtures/storage/admissionRuleMatrix";
-import { addTeammate, addTurn, finishTurn } from "../../../../support/fixtures/storage/teammateIdleFixture";
+import { admissionScene, addAdmissionFlow, addAdmissionGraph, type AdmissionCaller } from "../../../../support/fixtures/storage/admissionRuleMatrix";
+import { addTeammate, addTurn, finishTurn, openIdleWorld, startTool } from "../../../../support/fixtures/storage/teammateIdleFixture";
 
 // Independent business expectations. No frozen reader, SQL trace or source-text assertion.
 const callers: Array<{ who: AdmissionCaller; active: boolean; shell?: string; spawn?: string; named: boolean }> = [
@@ -44,6 +44,37 @@ describe("background admission by actual caller and invocation surface", () => {
 			}[who][target];
 			expect(storage.spawnTargetReservationDenial(s.world.db, { turnId: s.turnId, target: { kind: "teammate", teammate_id: target } })).toEqual(expected);
 		});
+});
+
+describe("Graph delegation chain", () => {
+	it.each(["named", "ordinary", "actor", "self", "second hop", "ordinary descendant"] as const)("%s targeting a Teammate", async (shape) => {
+		const world = await openIdleWorld("2030-01-01T00:00:00.000Z");
+		const { db, tick } = world;
+		const flow = addAdmissionFlow(world, ["reader", "reviewer"]);
+		const reviewer = addTeammate(world, "reviewer");
+		const node = storage.createNodeRun(db, { flow_run_id: flow, graph_node_id: "work", status: "ready", created_at: tick() });
+		storage.startNodeRun(db, node.node_run_id, tick());
+		const ordinary = shape === "ordinary" || shape === "second hop";
+		const turn = storage.createAINodeTurn(db, { node_run_id: node.node_run_id, prompt: "work", created_at: tick(),
+			...(ordinary ? { parent_actor_id: "actor_captain" } : { teammate_id: "reader" }) });
+		let turnId = turn.turn_id;
+		if (shape === "second hop" || shape === "ordinary descendant") {
+			if (turn.status === "queued") storage.startTurn(db, turnId, tick());
+			const reader = shape === "second hop" ? addTeammate(world, "reader") : {
+				actorId: storage.createActorConversation(db, { actor_kind: "ordinary", parent_actor_id: turn.actor_id!, created_at: tick() }).actor_id,
+			};
+			const tool = startTool(world, turnId, "first", "tool:agent.spawn", { prompt: "work", target: shape === "second hop" ? { kind: "teammate", teammate_id: "reader" } : { kind: "agent", actor_id: reader.actorId } });
+			const spawn = storage.spawnAgentChild(db, { agent_spawn_id: tool, child_actor_id: reader.actorId, child_turn_id: "reader_turn",
+				child_input_item_id: "reader_input", input: { text: "work" }, mode: "foreground", created_at: tick() });
+			if (spawn.kind !== "spawned") throw new Error(spawn.code);
+			turnId = spawn.child_turn_id;
+			storage.startTurn(db, turnId, tick());
+		}
+		const denial = storage.spawnTargetReservationDenial(db, { turnId, target: shape === "actor"
+			? { kind: "agent", actor_id: reviewer.actorId } : { kind: "teammate", teammate_id: shape === "self" ? "reader" : "reviewer" } });
+		if (shape === "ordinary" || shape === "self") expect(denial).toBeUndefined();
+		else expect(denial).toMatchObject({ code: "teammate_spawn_forbidden_in_graph", message: expect.stringContaining("foreground Nimbling") });
+	});
 });
 
 const captainMessageRefusal = { kind: "rejected", code: "conversation_stale", message: "Captain Conversation is missing or closed." } as const;

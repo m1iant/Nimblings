@@ -502,23 +502,26 @@ describe("turn driver foreground answer ancestor chain", () => {
 });
 
 describe("turn driver Flow ancestry qualification", () => {
-	it.each([1, 2])("rejects independent actions and Guide capability for a Teammate %i spawn edges below a node", async depth => {
+	it.each([false, true])("rejects independent actions and Guide for a node delegate (after refused second hop: %s)", async secondHop => {
 		let reviewerId = "";
 		const delegate = (teammateId: string): KeepReply => ({ tools: [{ tool_call_id: `matrix_spawn_${teammateId}`, tool_id: "tool:agent.spawn",
 			arguments_json: { prompt: "NODE CHILD", mode: "foreground", target: { kind: "teammate", teammate_id: teammateId } } }] });
-		await withAsyncKeepWorld({ tag: `matrix-flow-ancestor-${depth}`, teammates: [teammateDefinition("reviewer", "REVIEW"), teammateDefinition("leaf", "LEAF")], script: call => {
-			if (call.request.provenance.node_run_id) return call.turnRequest === 1 ? delegate(depth === 1 ? "leaf" : "reviewer") : matrixComplete();
+		await withAsyncKeepWorld({ tag: `matrix-flow-ancestor-${secondHop}`, teammates: [teammateDefinition("reviewer", "REVIEW"), teammateDefinition("leaf", "LEAF")], script: call => {
+			if (call.request.provenance.node_run_id) return call.turnRequest === 1 ? delegate(secondHop ? "reviewer" : "leaf") : matrixComplete();
 			if (call.actorId === reviewerId && call.turnRequest === 1) return delegate("leaf");
 			return { text: "CHILD DONE" };
 		} }, async world => {
 			reviewerId = world.teammates.get("reviewer")!.actorId;
-			const held = world.model.holdRequest(call => call.actorId === world.teammates.get("leaf")!.actorId);
+			const held = world.model.holdRequest(call => secondHop
+				? call.actorId === reviewerId && call.turnRequest === 2
+				: call.actorId === world.teammates.get("leaf")!.actorId);
 			const saved = await world.saveGraph(createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: "reviewer" }, { teammateId: "leaf" }] } }).start("start")
 				.aiNode("node", { context_mode: "fresh", initial_prompt: "DELEGATE TO CHILD" }).end("end").edge("in", "start", "node").edge("out", "node", "end").build());
 			const started = await world.context.flowRunService.startGraphVersionRun({ ...saved, clientCommandId: "matrix-ancestor-run", requestedBy: { actorId: "actor_captain" } });
 			const running = world.context.flowRuntimeService!.kick({ flowRunId: started.flowRunId! });
 			try {
 				const first = await held.entered, target = targetOf(first), before = workCount(world);
+				if (secondHop) expect(first.request.input.find(item => item.tool_result?.toolCallId === "matrix_spawn_leaf")?.tool_result?.ok).toBe(false);
 				expect(turnOwnerKind(world.db, target)).toMatchObject({ actorKind: "teammate", nodeRunId: null, callerFlowRunId: started.flowRunId, namedDirect: false });
 				expect(world.context.supportsTurnSteer?.(target)).toBe(false);
 				expect(postTurnSteerRoute(world.context, { sessionId: world.context.sessionId, conversationId: target.conversationId }, { client_command_id: "matrix-ancestor-guide", payload: { expected_turn_id: target.turnId, message_text: "REFUSED", requested_by: matrixRequester } }).body.status).toBe("failed");

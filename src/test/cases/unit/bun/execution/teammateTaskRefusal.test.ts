@@ -31,8 +31,8 @@ for (const parent of ["Captain", "node worker", "Teammate planner"] as const) {
 				if (parent === "Captain") await world.sendCaptain("Delegate once.");
 				else if (parent === "Teammate planner") await world.sendTeammate("planner", "Delegate once.");
 				else {
-					const graph = createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: "planner" }, { teammateId: "reviewer" }] } }).start("start")
-						.aiNode("worker", { context_mode: "fresh", initial_prompt: "Delegate once.", teammate_ref: { teammateId: "planner" } }).end("end")
+					const graph = createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: "reviewer" }] } }).start("start")
+						.aiNode("worker", { context_mode: "fresh", initial_prompt: "Delegate once." }).end("end")
 						.edge("in", "start", "worker").edge("out", "worker", "end").build();
 					const saved = await world.saveGraph(graph, "task-source");
 					const started = await world.context.flowRunService.startGraphVersionRun({ ...saved, clientCommandId: "run-task-source", requestedBy: { actorId: "actor_captain" } });

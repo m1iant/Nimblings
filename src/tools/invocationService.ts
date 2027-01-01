@@ -1529,6 +1529,7 @@ const MODEL_CORRECTABLE_AGENT_SPAWN_ADMISSION_CODES = new Set([
 	"agent_spawn_notify_unavailable",
 	"teammate_reserved_by_flow",
 	"teammate_not_bound_to_graph",
+	"teammate_spawn_forbidden_in_graph",
 	"agent_spawn_teammate_budget",
 	"agent_spawn_sibling_not_distinct",
 	"agent_spawn_teammate_missing",

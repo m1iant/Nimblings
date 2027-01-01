@@ -24,7 +24,6 @@ import {
 	finishBackgroundAndParent,
 	MAIN_GRAPH_VERSION_ID,
 	MARKERS,
-	PARALLEL_PARENT_TEAMMATE_ID,
 	PARALLEL_SESSION_ID,
 	PREP_GRAPH_VERSION_ID,
 	prepareResourceFixture,
@@ -36,7 +35,6 @@ import {
 	type RuntimeBundle,
 	SAME_TEAMMATE_ID,
 	SAME_GRAPH_VERSION_ID,
-	SAME_PARENT_TEAMMATE_ID,
 	SAME_SESSION_ID,
 	startFlow,
 	stopRuntime,
@@ -229,13 +227,6 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				adapter: prepAdapter,
 				identity: "prep",
 			});
-			const parent = await createTeammate(runtime, {
-				id: PARALLEL_PARENT_TEAMMATE_ID,
-				name: "Parallel parent",
-				prompt: "Coordinate the parallel Teammate children.",
-				model: "host-parallel",
-				allowNestedSpawn: true,
-			});
 			const existingR1 = await createTeammate(runtime, {
 				id: EXISTING_TEAMMATE_ID,
 				name: "Durable Existing R1",
@@ -247,7 +238,6 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				PREP_GRAPH_VERSION_ID,
 				buildGraph(
 					`Prepare the durable existing Teammate Agent; existing_teammate=${existingR1.id}`,
-					parent.id,
 					[existingR1.id],
 				),
 				{ teammateResolver: teammateResolverForRuntime(runtime) },
@@ -310,7 +300,6 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				MAIN_GRAPH_VERSION_ID,
 				buildGraph(
 					`Spawn three distinct Teammate child Actors under the current parent; existing_teammate=${existingR2.id}; alpha_teammate=${alpha.id}; beta_teammate=${beta.id}`,
-					parent.id,
 					[existingR2.id, alpha.id, beta.id],
 				),
 				{ teammateResolver: teammateResolverForRuntime(runtime) },
@@ -401,8 +390,9 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 			expect(mainAdapter.child("existing").actorId).toBe(prepared.child_actor_id);
 			expect(mainAdapter.child("existing").conversationId).toBe(prepared.child_conversation_id);
 			expect(mainAdapter.child("existing").turnId).not.toBe(prepared.child_turn_id);
-			expect(terminal[0]?.parent_actor_id).toBe(prepared.parent_actor_id);
-			expect(terminal[0]?.parent_conversation_id).toBe(prepared.parent_conversation_id);
+			// Fresh unbound coordinators have separate owners. The child keeps its identity across runs.
+			expect(terminal[0]?.parent_actor_id).not.toBe(prepared.parent_actor_id);
+			expect(terminal[0]?.parent_conversation_id).not.toBe(prepared.parent_conversation_id);
 			expect(terminal[0]?.parent_turn_id).not.toBe(prepared.parent_turn_id);
 			expect(freshSpawns(db, prepFlowRunId)[0]).toEqual(immutablePrep);
 			expect(new Set(terminal.map((row) => row.child_actor_id))).toEqual(new Set([
@@ -410,7 +400,7 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				mainAdapter.child("alpha").actorId,
 				mainAdapter.child("beta").actorId,
 			]));
-			for (const teammateId of [EXISTING_TEAMMATE_ID, ALPHA_TEAMMATE_ID, BETA_TEAMMATE_ID, PARALLEL_PARENT_TEAMMATE_ID]) {
+			for (const teammateId of [EXISTING_TEAMMATE_ID, ALPHA_TEAMMATE_ID, BETA_TEAMMATE_ID]) {
 				expect(count(db, `SELECT COUNT(*) AS total FROM actors actor JOIN conversations conversation
 					ON conversation.owner_actor_id=actor.actor_id WHERE actor.teammate_id=? AND conversation.closed_at IS NULL`, teammateId)).toBe(1);
 			}
@@ -497,13 +487,6 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				adapter,
 				identity: "same",
 			});
-			const parent = await createTeammate(runtime, {
-				id: SAME_PARENT_TEAMMATE_ID,
-				name: "Same-Teammate parent",
-				prompt: "Coordinate one Teammate in sequential rounds.",
-				model: "host-parallel",
-				allowNestedSpawn: true,
-			});
 			const teammate = await createTeammate(runtime, {
 				id: SAME_TEAMMATE_ID,
 				name: "Serialized Teammate",
@@ -515,7 +498,6 @@ describe("COMP-AGENT-001 Teammate-backed normalized Agent runtime", () => {
 				SAME_GRAPH_VERSION_ID,
 				buildGraph(
 					`Spawn one Teammate in two sequential parent ModelCalls; same_teammate=${teammate.id}; first_marker=${MARKERS.sameA}; second_marker=${MARKERS.sameB}`,
-					parent.id,
 					[teammate.id],
 				),
 				{ teammateResolver: teammateResolverForRuntime(runtime) },

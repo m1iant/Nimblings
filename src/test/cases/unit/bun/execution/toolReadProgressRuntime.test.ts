@@ -49,16 +49,15 @@ describe("read-progress warning in normalized AINode and child execution", () =>
 		const db = await freshDb(`read_progress_${kind}`);
 		await writeFile(join(db.session.project_root, "repeat.txt"), "unchanged shared file");
 		ensureCaptainActorConversation(db, { actor_id: "captain", conversation_id: "captain_conversation", title: "Captain", created_at: at(0) });
-		const graph = createGraphFixtureBuilder({ contract: { teammate_refs: kind === "teammate" ? [{ teammateId: "parent-reader" }, { teammateId: "reader" }] : [] } })
-			.start("start").aiNode("work", { initial_prompt: "Read then delegate.", context_mode: "fresh",
-				...(kind === "teammate" ? { teammate_ref: { teammateId: "parent-reader" } } : {}) })
+		const graph = createGraphFixtureBuilder({ contract: { teammate_refs: kind === "teammate" ? [{ teammateId: "reader" }] : [] } })
+			.start("start").aiNode("work", { initial_prompt: "Read then delegate.", context_mode: "fresh" })
 			.end("end").edge("a", "start", "work").edge("b", "work", "end").build();
 		createGraphWithSnapshot(db, { graph_id: "g", graph_snapshot_id: "v", graph_json: graphSnapshotDocument(graph) });
 		const adapter = new ReadLoopAdapter(kind === "guided" ? "nimbling" : kind, kind === "guided" ? turn => { admitSteer(db, turn, "new-guidance", "Please check again for this new instruction."); } : undefined);
 		const clock = createDeterministicClock({ now: at(100), step_ms: 1 });
 		const services = createAINodeExecutionServices({ teammateIdleRuntime: noHostProcesses, db, ids: createDeterministicIdSource(`read-progress-${kind}`),
 			now: kind === "guided" ? () => new Date().toISOString() : () => clock.tick(), adapter, model: { provider_id: adapter.id, model_id: "read-progress" },
-			teammateRegistry: teammateRegistryFor(teammateDefinition("reader", "Complete the assigned reading task."), teammateDefinition("parent-reader", "Delegate to the reader.")),
+			teammateRegistry: teammateRegistryFor(teammateDefinition("reader", "Complete the assigned reading task.")),
 			extraHandlers: createFileSystemToolHandlers({ defaultCwd: db.session.project_root }),
 		});
 		try {

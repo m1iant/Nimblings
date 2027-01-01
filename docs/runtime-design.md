@@ -236,6 +236,13 @@ An AINode's `context_mode`:
 
 ### Teammate conversation and node rooms
 
+An unbound AINode can delegate in the foreground to a Teammate bound
+to the same Graph, for example to resolve a dispute between parallel checks.
+Once a named Teammate appears in the node's Turn chain, neither it nor its
+descendants can delegate to another Teammate, even through an existing
+Agent ID. The Teammate can do the work itself or omit `target` to start
+a foreground Nimbling when allowed. The refusal code is `teammate_spawn_forbidden_in_graph`.
+
 - A Teammate's conversation is created at first use and never closed. Every
   AINode visit, delegated task and direct chat opens a new Turn in it, and
   each Turn keeps its exact node run or spawn lineage.
@@ -397,6 +404,17 @@ Implementation: `src/storage/commands/commandQueueState.ts`,
 - Local reads have no time limit but are cancellable.
 
 ## Context management
+
+Captain and named Teammates keep an optional Project Teammate catalog just
+after project material, before node tasks and history. Captain sees active
+definitions. A Teammate sees peers only when its stable tool list permits
+delegation to Teammates, even when a particular task narrows execution.
+The catalog uses IDs, names, tags and short descriptions, capped at 6,000
+UTF-8 bytes. An empty catalog adds no block. The first Turn stores the
+baseline. Later changes to project material, the catalog or the agent's own
+definition arrive as a `context_change` at the next Turn without rewriting
+the prefix. Compaction rebases these texts and drops their old updates.
+Saved Graph revision notices remain relevant to the checkpoint.
 
 Limits come from the model table (`src/core/limits/modelLimits.ts`): window, maximum
 output, usable percentage (default 95), compaction percentage (default 90) and

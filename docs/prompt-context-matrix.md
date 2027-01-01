@@ -27,6 +27,13 @@ agent.
 Nimbling, `teammate` addresses a Teammate, `agent` continues an existing
 agent. It never creates a new general agent, and it rejects `requested_kind`.
 
+An unbound AINode can delegate in the foreground to a Teammate bound
+to the same Graph, for example to resolve a dispute between parallel checks.
+Once a named Teammate appears in the node's Turn chain, neither it nor its
+descendants can delegate to another Teammate, even through an existing
+Agent ID. The Teammate can do the work itself or omit `target` to start
+a foreground Nimbling when allowed.
+
 ## Sections by actor
 
 "Yes" means the section is included. Dynamic text is not disguised as a
@@ -39,6 +46,7 @@ constant.
 | Captain role and Graph authoring: `CAPTAIN_ROLE_PROMPT`, `CAPTAIN_AGENT_ROLE_OVERLAY`, `CAPTAIN_GRAPH_AUTHORING_PROMPT` | Yes; how results move along edges is written only here | — | — | — | — |
 | Identity: `TEAMMATE_IDENTITY_PROMPT`, `AI_NODE_AGENT_IDENTITY_PROMPT`, `SPAWNED_AGENT_PROMPT`, `NIMBLING_ROLE_PROMPT` | — | "You are the Teammate X." plus the definition | "You do the AINode task X." | Finish the delegated task for the parent; answer the user if the user continues the chat | Nimbling role |
 | Project material: `SESSION_PROJECT_PROMPT` | Session, project directory, `AGENTS.md` (or `nimblings.md`) | Same without Session | Same | Same | Same |
+| Project Teammate catalog | Active definitions when present. Baseline plus `context_change` | Other active definitions only when the conversation's `listPolicy` permits `agent.spawn` for Teammates. Same baseline and updates inside and outside nodes | — | — | — |
 | Node tasks: `NODE_TASKS_PROMPT` with `NODE_DATA_SCHEMA_PROMPT` | — | "Your tasks": the tasks and schemas of every AINode bound to this Teammate in the current Graph. After project material, before checkpoint and history; once per conversation; never summarized | This one node only | — | — |
 | Visit opener: `AI_NODE_VISIT_PROMPT` | — | One line per node entry naming the task handed over; a continuation note on the first entry of a continued FlowRun | Same | — | — |
 | Delegated task opener: `DELEGATED_TASK_PROMPT` | — | One line before a task from another actor: the last reply is returned to the sender | — | — | — |
@@ -82,7 +90,7 @@ prompt.
 | File, image read, search, shell | Registered and allowed | Listed when the Teammate allows them; identical in node, chat and delegated task | Listed by default abilities | Registered and allowed | Registered and allowed |
 | Introspection `graph`, `flow`, `query`, `overview` | Registered and allowed; full schema | Registered and allowed; reduced `graph`, `flow`, `query` schema | Same | Same | Same |
 | Skills | Catalog, `load`, `resource.read` when configured | Same, filtered | Same | Same | Same |
-| `agent.spawn` | When allowed | By Teammate abilities | By default abilities | An existing agent may; no new general agents | None |
+| `agent.spawn` | When allowed | By Teammate abilities, foreground Nimblings only during node work | Foreground Nimblings or same-Graph Teammates | An existing agent may; no new general agents | None |
 | Teammate tools | When allowed | — | — | — | — |
 | Graph template tools | Yes | — | — | — | — |
 | `ai_node.complete`, `ai_node.fail`, `flow.variables.*` | Not provided | Listed in every Turn; callable only in a node visit | Listed; refused after the node has ended | — | — |
@@ -167,8 +175,9 @@ skill catalog (when present)
 Graph authoring rules
 Graph authoring examples (a separate section)
 Session and project material (baseline)
+Project Teammate catalog (baseline, when present)
 executed history (a checkpoint replaces older history when recorded)
-change note (only when project material changed)
+change note (project material, Teammate catalog or saved Graph revisions, when changed)
 current input
 this Turn's assistant content and tool results
 Graph repair note (only after a rejected candidate; last user message)
@@ -183,10 +192,11 @@ delegated tasks):
 base instructions
 identity
 Session and project material (baseline)
+Project Teammate catalog (baseline, when present)
 node tasks
 checkpoint and the last retained result
 earlier Turns (each: change note, visit or task opener, input, output and tools)
-this Turn
+this Turn (change note for project material, Teammate catalog or definition, then opener and input)
 runtime notices rule (chat and tasks outside a Graph only)
 skill catalog
 loaded skills
@@ -194,7 +204,7 @@ result format and completion tools
 ```
 
 - **The request only grows at the end.** Visit and task openers are stored as
-  items of their Turn and replayed byte for byte. Node tasks, project material
+  items of their Turn and replayed byte for byte. Node tasks, project material, the optional catalog
   and the definition appear once at the front.
 - **A result appears once.** The arguments of the accepted `ai_node.complete`
   call are the node result; its tool output is a short acknowledgement.

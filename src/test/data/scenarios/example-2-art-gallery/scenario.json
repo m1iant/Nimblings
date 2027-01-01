@@ -80,11 +80,9 @@
     {
       "channel_id": "graph-review-qa",
       "kind": "graph_ai_node",
-      "actor_key": "gallery-implementation-actor",
+      "actor_key": "captain",
       "graph_binding_id": "graph-gallery",
-      "graph_node_id": "review_qa_1",
-      "expected_actor_kind": "teammate",
-      "expected_teammate_id": "gallery-implementation"
+      "graph_node_id": "review_qa_1"
     },
     {
       "channel_id": "graph-repair-source",
@@ -147,7 +145,7 @@
       "actor_key": "gallery-qa-actor",
       "parent_channel_id": "graph-review-qa",
       "parent_turn_ordinal": 2,
-      "parent_call_ordinal": 3,
+      "parent_call_ordinal": 2,
       "spawn_tool_call_id": "call_gallery_original_qa_001_001_spawn",
       "expected_actor_kind": "teammate",
       "expected_teammate_id": "gallery-qa"

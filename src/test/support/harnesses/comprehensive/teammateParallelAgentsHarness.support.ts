@@ -92,9 +92,7 @@ export const BETA_TEAMMATE_ID = "parallel_beta";
 
 export const SAME_TEAMMATE_ID = "serial_same";
 
-export const PARALLEL_PARENT_TEAMMATE_ID = "parallel_parent";
 
-export const SAME_PARENT_TEAMMATE_ID = "same_teammate_parent";
 
 export const MARKERS = {
 	prep: "[COMP-AGENT-PREP-EXISTING]",
@@ -1018,11 +1016,9 @@ export async function createTeammate(
 		name: string;
 		prompt: string;
 		model: string;
-		allowNestedSpawn?: boolean;
 	},
 ): Promise<TeammateCapture> {
 	const allowed = ["tool:introspection.query", "tool:ai_node.complete"];
-	if (input.allowNestedSpawn) allowed.push("tool:agent.spawn");
 	const response = await postTeammateCreateRoute(
 		runtime.context,
 		{ sessionId: runtime.context.sessionId },
@@ -1385,16 +1381,15 @@ export async function finishBackgroundAndParent(
 }
 
 /** `childTeammateIds`: a node can only hand work to a Teammate its graph binds (teammate_not_bound_to_graph), so the graph binds them too. */
-export function buildGraph(prompt: string, parentTeammateId: string, childTeammateIds: readonly string[] = []) {
+export function buildGraph(prompt: string, childTeammateIds: readonly string[] = []) {
 	const graph = createGraphFixtureBuilder({
-		contract: { teammate_refs: [parentTeammateId, ...childTeammateIds].map((teammateId) => ({ teammateId: teammateId })) },
+		contract: { teammate_refs: childTeammateIds.map((teammateId) => ({ teammateId: teammateId })) },
 	})
 		.start("start")
 		.aiNode(GRAPH_NODE_ID, {
 			context_mode: "fresh",
 			label: "Parallel Agent parent",
 			initial_prompt: prompt,
-			teammate_ref: { teammateId: parentTeammateId },
 		})
 		.end("end")
 		.edge("edge_start_parent", "start", GRAPH_NODE_ID)
@@ -1405,7 +1400,7 @@ export function buildGraph(prompt: string, parentTeammateId: string, childTeamma
 	);
 	assert(parentNode?.kind === "AINode");
 	parentNode.ability_request = {
-		id: `policy_${parentTeammateId}_nested_spawn`,
+		id: "policy_unbound_nested_spawn",
 		profile: "custom",
 		tools: {
 			toolIds: {

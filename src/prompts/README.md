@@ -116,6 +116,8 @@ These are decided elsewhere and stated in the prompts; keep both in step.
   actual request and the argument validation, so that text and tool agree.
 - Verify behaviour with the existing Captain request, AINode context, adapter
   and guard tests. Report real-model results separately from request checks.
-  Moving text is not evidence of better behaviour.
+  Moving text is not evidence of better behaviour. For Teammate and Nimbling
+  delegation changes, follow the benchmark suite and Tier-1 telemetry workflow
+  in [delegation prompt evaluation](../../docs/dev/delegation-prompt-evaluation.md).
 - Update the [prompt context matrix](../../docs/prompt-context-matrix.md) and
   the affected design documents in the same commit.

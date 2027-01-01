@@ -23,7 +23,7 @@ import { assertSessionExecutionAllowedInTx } from "./sessionExecutionControl";
 import { assertTurnInterruptStartAllowedInTx } from "../conversations/turnInterruptState";
 import type { ToolInvocationSurface } from "../../tools";
 import { readBackgroundCallerTurnFacts, readRuntimeActorKind, hasActiveFlowRun, readNamedToolCallerFacts, readCallerFlowRunId, runtimeCallerIdentity, type RuntimeFactSource, type ToolMoveCallerFacts } from "./runtimeCallerFacts";
-import { readSpawnTargetTeammateId, type RuntimeSpawnTarget } from "./runtimeCallerFacts";
+import { readGraphTeammateSpawnCallerFacts, readSpawnTargetTeammateId, type RuntimeSpawnTarget } from "./runtimeCallerFacts";
 import { readOpenFlowRuns, readSnapshotBoundTeammateIds } from "../agents/teammateRunAdmission";
 export type BackgroundCallerDenialReason = "graph_node" | "nimbling" | "ordinary_actor" | "flow_running" | "unavailable";
 const IN_GRAPH_SURFACES: ReadonlySet<ToolInvocationSurface> = new Set(["ai_node_tool_call", "tool_node", "shell_node"]);
@@ -91,15 +91,16 @@ export function noticeReceiverKind(owner: { actor_kind: string; teammate_id: str
 
 export const TEAMMATE_RESERVED_BY_FLOW = "teammate_reserved_by_flow";
 export const TEAMMATE_NOT_BOUND_TO_GRAPH = "teammate_not_bound_to_graph";
+export const TEAMMATE_SPAWN_FORBIDDEN_IN_GRAPH = "teammate_spawn_forbidden_in_graph";
 
 /**
  * Flow exclusivity for Teammates, the dispatch side of the Run admission check.
  * While a FlowRun has not ended (paused and waiting ones included), the Teammates its graph binds belong to the Flow:
  * - someone outside the Flow (Captain, another Teammate's chat) cannot hand them a task with agent.spawn;
- * - a node of the Flow can only hand tasks to Teammates its own graph binds.
+ * - only a node chain without a named Teammate may delegate to a Teammate its graph binds.
  * The caller is asked inside the spawn admission transaction, so the Run's write lock and this check are one order: a
- * Run that committed first is seen here, and a task that committed first is seen by the Run. The user's direct chat, the
- * Flow's own nodes, ended Flows, unbound Teammates, anonymous Agents and Nimblings are not affected.
+ * Run that committed first is seen here, and a task that committed first is seen by the Run. The user's direct chat,
+ * ended Flows and Nimbling targets are not affected.
  */
 export function spawnTargetReservationDenial(
 	source: RuntimeFactSource,
@@ -112,6 +113,15 @@ export function spawnTargetReservationDenial(
 	const callerFlowRunId = readCallerFlowRunId(source, input.turnId);
 	const own = callerFlowRunId ? open.find((flowRun) => flowRun.flow_run_id === callerFlowRunId) : undefined;
 	if (own) {
+		const caller = readGraphTeammateSpawnCallerFacts(source, input.turnId);
+		if (caller && caller.in_node > 0 && caller.teammate_in_chain > 0) {
+			// The child resolver reports agent_spawn_teammate_self for either target spelling.
+			if (caller.caller_teammate_id === teammateId) return undefined;
+			return {
+				code: TEAMMATE_SPAWN_FORBIDDEN_IN_GRAPH,
+				message: `Cannot delegate to Teammate ${teammateId} because a Teammate is already in this Graph node's delegation chain. No child Agent was started. Do the work yourself or omit target to start a foreground Nimbling for a scoped subtask.`,
+			};
+		}
 		const bound = readSnapshotBoundTeammateIds(source, own.graph_snapshot_id);
 		if (bound.includes(teammateId)) return undefined;
 		return {

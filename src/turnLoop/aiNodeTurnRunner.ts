@@ -218,7 +218,11 @@ class DefaultAINodeTurnRunner implements AINodeTurnRunner {
 					this.contextSettled = true;
 					const project = runner.config.sessionProjectContext ?? suppliedProjectContext?.text;
 					const definition = actorDefinitionText(input.context.actorDefinition);
-					input.context.settleTurnContext?.({ ...(project !== undefined ? { project } : {}), ...(definition !== undefined ? { definition } : {}) });
+					input.context.settleTurnContext?.({
+						...(project !== undefined ? { project } : {}),
+						...(definition !== undefined ? { definition } : {}),
+						...(input.context.teammateCatalog !== undefined ? { teammates: input.context.teammateCatalog } : {}),
+					});
 				}
 				const built = buildAINodeModelRequest(runner.config, round.callInput, round.owningActorHistory, this.toolResultFollowups, this.loadedSkillFragments, suppliedProjectContext);
 				round.request = built.request;
@@ -1057,6 +1061,8 @@ function buildAINodeModelRequest(
 		baseInstructions: config.baseInstructions ?? NIMBLINGS_BASE_PROMPT,
 		recording: requestMatchKeyRecording(config.recordingRequestMatchKey?.(input)),
 		actorDefinition,
+		teammateCatalog: input.node.teammate_ref && input.context.listsTeammatePeers !== false
+			? (baseline ? baseline.teammates : input.context.teammateCatalog) : undefined,
 		sessionProjectContext: baseline ? baseline.project : config.sessionProjectContext ?? suppliedProjectContext?.text,
 		sessionProjectContextTitle: suppliedProjectContext?.title,
 		sessionProjectRoot: config.projectRoot,

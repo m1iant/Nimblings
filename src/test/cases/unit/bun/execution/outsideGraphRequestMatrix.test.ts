@@ -8,6 +8,8 @@ import { createCaptainEffectivePolicy } from "../../../../../server/captain/capt
 import { createAINodeTurnRunner } from "../../../../../turnLoop";
 import { buildCaptainModelRequest } from "../../../../../turnLoop";
 import { sortedJson } from "../../../../../core";
+import { createProviderToolMappings } from "../../../../../model/providers/http/toolNameMapping";
+import { openAiResponsesRequestBody } from "../../../../../model/providers/openai/responsesRequestBody";
 import { createAINodeExecutionServices } from "../../../../../execution";
 import {
 	AI_NODE_WORK_PROMPT,
@@ -33,7 +35,7 @@ import {
 	createFlowRun,
 	createGraphWithSnapshot,
 	createNodeRun,
-	ensureTeammateConversation,
+	createAINodeTurn,
 	ensureCaptainActorConversation,
 	markFlowRunRunning,
 	startNodeRun,
@@ -47,8 +49,7 @@ import {
 	createToolRegistry,
 } from "../../../../../tools";
 import { createInMemoryToolInvocationPersistence } from "../../../../support/fakes/toolInvocationPersistenceMemory";
-import { appendAcceptedItemInTx } from "../../../../../storage/conversations/conversationItemWriter";
-import { createTurnInTx } from "../../../../../storage/conversations/turnWriter";
+
 import { buildConversationTurnRequest } from "../../../../../execution/agents/teammateConversationRequest";
 import { resolveNodeAbilityPolicy } from "../../../../../abilityPolicy";
 import { createDeterministicClock, createDeterministicIdSource, createGraphFixtureBuilder, graphSnapshotDocument } from "../../../../support";
@@ -86,10 +87,10 @@ const NOTICE_RULE_PHRASES = [
 // the AINode only framework tools, and the Nimbling's allowed tools exclude
 // agent.spawn. The Captain request and agent.spawn schema tests pin the tool.
 const BASELINE_DIGESTS = {
-	delegated: "bcc312cde1952e7e4e00e4d4ec2d739c2bcc4f1af38b002ab4c38b41378baefd",
-	direct: "d911c9ecf0f7a5bbf85ce687874da8e60b9056fadec86c0762eb95622fd12c88",
-	node: "61e533a82eb2060b54f964ecc1e94d5cb77a3a007e82ea24d50143f422406c13",
-	nimbling: "af51ec32833443ba6d6073033c8b5a1e4feee90c55b69cdb7f257421b4b2d22d",
+	delegated: "bb5ac7ee321e6438d0ab9beb7190269644550f8eba108f39940d323f72984c28",
+	direct: "5d2ac7b86b32032d9a4a66a6e8743c00ecf7cca643ddc3ded0d885bf7c27adaa",
+	node: "5ac861a3978cbc25e9c4f7e799ffc92e9babebde9a47018057f49cda0d8becaa",
+	nimbling: "52b9729ac930c3dd16665204db5f30e133bdbd0b56d153e19d763ff59fee3bc7",
 } as const;
 
 function requestDigest(request: ModelRequest, without?: (item: ModelRequest["input"][number]) => boolean): string {
@@ -227,23 +228,19 @@ async function collectMatrix(): Promise<Matrix> {
 	const nodeClock = createDeterministicClock({ now: at(230), step_ms: 1 });
 	const nodeServices = createAINodeExecutionServices({ teammateIdleRuntime: noHostProcesses, db: nodeDb, ids: createDeterministicIdSource("matrix-node"), now: () => nodeClock.tick(),
 		model: { provider_id: nodeAdapter2.id, model_id: "host-model" }, adapter: nodeAdapter2,
-		teammateRegistry: teammateRegistryFor(teammateDefinition("tester", "MATRIX-TESTER"), teammateDefinition("reviewer", "MATRIX-REVIEWER")) });
+		teammateRegistry: teammateRegistryFor(teammateDefinition("reviewer", "MATRIX-REVIEWER")) });
 	createGraphWithSnapshot(nodeDb, { graph_id: "graph_matrix", graph_snapshot_id: "gv_matrix",
-		graph_json: graphSnapshotDocument(createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: "tester" }, { teammateId: "reviewer" }] } })
-			.start("start").aiNode("work", { context_mode: "fresh", initial_prompt: "work", teammate_ref: { teammateId: "tester" } }).end("end")
+		graph_json: graphSnapshotDocument(createGraphFixtureBuilder({ contract: { teammate_refs: [{ teammateId: "reviewer" }] } })
+			.start("start").aiNode("work", { context_mode: "fresh", initial_prompt: "work" }).end("end")
 			.edge("s_w", "start", "work").edge("w_e", "work", "end").build()) });
 	createFlowRun(nodeDb, { flow_run_id: "flow_matrix", graph_snapshot_id: "gv_matrix", created_at: nodeClock.tick() });
 	markFlowRunRunning(nodeDb, "flow_matrix", nodeClock.tick());
 	const nodeRun = createNodeRun(nodeDb, { flow_run_id: "flow_matrix", graph_node_id: "work", status: "ready", created_at: nodeClock.tick() });
 	startNodeRun(nodeDb, nodeRun.node_run_id, nodeClock.tick());
-	const tester = ensureTeammateConversation(nodeDb, { teammate_id: "tester", created_at: nodeClock.tick() });
-	nodeDb.transaction((tx) => {
-		appendAcceptedItemInTx(tx, { item_id: "item_matrix_node", conversation_id: tester.conversation_id, item_kind: "user_input", text_body: "Work", created_at: nodeClock.tick() });
-		createTurnInTx(tx, { turn_id: "turn_matrix_node", conversation_id: tester.conversation_id, input_item_id: "item_matrix_node", actor_id: tester.actor_id, execution_teammate_id: "tester", node_run_id: nodeRun.node_run_id, created_at: nodeClock.tick() });
-	});
-	startTurn(nodeDb, "turn_matrix_node", nodeClock.tick());
+	const worker = createAINodeTurn(nodeDb, { node_run_id: nodeRun.node_run_id, parent_actor_id: "actor_captain",
+		turn_id: "turn_matrix_node", prompt: "Work", created_at: nodeClock.tick() });
 	await spawnFromCaptain({ db: nodeDb, services: nodeServices, clock: () => nodeClock.tick(), callId: "call_matrix_node", parentTurnId: "turn_matrix_node",
-		parentActorId: tester.actor_id, parentConversationId: tester.conversation_id, surface: "ai_node_tool_call",
+		parentActorId: worker.actor_id!, parentConversationId: worker.conversation_id, surface: "ai_node_tool_call",
 		args: { prompt: "MATRIX-NODE-DELEGATED", target: { kind: "teammate", teammate_id: "reviewer" } } });
 	await nodeServices.agentRuntime.drainParentDependencies("turn_matrix_node");
 	const nodeDelegated = nodeAdapter2.requests.find((request) => allText(request).includes("MATRIX-NODE-DELEGATED"));
@@ -276,6 +273,18 @@ let matrix: Promise<Matrix> | undefined;
 const requests = () => (matrix ??= collectMatrix());
 
 describe("outside-Graph notice layer across the five request kinds", () => {
+	it("keeps only outside Teammate notices inline on the OpenAI wire", async () => {
+		const all = await requests();
+		const notice = `${OUTSIDE_GRAPH_NOTICES_PROMPT.title}\n\n${OUTSIDE_GRAPH_NOTICES_PROMPT.text}`;
+		for (const [kind, request] of Object.entries(all)) {
+			const body = openAiResponsesRequestBody({ request }, createProviderToolMappings(request.tools), {});
+			const inline = kind === "direct" || kind === "delegated";
+			expect((body.instructions ?? "").split(notice).length - 1, kind).toBe(kind === "captain" ? 1 : 0);
+			const messages = body.input.filter(item => JSON.stringify(item).includes(JSON.stringify(notice)));
+			expect(messages, kind).toEqual(inline ? [{ role: "developer", content: notice }] : []);
+		}
+	});
+
 	it("dumps request digests when asked (baseline capture)", async () => {
 		const dir = process.env.W_DUMP_DIR;
 		if (!dir) return;
@@ -329,6 +338,15 @@ describe("outside-Graph notice layer across the five request kinds", () => {
 		expect(request.input.some(isNotice)).toBe(false);
 		for (const phrase of NOTICE_RULE_PHRASES) expect(allText(request), phrase).not.toContain(phrase);
 		expect(requestDigest(request)).toBe(BASELINE_DIGESTS[kind]);
+	});
+
+	it("keeps delegation guidance scoped to the task and leaves Graph vocabulary to Captain", () => {
+		expect(NIMBLINGS_BASE_PROMPT).not.toMatch(/Graph|FlowRun|graph node/);
+		expect(NIMBLINGS_TERMS_PROMPT).toContain("outside an AINode task");
+		expect(NIMBLINGS_TERMS_PROMPT).toContain("even for a single task");
+		expect(NIMBLINGS_TERMS_PROMPT).toContain("independence matters more than smallness");
+		expect(AI_NODE_WORK_PROMPT).toContain("a Teammate does not delegate to another Teammate");
+		expect(CAPTAIN_ROLE_OVERLAY).toContain('mode "background"');
 	});
 
 	it("keeps the rules out of the shared base and the Teammate identity", () => {

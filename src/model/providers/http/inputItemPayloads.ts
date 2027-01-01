@@ -22,6 +22,7 @@ export function openAiInputPayloads(
 	items: readonly ModelInputItem[],
 	options: Readonly<{
 		excludeInstructionRoles?: boolean;
+		isTopLevelInstruction?: (item: ModelInputItem) => boolean;
 		encodeImage?: ImageEncoder;
 		/** The model this request goes to; reasoning items from any other model are dropped here as a last guard. */
 		model?: { provider_id: string; model_id: string };
@@ -30,7 +31,7 @@ export function openAiInputPayloads(
 	return items
 		.filter(hasProviderInputContent)
 		.flatMap((item) =>
-			options.excludeInstructionRoles && isInstructionItem(item)
+			options.excludeInstructionRoles && (options.isTopLevelInstruction ?? isInstructionItem)(item)
 				? []
 				: openAiInputItems(item, options.encodeImage, options.model),
 		);

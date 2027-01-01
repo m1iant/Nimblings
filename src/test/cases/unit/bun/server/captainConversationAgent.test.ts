@@ -5,7 +5,9 @@ import { postSessionExecutionControlRoute } from "../../../../../server/sessions
 import { shutdownProductSessionExecutionWaiters, resumeRecoveredCaptainAndAgentWork } from "../../../../../server/bootstrap/start";
 import { readSessionExecutionStateSync } from "../../../../../storage/sessions/sessionExecutionControl";
 import { writeConversationModelOverride } from "../../../../../config/conversationModelOverride";
-import { recoverSessionStartup } from "../../../../../storage";
+import { createInMemoryTeammateRegistry } from "../../../../support/harnesses/appServerHarness";
+import { teammateDefinition } from "../../../../support/fixtures/execution/flowRuntimeFixtures.support";
+import { readContextChanges, recoverSessionStartup } from "../../../../../storage";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -311,6 +313,74 @@ describe("Captain conversation Agent", () => {
 		expect(await listToolInvocations(db)).toEqual([]);
 	});
 
+	it("keeps Captain's catalog baseline stable and delivers only routing changes", async () => {
+		const db = await openTempSessionDb();
+		const adapter = new CompactingCaptainAdapter();
+		const context = await captainContext(db, adapter, "catalog");
+		const { registry } = createInMemoryTeammateRegistry();
+		context.teammateRegistry = registry;
+		const reader = teammateDefinition("reader", "Private.");
+		const reviewer = teammateDefinition("reviewer", "Review.");
+		const edits = [
+			[reader],
+			[{ ...reader, prompt: "Changed.", ui: { color: "red" }, model: "ignored" }],
+			[reader, reviewer],
+			[{ ...reader, description: "New specialty" }, reviewer],
+			[reviewer],
+			[],
+		];
+		for (const [index, entries] of edits.entries()) {
+			registry.list = async () => entries;
+			await expect(submit(context, "catalog_" + index, "Remember alpha.")).resolves.toMatchObject({ body: { status: "completed" } });
+			const request = adapter.requests[index]!;
+			const catalog = request.input.filter(item => item.title === "Project Teammate catalog");
+			expect(catalog.map(item => item.text)).toEqual(['- reader ("Teammate reader"): Fixture reader']);
+			const changes = readContextChanges(db, "conversation_captain", 0);
+			expect(changes).toHaveLength(Math.max(0, index - 1));
+			if (index >= 2) {
+				const latest = changes.at(-1)!;
+				expect(latest.text).toContain("The project Teammate catalog");
+				expect(latest.text).toContain(["Fixture reviewer", "New specialty", "Fixture reviewer", "removed"][index - 2]!);
+				expect(request.input.some(item => item.text === latest.text)).toBe(true);
+			}
+		}
+	});
+
+	it("delivers the first peer after an empty baseline and keeps it across a registry read error", async () => {
+		const db = await openTempSessionDb();
+		const adapter = new CompactingCaptainAdapter();
+		const context = await captainContext(db, adapter, "catalog-first");
+		const { registry } = createInMemoryTeammateRegistry();
+		context.teammateRegistry = registry;
+		await expect(submit(context, "empty", "Remember alpha.")).resolves.toMatchObject({ body: { status: "completed" } });
+		registry.list = async () => [teammateDefinition("reader", "Read.")];
+		await expect(submit(context, "first", "Remember alpha.")).resolves.toMatchObject({ body: { status: "completed" } });
+		registry.list = async () => { throw Object.assign(new Error("unreadable"), { code: "EACCES" }); };
+		await expect(submit(context, "unreadable", "Remember alpha.")).resolves.toMatchObject({ body: { status: "completed" } });
+		expect(readContextChanges(db, "conversation_captain", 0)).toHaveLength(1);
+		for (const request of adapter.requests) expect(request.input.some(item => item.title === "Project Teammate catalog")).toBe(false);
+		for (const request of adapter.requests.slice(1)) expect(request.input.some(item => item.text?.includes("Fixture reader"))).toBe(true);
+	});
+
+	it("rebases the Captain catalog immediately when an edit is followed by compaction", async () => {
+		const db = await openTempSessionDb();
+		const adapter = new CompactingCaptainAdapter();
+		const context = await captainContext(db, adapter, "catalog-rebase", "app_server", undefined, undefined, 1);
+		const entries = [teammateDefinition("reader", "Read.")];
+		const { registry } = createInMemoryTeammateRegistry();
+		context.teammateRegistry = registry;
+		registry.list = async () => entries;
+		await expect(submit(context, "catalog_a", "Remember alpha.")).resolves.toMatchObject({ body: { status: "completed" } });
+		entries.push(teammateDefinition("reviewer", "Review."));
+		await expect(submit(context, "catalog_b", "What do you remember?")).resolves.toMatchObject({ body: { status: "completed" } });
+		expect(adapter.requestKinds).toEqual(["turn", "compaction", "turn"]);
+		const catalogs = adapter.requests.map(request => request.input.find(item => item.title === "Project Teammate catalog")?.text);
+		expect(catalogs[0]).toContain("Fixture reader");
+		expect(catalogs[1]).toBe(catalogs[0]);
+		expect(catalogs[2]).toBe(catalogs[0] + '\n- reviewer ("Teammate reviewer"): Fixture reviewer');
+		expect(adapter.requests[2]!.input.some(item => item.text?.includes("The project Teammate catalog"))).toBe(false);
+	});
+
 	it("creates and reuses a durable Captain context checkpoint at the token threshold", async () => {
 		const db = await openTempSessionDb();
 		const adapter = new CompactingCaptainAdapter();
@@ -437,6 +507,7 @@ describe("Captain conversation Agent", () => {
 		expect(usage.total_tokens).toBe(1_500);
 		expect(usage.estimated_project_context_tokens).toBeGreaterThan(0);
 		expect(usage.estimated_project_context_tokens).toBeLessThan(100);
+		expect(adapter.requests[0]!.input.some(item => item.title === "Project Teammate catalog")).toBe(false);
 		// The instructions grow by about 6,000 tokens between Turns. The ledger still says 1,500, so the growth
 		// measured against the recorded size pushes the next Turn over the threshold before its first work call.
 		// (The fake usage is far below the request estimate, so the calibration scale sits at its 1/3 floor; the

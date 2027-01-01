@@ -3,6 +3,8 @@ import { applyHostModelLimits, modelCompactionThreshold } from "../../../../../c
 import { OUTSIDE_GRAPH_NOTICES_PROMPT } from "../../../../../prompts";
 import { ESTIMATED_BYTES_PER_TOKEN, estimateModelRequestInputTokens, modelRequestInputBudget } from "../../../../../modelContext";
 import type { ModelRequest, ModelToolCall } from "../../../../../model";
+import { createProviderToolMappings } from "../../../../../model/providers/http/toolNameMapping";
+import { openAiResponsesRequestBody } from "../../../../../model/providers/openai/responsesRequestBody";
 import { anthropicInputPayloads, isInstructionItem, openAiInputPayloads } from "../../../../../model/providers/http/inputItemPayloads";
 import { AI_NODE_COMPLETED_SUMMARY } from "../../../../../tools/builtins/frameworkTools";
 import { submitCommand, type SessionDbHandle } from "../../../../../storage";
@@ -321,6 +323,17 @@ describe("AINode context: each thing once", () => {
 			expect(chatInstructions.filter((text) => text !== OUTSIDE_GRAPH_NOTICES_PROMPT.text)).toEqual(instructions(node));
 			expect(JSON.stringify(chat?.tools)).toBe(JSON.stringify(node.tools));
 			expect(nodeTasks(chat)).toBe(nodeTasks(node));
+			const wire = (request: ModelRequest) =>
+				openAiResponsesRequestBody({ request }, createProviderToolMappings(request.tools), {});
+			const nodeWire = wire(node);
+			const chatWire = wire(chat!);
+			expect(chatWire.instructions).toBe(nodeWire.instructions);
+			expect(JSON.stringify(chatWire.tools)).toBe(JSON.stringify(nodeWire.tools));
+			expect(chatWire.input.slice(0, nodeWire.input.length)).toEqual(nodeWire.input);
+			expect(chatWire.input.at(-1)).toEqual({
+				role: "developer",
+				content: `${OUTSIDE_GRAPH_NOTICES_PROMPT.title}\n\n${OUTSIDE_GRAPH_NOTICES_PROMPT.text}`,
+			});
 			// Each request's conversation starts with the previous one's (the provider's cache holds across the switch).
 			const conversation = (request: ModelRequest) => request.input.filter((item) => !isInstructionItem(item)).map((item) => JSON.stringify([item.layer, item.role_hint, item.text, item.tool_result?.toolCallId, item.tool_result?.toolArguments, item.tool_result?.summary]));
 			const isPrefix = (earlier: ModelRequest, later: ModelRequest) => expect(conversation(later).slice(0, conversation(earlier).length)).toEqual(conversation(earlier));

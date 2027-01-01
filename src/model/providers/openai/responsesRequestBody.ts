@@ -6,7 +6,7 @@ import { requestLimits, isRecord, optionalNumber } from "../http/valueReaders";
 import { PROVIDER_FALLBACK_INSTRUCTIONS, REGISTERED_TOOL_DESCRIPTION } from "../../../prompts";
 import { openAiInputPayloads, hasProviderInputContent, isInstructionItem, renderProviderInputText } from "../http/inputItemPayloads";
 import { providerStrictJsonSchemaPayload, providerToolInputSchema } from "../http/jsonSchemaPayload";
-import { describeModelTool } from "../../../modelContext";
+import { describeModelTool, type ModelInputItem } from "../../../modelContext";
 
 export function openAiResponsesRequestBody(
 	input: AdapterStreamInput,
@@ -81,6 +81,7 @@ export function openAiResponsesRequestBody(
 		input: openAiInputPayloads(input.request.input, {
 			model: input.request.model,
 			excludeInstructionRoles: instructions !== undefined,
+			isTopLevelInstruction: isOpenAiTopLevelInstruction,
 			encodeImage: wireEncoder(input, options.encodeImage),
 		}),
 		store: false,
@@ -116,10 +117,15 @@ export function codexChatGptTransportModelId(modelId: string): string {
 	return modelId === "gpt-5.6" ? "gpt-5.6-sol" : modelId;
 }
 
+// Keep the outside-only notice in place as a developer message so node visits share the same instructions.
+function isOpenAiTopLevelInstruction(item: ModelInputItem): boolean {
+	return isInstructionItem(item) && item.provenance?.ref !== "teammate-outside-node-notices";
+}
+
 function openAiInstructionText(input: AdapterStreamInput): string | undefined {
 	const parts = input.request.input
 		.filter(hasProviderInputContent)
-		.filter(isInstructionItem)
+		.filter(isOpenAiTopLevelInstruction)
 		.map(renderProviderInputText);
 	return parts.length > 0 ? parts.join("\n\n") : undefined;
 }

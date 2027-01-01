@@ -33,6 +33,7 @@ export function buildConversationTurnRequest(input: {
 	role: { title: string; text: string };
 	actorKind: "teammate" | "ordinary_agent";
 	sessionProjectContext?: string;
+	teammateCatalog?: string;
 	sessionProjectContextTitle?: string;
 	/** Decides the listed tools: the same list the conversation's AINode visits show. */
 	listPolicy: EffectiveAbilityPolicy;
@@ -68,6 +69,7 @@ export function buildConversationTurnRequest(input: {
 		baseInstructions: input.baseInstructions ?? NIMBLINGS_BASE_PROMPT,
 		actorDefinition: { actorKind: input.actorKind, title: input.role.title, text: input.role.text },
 		sessionProjectContext: input.sessionProjectContext,
+		teammateCatalog: input.actorKind === "teammate" ? input.teammateCatalog : undefined,
 		sessionProjectContextTitle: input.sessionProjectContextTitle,
 		sessionProjectRoot: input.db.session.project_root,
 		// Loaded Skills follow the listed tools, as in the conversation's AINode visits.
@@ -89,7 +91,7 @@ export function buildConversationTurnRequest(input: {
 	const namedOutsideNodes = input.actorKind === "teammate" && callerFlowRunIdOf(input.db, input.turn.turn_id) === undefined;
 	const notices: ModelInputItem[] = namedOutsideNodes
 		? [{ kind: "instruction", role_hint: "developer", layer: "policy_filtered_abilities", ...OUTSIDE_GRAPH_NOTICES_PROMPT,
-			priority: POLICY_FILTERED_ABILITIES_LAYER_PRIORITY, provenance: { component: "config", ref: "outside-graph-notices" } }]
+			priority: POLICY_FILTERED_ABILITIES_LAYER_PRIORITY, provenance: { component: "config", ref: "teammate-outside-node-notices" } }]
 		: [];
 	const historyAt = built.input.findIndex((item) => item.layer === "policy_filtered_abilities" || item.layer === "output_contract");
 	const at = historyAt < 0 ? built.input.length : historyAt;
