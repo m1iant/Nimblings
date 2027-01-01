@@ -15,10 +15,7 @@ import {
 	type StartedNimblingsWorkspaceServer,
 } from "../server";
 import { resolveRuntimeModelInference, resolveRuntimeModelRefs } from "../model";
-import {
-	startNimblingsWebDevServer,
-	type StartedNimblingsWebServer,
-} from "./productDevServer";
+import type { StartedNimblingsWebServer } from "./productDevServer";
 
 export const NIMBLINGS_SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const NIMBLINGS_WEB_DIST_DIR = join(NIMBLINGS_SOURCE_ROOT, "dist", "web");
@@ -219,6 +216,7 @@ export async function startNimblingsProduct(
 			host: LOOPBACK_HOST,
 			port: options.appPort,
 		});
+		const { startNimblingsWebDevServer } = await import("./productDevServer");
 		webServer = await startNimblingsWebDevServer({
 			sourceRoot: NIMBLINGS_SOURCE_ROOT,
 			liveUpdates: options.liveUpdates ?? false,

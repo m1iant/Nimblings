@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
+  workflow_call:
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +13,6 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -23,6 +24,8 @@ jobs:
           node-version: '22.22.0'
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.14"
       - name: Install native test tools
         run: |
           sudo apt-get update
@@ -33,7 +36,7 @@ jobs:
           bun node_modules/@playwright/test/cli.js install --with-deps chromium
       - name: Check types and build WebUI
         run: |
-          bun run typecheck
+          NODE_OPTIONS=--max-old-space-size=5120 bun run typecheck
           bun run build:web
       - name: Run tooling, database, browser and replay checks
         run: |
@@ -52,3 +55,33 @@ jobs:
             -g 'persists Captain and Nimbling portraits'
           sh scripts/with-localhost-no-proxy.sh bun run replay:run --scenario example-3-parallel-audit \
             --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --artifact-root "$run_root/replay"
+      - name: Package CLI and verify a clean global installation
+        run: |
+          node scripts/package-cli.mjs
+          npm pack ./dist/npm --pack-destination dist
+          package=$(realpath dist/nimblings-*.tgz)
+          root=$(mktemp -d)
+          npm install --global --prefix "$root" "$package" --no-audit --no-fund
+          cd "$root"
+          export XDG_DATA_HOME="$root/data"
+          ./bin/nimblings --help
+          ./bin/nimblings --no-open --port 0 >server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            kill -0 "$pid" || break
+            url=$(sed -n 's/^Nimblings WebUI: //p' server.log | head -1)
+            if [ -n "$url" ] && curl -fsSL "$url" -o page.html && grep -qi '<html' page.html; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: Upload verified npm package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nimblings-${{ github.sha }}
+          path: dist/nimblings-*.tgz
+          if-no-files-found: error
+          retention-days: 7

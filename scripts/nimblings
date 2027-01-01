@@ -11,7 +11,9 @@ while [ -L "$script_path" ]; do
 done
 script_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
 
-if command -v bun >/dev/null 2>&1; then
+if [ -x "$script_dir/../node_modules/.bin/bun" ]; then
+	bun_bin="$script_dir/../node_modules/.bin/bun"
+elif command -v bun >/dev/null 2>&1; then
 	bun_bin=$(command -v bun)
 elif [ -x "$HOME/.bun/bin/bun" ]; then
 	bun_bin="$HOME/.bun/bin/bun"
