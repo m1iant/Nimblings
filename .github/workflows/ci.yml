@@ -47,13 +47,16 @@ jobs:
           npm install --global --prefix "$root" "$package" --no-audit --no-fund
           cd "$root"
           export XDG_DATA_HOME="$root/data"
+          test -x ./lib/node_modules/nimblings/node_modules/.bin/bun
           ./bin/nimblings --help
           ./bin/nimblings --no-open --port 0 >server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           while kill -0 "$pid" 2>/dev/null; do
             url=$(sed -n 's/^Nimblings WebUI: //p' server.log | head -1)
-            if [ -n "$url" ] && curl -fsSL "$url" -o page.html && grep -qi '<html' page.html; then
+            if [ -n "$url" ]; then
+              curl -fsSL "$url" -o page.html
+              grep -qi '<html' page.html
               exit 0
             fi
             sleep 1
@@ -68,7 +71,6 @@ jobs:
           export XDG_DATA_HOME="$run_root/data"
           # Keep Vite's browser fixture cache under its project root.
           export NIMBLINGS_TEST_OUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/test-runs/$GITHUB_RUN_ID"
-          export NIMBLINGS_TEST_TIME_SCALE=3
           mkdir -p "$TMPDIR" "$XDG_DATA_HOME"
 
           bun run test:audit
@@ -82,7 +84,23 @@ jobs:
       - name: Show browser failure context
         if: failure()
         run: |
-          find artifacts/test-runs -name error-context.md -exec head -80 {} \; || true
+          python3 - <<'PYTHON'
+          import json, pathlib, zipfile
+          for path in pathlib.Path("artifacts/test-runs").rglob("trace.zip"):
+              with zipfile.ZipFile(path) as archive:
+                  for name in archive.namelist():
+                      if not name.endswith((".trace", ".network")):
+                          continue
+                      for line in archive.open(name):
+                          event = json.loads(line)
+                          if event.get("type") == "console" and event.get("messageType") == "error":
+                              print("Browser error", event.get("text", "")[:300])
+                          if event.get("method") == "pageError":
+                              print("Page exception", str(event.get("params"))[:500])
+                          response = event.get("snapshot", {}).get("response", {})
+                          if response.get("status", 200) >= 400:
+                              print("HTTP", response["status"], event["snapshot"]["request"]["url"].split("?")[0])
+          PYTHON
       - name: Upload verified npm package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

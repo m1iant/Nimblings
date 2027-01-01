@@ -25,6 +25,36 @@ Run `sh scripts/nimblings --help` for the launcher's browser and proxy options.
 `build:web` writes the WebUI and its bundled dependency notices to
 `dist/web/`. Keep the generated assets with the page when serving the build.
 
+## CLI packages and releases
+
+Branch pushes and pull requests run CI. A successful run keeps the installable
+tarball in the Actions artifacts for seven days. Download and extract the
+artifact, then run `npm install -g ./nimblings-<version>.tgz` with the actual
+filename. The package targets Linux and macOS with Node.js 22.14 or later.
+npm installs Bun alongside the CLI.
+
+To inspect the package from a clean checkout with dependencies installed, run
+the following from the repository root.
+
+```sh
+bun run build:web
+node scripts/package-cli.mjs
+npm pack ./dist/npm --pack-destination dist
+```
+
+The root package stays private. Publish only the verified tarball. For a new
+npm package, the maintainer must establish ownership before configuring npm
+trusted publishing. Configure GitHub Actions as the trusted publisher for
+`release.yml` and environment `npm`, with direct publishing enabled. Restrict
+the GitHub environment to version tags matching `v*.*.*`.
+
+For subsequent stable releases, start from a clean, up-to-date `master`.
+Use `npm version patch`, `npm version minor`, or `npm version major`. Push
+`master`, wait for CI, then push just the new tag with
+`git push origin "v$(node -p 'require("./package.json").version')"`.
+The release workflow checks the version and ancestry, reruns CI, publishes
+its verified tarball to npm using OIDC, and attaches it to a GitHub Release.
+
 ## Static checks
 
 | Command | Does |
