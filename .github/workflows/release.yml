@@ -41,7 +41,28 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: nimblings-${{ github.sha }}
+      - name: Check whether the npm package exists
+        id: registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/nimblings)
+          case "$status" in
+            200) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            404)
+              # Trusted publishing can only be configured after the package exists.
+              releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'length')
+              if [ "$releases" != 0 ]; then
+                echo "::error::The npm package is missing after the initial GitHub release."
+                exit 1
+              fi
+              echo "::warning::First release is GitHub only. Publish the attached tarball with npm 2FA and configure trusted publishing."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "::error::Unexpected npm registry status $status"; exit 1 ;;
+          esac
       - name: Publish the verified package with npm trusted publishing
+        if: steps.registry.outputs.publish == 'true'
         run: |
           package="nimblings-${GITHUB_REF_NAME#v}.tgz"
           npm publish "./$package" --access public --ignore-scripts
@@ -59,5 +80,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "nimblings-${GITHUB_REF_NAME#v}.tgz" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          package="nimblings-${GITHUB_REF_NAME#v}.tgz"
+          sha256sum "$package" > "$package.sha256"
+          cat > notes.md <<EOF
+          ## Install from this release
+
+          On Linux or macOS with Node.js 22.14 or newer, download the package and checksum below and run:
+
+          \`\`\`sh
+          shasum -a 256 -c $package.sha256
+          npm install -g ./$package
+          nimblings --no-open
+          \`\`\`
+
+          The package includes the WebUI and installs Bun automatically.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$package" "$package.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md --generate-notes

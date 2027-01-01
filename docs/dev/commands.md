@@ -42,9 +42,14 @@ node scripts/package-cli.mjs
 npm pack ./dist/npm --pack-destination dist
 ```
 
-The root package stays private. Publish only the verified tarball. For a new
-npm package, the maintainer must establish ownership before configuring npm
-trusted publishing. Configure GitHub Actions as the trusted publisher for
+The root package stays private. When neither an npm package nor a GitHub
+release exists, the first version tag creates a GitHub release with the
+verified tarball and its SHA-256 checksum. Download both files and verify the
+checksum as shown in the release notes. With npm 2FA enabled, publish this
+same tarball using `npm publish ./nimblings-<version>.tgz --access public`.
+Later tags fail if the package is missing.
+
+Configure GitHub Actions as the trusted publisher for
 `release.yml` and environment `npm`, with direct publishing enabled. Restrict
 the GitHub environment to version tags matching `v*.*.*`.
 
