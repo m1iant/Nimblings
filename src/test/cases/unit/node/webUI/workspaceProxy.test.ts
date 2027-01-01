@@ -27,17 +27,21 @@ describe("Workspace HTTP proxy ownership", () => {
 		expect(
 			await startNimblingsWebDevServer({
 				sourceRoot: "/tmp/launcher-test",
+				liveUpdates: false,
 				host: "127.0.0.1",
-				port: 0,
+				port: 5173,
 				appServerUrl: "http://127.0.0.1:4100",
 			}),
 		).toBe(server);
 		const options = vite.createServer.mock.calls[0]?.[0] as UserConfig;
+		expect(options.publicDir).toBe(false);
+		expect(options.server).toMatchObject({ cors: false, hmr: false, watch: null });
+		expect(options.server?.fs?.allow).toBeUndefined();
 		expect(forwarding(options.plugins)).toEqual({
 			target: "http://127.0.0.1:4100",
-			prefixes: ["/workspace", "/settings", "/sessions"],
+			prefixes: ["/workspace", "/settings", "/sessions", "/auth"],
 			// Settings changes compare Origin with Host, so these keep the browser's Host.
-			keepHost: ["/workspace", "/settings"],
+			keepHost: ["/workspace", "/settings", "/sessions", "/auth"],
 		});
 		// No http-proxy routes: they stall large bodies under Bun.
 		expect(options.server?.proxy).toBeUndefined();
@@ -50,9 +54,9 @@ describe("Workspace HTTP proxy ownership", () => {
 		const options = await config({ command: "serve", mode: "test" });
 		expect(forwarding(options.plugins)).toEqual({
 			target: "http://127.0.0.1:4100",
-			prefixes: ["/workspace", "/settings", "/sessions"],
+			prefixes: ["/workspace", "/settings", "/sessions", "/auth"],
 			// Settings changes compare Origin with Host, so these keep the browser's Host.
-			keepHost: ["/workspace", "/settings"],
+			keepHost: ["/workspace", "/settings", "/sessions", "/auth"],
 		});
 		expect(options.server?.proxy).toBeUndefined();
 	});

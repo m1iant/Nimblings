@@ -11,6 +11,16 @@ while [ -L "$script_path" ]; do
 done
 script_dir=$(CDPATH= cd -P "$(dirname "$script_path")" && pwd)
 
+if command -v bun >/dev/null 2>&1; then
+	bun_bin=$(command -v bun)
+elif [ -x "$HOME/.bun/bin/bun" ]; then
+	bun_bin="$HOME/.bun/bin/bun"
+else
+	printf 'nimblings: bun not found in PATH or %s/.bun/bin/bun\n' "$HOME" >&2
+	printf 'Install Bun from https://bun.sh and try again.\n' >&2
+	exit 127
+fi
+
 no_proxy_requested=0
 for argument do
 	if [ "$argument" = "--no-proxy" ]; then
@@ -22,7 +32,7 @@ done
 if [ "$no_proxy_requested" -eq 1 ]; then
 	# Clear inherited proxy settings before Bun or the shared browser starts.
 	unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
-	exec bun "$script_dir/nimblings.ts" "$@"
+	exec "$bun_bin" "$script_dir/nimblings.ts" "$@"
 fi
 
 # Respect the caller's proxy environment; no machine-specific proxy is assumed.
@@ -35,4 +45,4 @@ if [ -n "$https_proxy_value" ]; then
 	export HTTPS_PROXY=$https_proxy_value https_proxy=$https_proxy_value
 fi
 
-exec sh "$script_dir/with-localhost-no-proxy.sh" bun "$script_dir/nimblings.ts" "$@"
+exec sh "$script_dir/with-localhost-no-proxy.sh" "$bun_bin" "$script_dir/nimblings.ts" "$@"

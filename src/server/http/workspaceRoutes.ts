@@ -37,6 +37,10 @@ export function createWorkspaceRouteHandler(input: {
 			path: request.url ?? "/",
 		});
 		const s = route.segments;
+		if ((s[0] === "workspace" || s[0] === "sessions") && route.method !== "GET" && route.method !== "HEAD") {
+			const csrf = crossOriginMutationError(request);
+			if (csrf) return csrf;
+		}
 		if (s.length === 1 && s[0] === "workspace") {
 			if (route.method !== "GET") return methodNotAllowedWithAllowHeader("GET");
 			return jsonResponse(200, {
@@ -361,6 +365,25 @@ async function readJsonBody(
 	} catch {
 		return { error: invalid("Request body must be valid JSON.") };
 	}
+}
+function crossOriginMutationError(request: IncomingMessage): AppHttpJsonResponse | undefined {
+	const origin = header(request, "origin")?.toLowerCase();
+	const host = header(request, "host")?.toLowerCase();
+	if (origin !== undefined && (!host || (origin !== `http://${host}` && origin !== `https://${host}`))) {
+		return jsonResponse(403, {
+			status: "forbidden",
+			code: "cross_origin_forbidden",
+			message: "Cross-origin workspace mutations are not permitted.",
+		});
+	}
+	if (header(request, "sec-fetch-site")?.toLowerCase() === "cross-site") {
+		return jsonResponse(403, {
+			status: "forbidden",
+			code: "cross_origin_forbidden",
+			message: "Cross-origin workspace mutations are not permitted.",
+		});
+	}
+	return undefined;
 }
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

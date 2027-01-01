@@ -897,7 +897,7 @@ async function startViteProxy(appServerUrl: string): Promise<{
 				},
 			},
 			react(),
-			appServerForwardPlugin({ target: appServerUrl, prefixes: ["/workspace", "/settings", "/sessions"], keepHost: ["/workspace", "/settings"] }),
+			appServerForwardPlugin({ target: appServerUrl, prefixes: ["/workspace", "/settings", "/sessions", "/auth"], keepHost: ["/workspace", "/settings", "/sessions", "/auth"] }),
 			...e2eCoverageVitePlugins(),
 		],
 		server: {

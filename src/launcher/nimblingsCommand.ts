@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { ensureWorkspaceStoragePaths } from "../config";
 import { createServer, type AddressInfo } from "node:net";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isLoopbackHost } from "../server";
 import type { StartedNimblingsProduct } from "./app";
-import { chromium } from "@playwright/test";
 
+const BUILT_WEB_INDEX = join(resolve(dirname(fileURLToPath(import.meta.url)), "../.."), "dist", "web", "index.html");
 
 export type SharedBrowser = {
-	context: Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
+	context: {
+		close(): Promise<void>;
+		once(event: "close", listener: () => void): unknown;
+	};
 	endpoint: string;
 };
 
@@ -17,6 +22,7 @@ export async function openSharedBrowser(input: {
 	port: number;
 	chromiumArgs: string[];
 }): Promise<SharedBrowser> {
+	const { chromium } = await import("@playwright/test");
 	const context = await chromium.launchPersistentContext("", {
 		headless: false,
 		viewport: null,
@@ -35,11 +41,16 @@ export async function openSharedBrowser(input: {
 	}
 }
 
-
-
 export type NimblingsCommandOptions = {
 	workspaceRoot: string;
 	sessionId?: string;
+	port: number;
+	openBrowser: boolean;
+	remote: boolean;
+	host?: string;
+	password?: string;
+	publicUrl?: string;
+	dev: boolean;
 	playwright: boolean;
 	noProxy: boolean;
 	help: boolean;
@@ -59,18 +70,60 @@ type BrowserState = {
 export function parseNimblingsCommandArgs(
 	argv: readonly string[],
 	cwd = process.cwd(),
+	env: NodeJS.ProcessEnv = process.env,
 ): NimblingsCommandOptions {
-	let sessionId: string | undefined;
-	let playwright = true;
+	let workspaceRoot = resolve(cwd);
+	let sessionId = nonBlank(env.NIMBLINGS_SESSION_ID);
+	let port = parsePort(env.NIMBLINGS_PORT ?? env.NIMBLINGS_WEB_PORT, "NIMBLINGS_PORT") ?? 0;
+	let openBrowser = true;
+	let openBrowserExplicit = false;
+	let remote = false;
+	let host: string | undefined;
+	let password = nonBlank(env.NIMBLINGS_PASSWORD);
+	let publicUrl = nonBlank(env.NIMBLINGS_PUBLIC_URL);
+	let dev = false;
+	let playwright = false;
 	let noProxy = false;
 	let help = false;
 
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index];
+		if (argument === "--") continue;
 		switch (argument) {
+			case "--workspace":
+			case "-w":
+				workspaceRoot = resolve(cwd, optionValue(argv, ++index, argument));
+				break;
 			case "--session":
 			case "-s":
 				sessionId = optionValue(argv, ++index, argument);
+				break;
+			case "--port":
+			case "-p":
+				port = parsePort(optionValue(argv, ++index, argument), argument) ?? 0;
+				break;
+			case "--open":
+				openBrowser = true;
+				openBrowserExplicit = true;
+				break;
+			case "--no-open":
+				openBrowser = false;
+				openBrowserExplicit = true;
+				break;
+			case "--remote":
+				remote = true;
+				break;
+			case "--host":
+				host = optionValue(argv, ++index, argument);
+				break;
+			case "--password":
+				password = optionValue(argv, ++index, argument);
+				break;
+			case "--public-url":
+				publicUrl = optionValue(argv, ++index, argument);
+				break;
+			case "--dev":
+				dev = true;
 				break;
 			case "--playwright":
 				playwright = true;
@@ -90,20 +143,60 @@ export function parseNimblingsCommandArgs(
 		}
 	}
 
-	return { workspaceRoot: resolve(cwd), sessionId, playwright, noProxy, help };
+	const externalRequested =
+		remote || Boolean(publicUrl) || (host !== undefined && !isLoopbackHost(host));
+	if (externalRequested && playwright) {
+		throw new Error("--playwright cannot be combined with --remote, --public-url, or a non-loopback --host.");
+	}
+	if (externalRequested && dev) {
+		throw new Error("--dev cannot be combined with --remote, --public-url, or a non-loopback --host.");
+	}
+	if ((externalRequested || playwright) && !openBrowserExplicit) {
+		openBrowser = false;
+	}
+
+	return {
+		workspaceRoot,
+		sessionId,
+		port,
+		openBrowser,
+		remote,
+		...(host !== undefined ? { host } : {}),
+		...(password !== undefined ? { password } : {}),
+		...(publicUrl !== undefined ? { publicUrl } : {}),
+		dev,
+		playwright,
+		noProxy,
+		help,
+	};
 }
 
 export function nimblingsCommandUsage(): string {
 	return `Usage: nimblings [options]
 
-Starts Nimblings with the current directory as its Workspace.
+Starts Nimblings with the current directory as its Workspace, prints the WebUI
+link, and opens it in your default browser.
 
 Options:
-  -s, --session <name>  Open an existing Session or reserve this draft identity
-      --playwright      Open an AI-attachable headed browser (default)
-      --no-playwright   Start the WebUI without opening a browser
-      --no-proxy        Clear HTTP(S)/ALL proxy settings and bypass browser proxy
-  -h, --help            Show this help
+  -w, --workspace <path>  Use another directory as the Workspace (default: cwd)
+  -s, --session <name>    Open an existing Session or reserve this draft identity
+  -p, --port <port>       Port to listen on; 0 chooses a free port (default: 0)
+      --no-open           Print the link without opening a browser
+      --remote            Allow external access (0.0.0.0) with password protection
+      --host <host>       Bind host (non-loopback automatically requires password auth)
+      --password <value>  Access password for remote mode (auto-generated if omitted)
+      --public-url <url>  External URL behind a reverse proxy/tunnel (e.g. https://nim.example.com)
+      --playwright        Open an AI-attachable headed Chromium browser (off by default)
+      --no-playwright     Disable Playwright (default)
+      --dev               Force Vite dev server mode instead of prebuilt dist/web
+      --no-proxy          Clear HTTP(S)/ALL proxy settings and bypass browser proxy
+  -h, --help              Show this help
+
+Examples:
+  nimblings
+  nimblings --port 8080 --no-open
+  nimblings --remote
+  nimblings --remote --public-url https://nim.example.com
 
 Without --no-proxy, inherited HTTP(S)/ALL proxy settings are used; no proxy is assumed.`;
 }
@@ -132,12 +225,25 @@ export async function runNimblingsCommand(
 	}
 	if (options.noProxy) clearNimblingsProxyEnvironment(process.env);
 
-	const { startNimblingsProduct } = await import("./app");
+	const appModule = await import("./app");
+	const { startNimblingsProduct } = appModule;
+	const externalRequested =
+		options.remote ||
+		Boolean(options.publicUrl) ||
+		Boolean(options.host && !isLoopbackHost(options.host));
+	const singlePort = externalRequested || (!options.dev && existsSync(BUILT_WEB_INDEX));
+
 	const product = await startNimblingsProduct({
 		workspaceRoot: options.workspaceRoot,
 		sessionId: options.sessionId,
-		appPort: 0,
-		webPort: 0,
+		appPort: singlePort ? options.port : 0,
+		webPort: options.port,
+		...(options.host ? { host: options.host } : {}),
+		...(options.remote ? { remote: true } : {}),
+		...(options.password ? { password: options.password } : {}),
+		...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
+		...(singlePort ? { singlePort: true } : {}),
+		...(options.dev ? { liveUpdates: true } : {}),
 	});
 	let sharedBrowser: SharedBrowser | undefined;
 	let statePath: string;
@@ -159,18 +265,42 @@ export async function runNimblingsCommand(
 		throw error;
 	}
 
-	console.log(`Nimblings WebUI: ${product.webUrl}`);
+	if (product.authEnabled) {
+		console.log("Nimblings Remote WebUI enabled (password required)");
+		console.log(`  Local:    ${product.webUrl}`);
+		for (const url of product.networkUrls ?? []) {
+			console.log(`  Network:  ${url}`);
+		}
+		if (product.publicWebUrl) {
+			console.log(`  Public:   ${product.publicWebUrl}`);
+		}
+		console.log(
+			product.generatedPassword
+				? `  Password: ${product.generatedPassword}`
+				: "  Password: (custom password configured)",
+		);
+	} else {
+		console.log(`Nimblings WebUI: ${product.webUrl}`);
+	}
 	console.log(`Workspace: ${product.appServer.workspaceRoot}`);
 	if (product.appServer.sessionId) {
 		console.log(`Session: ${product.appServer.sessionId}`);
 	} else {
 		console.log("New conversation: the first accepted Send creates a Session.");
 	}
-	console.log(
-		options.playwright
-			? `Playwright: ready for AI attachment via ${statePath}`
-			: "Playwright: disabled",
-	);
+	if (options.playwright) {
+		console.log(`Playwright: ready for AI attachment via ${statePath}`);
+	}
+	if (options.openBrowser && !options.playwright && Object.hasOwn(appModule, "openProductBrowser")) {
+		try {
+			await appModule.openProductBrowser(product.webUrl);
+		} catch (error) {
+			console.warn(
+				`Could not open the browser automatically: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			console.warn(`Open this URL manually: ${product.webUrl}`);
+		}
+	}
 	console.log("Press Ctrl+C to stop Nimblings.");
 
 	let shuttingDown = false;
@@ -212,6 +342,23 @@ function optionValue(
 		throw new Error(`${option} requires a value.`);
 	}
 	return value;
+}
+
+function parsePort(
+	value: string | undefined,
+	label: string,
+): number | undefined {
+	if (!nonBlank(value)) return undefined;
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65_535) {
+		throw new Error(`${label} must be an integer from 0 through 65535.`);
+	}
+	return parsed;
+}
+
+function nonBlank(value: string | undefined): string | undefined {
+	const trimmed = value?.trim();
+	return trimmed ? trimmed : undefined;
 }
 
 async function launchSharedBrowser(url: string, noProxy: boolean): Promise<SharedBrowser> {

@@ -1,8 +1,45 @@
 import { createServer, type AddressInfo } from "node:net";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join, sep } from "node:path";
 
 import react from "@vitejs/plugin-react";
-import { createServer as createViteServer } from "vite";
+import { createServer as createViteServer, type Plugin } from "vite";
 import { appServerForwardPlugin } from "./appServerForward";
+
+async function canonical(path: string): Promise<string> {
+	try { return await realpath(path); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(path) === path) return path;
+		return join(await canonical(dirname(path)), basename(path));
+	}
+}
+
+// The launcher source tree can also be the user's workspace.
+function webAssetsOnly(): Plugin {
+	return {
+		name: "nimblingsWebAssetsOnly",
+		async configureServer(server) {
+			const roots = await Promise.all([join(server.config.root, "node_modules"), server.config.cacheDir].map(canonical));
+			server.middlewares.use(async (request, response, next) => {
+				let path: string;
+				try { path = decodeURIComponent((request.url ?? "").split(/[?#]/, 1)[0]); }
+				catch { response.writeHead(404).end(); return; }
+				const navigation = ["document", "iframe", "object", "embed"].includes(String(request.headers["sec-fetch-dest"]));
+				if (!path.includes("\\") && !path.split("/").some(part => part === "." || part === "..")) {
+					if (/^\/(workspace|settings|sessions|auth)(\/|$)/.test(path) ||
+						["/", "/index.html", "/ui", "/ui/", "/@react-refresh", "/docs/images/nimblings-teamwork.webp"].includes(path) ||
+						/^\/(?:@vite|@id|node_modules)\//.test(path)) return next();
+					if (path.startsWith("/src/") && !navigation && !/\.(?:html?|xhtml)$/i.test(path)) return next();
+					if (path.startsWith("/@fs/")) {
+						const file = await canonical(path.slice(4));
+						if (roots.some(root => file.startsWith(root + sep))) return next();
+					}
+				}
+				response.writeHead(404).end();
+			});
+		},
+	};
+}
 
 export type StartedNimblingsWebServer = {
 	httpServer: { address(): string | AddressInfo | null } | null;
@@ -28,11 +65,17 @@ export async function startNimblingsWebDevServer(input: {
 	const viteSignalListenersBefore = viteExitListeners();
 	const server = await createViteServer({
 		configFile: false,
+		publicDir: false,
 		root: input.sourceRoot,
 		cacheDir: input.cacheDir,
-		plugins: [react(), appServerForwardPlugin({ target: input.appServerUrl, prefixes: ["/workspace", "/settings", "/sessions"], keepHost: ["/workspace", "/settings"] })],
+		plugins: [
+			react(),
+			appServerForwardPlugin({ target: input.appServerUrl, prefixes: ["/workspace", "/settings", "/sessions", "/auth"], keepHost: ["/workspace", "/settings", "/sessions", "/auth"] }),
+			webAssetsOnly(),
+		],
 		clearScreen: false,
 		server: {
+			cors: false,
 			host: input.host,
 			port,
 			strictPort: true,

@@ -15,6 +15,7 @@ import { checkOrphanAsyncSourcesAfterStartup } from "../runtime/orphanAsyncCheck
 import { checkCaptainReminders } from "../runtime/reminderWatch";
 import { createConfiguredSkillContextFactory } from "../operations/skillCapability";
 import { existsSync, readdirSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import { warnIfRipgrepMissing } from "../../tools";
 import type {
@@ -89,6 +90,8 @@ import { createDraftSessionAdmission } from "../../storage";
 import { createWorkspaceSessionCatalog } from "../../storage";
 import { createWorkspaceRouteHandler } from "../http/workspaceRoutes";
 import { createWorkspaceFileRouteHandler } from "../http/workspaceFileRoutes";
+import { createRemoteAuthGate, type RemoteAuthConfig } from "../http/remoteAuth";
+import { createStaticWebRouteHandler } from "../http/staticWebRoutes";
 import { createWorkspaceTeammateService } from "../settings/workspaceTeammateService";
 import { captureRuntimeModelSelection } from "../settings/modelSelection";
 import { resolveRuntimeModelRefs } from "../../model";
@@ -157,11 +160,19 @@ export type StartNimblingsServerInput = {
 	workspaceRoot?: string;
 	sessionId?: string;
 	host?: string;
+	trustedHosts?: readonly string[];
 	port?: number;
+	/** Built WebUI directory (e.g. dist/web) to serve directly from this single port. */
+	webDistDir?: string;
+	/** Optional remote access password auth gate. */
+	remoteAuth?: RemoteAuthConfig;
+	/** External URL (e.g. https://nim.example.com) when behind a reverse proxy or tunnel. */
+	publicUrl?: string;
 	configPath?: string;
 	globalConfigPath?: string;
 	/** Embedding/test home for default skill folders; normal startup uses the user home. */
 	skillUserHome?: string;
+	trashDir?: string | null;
 	liveProviderCalls?: boolean;
 	/** Name a Session from its first input with one Captain-model request; defaults to on with live provider calls. */
 	generateSessionTitles?: boolean;
@@ -384,6 +395,8 @@ async function kickRecoveredCaptainQueues(context: AppServerContext): Promise<vo
 }
 
 export type StartedNimblingsWorkspaceServer = Omit<StartedNimblingsServer, "sessionId" | "db" | "context"> & {
+	trustedHosts: ReadonlySet<string>;
+	addTrustedHost(host: string): void;
 	sessionId?: string;
 	db?: SessionDbHandle;
 	context?: AppServerContext;
@@ -719,7 +732,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				db,
 				now: input.now,
 				beforeSessionRuntimeStart: input.beforeSessionRuntimeStart,
-				...(input.testCheckpointTakeover ? { testCheckpointTakeover: () => input.testCheckpointTakeover!({ sessionId, db, context }) } : {}),
+				...(input.testCheckpointTakeover ? { testCheckpointTakeover: () => input.testCheckpointTakeover?.({ sessionId, db, context }) } : {}),
 				recover: report => {
 					const recovery = recoverSessionStartup({ db, now: input.now, observeReopenReport: Boolean(report) });
 					collectReopenRecoveryResults(report, recovery.reopenReportItems);
@@ -841,10 +854,39 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		? await openProductSession(sessionId).catch(async (error) => {
 			 replayCancellation?.cancel(); replayCancellation?.dispose(); admission.dispose(); await workspaceMcp.close(); throw error;
 		}) : undefined;
+	const trustedHosts = new Set<string>();
+	function addTrustedHost(host: string) {
+		trustedHosts.add(host.trim().toLowerCase());
+	}
+	input.trustedHosts?.forEach(addTrustedHost);
+	for (const host of process.env.NIMBLINGS_TRUSTED_HOSTS?.split(",") ?? []) {
+		if (host.trim()) addTrustedHost(host);
+	}
+	let parsedPublicUrl: URL | undefined;
+	if (input.publicUrl) {
+		parsedPublicUrl = new URL(input.publicUrl);
+		if (parsedPublicUrl.protocol !== "http:" && parsedPublicUrl.protocol !== "https:") {
+			throw new Error(`--public-url must use http:// or https:// (received ${input.publicUrl}).`);
+		}
+		addTrustedHost(parsedPublicUrl.host);
+	}
+	const remoteAuth = createRemoteAuthGate(
+		input.remoteAuth
+			? {
+				...input.remoteAuth,
+				secureCookie: input.remoteAuth.secureCookie ?? parsedPublicUrl?.protocol === "https:",
+			}
+			: undefined,
+	);
+	const staticWebRoute = input.webDistDir
+		? createStaticWebRouteHandler({ webDistDir: input.webDistDir })
+		: undefined;
 	let listener: AppServerNodeHttpListener | undefined;
 	try {
 		listener = await listenAppServerNodeHttpServer(initial?.context, {
 			...listenerInput(input, replayCancellationSignal), settingsService, settingsRuntimeGate,
+			remoteAuth,
+			staticWebRoute,
 			workspaceFileRoute: createWorkspaceFileRouteHandler({ projectRoot: workspaceRoot }),
 			workspaceRoute: createWorkspaceRouteHandler({
 				projectRoot: workspaceRoot,
@@ -887,6 +929,24 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				return (await openProductSession(requestedSessionId)).context;
 			},
 		});
+		if (listener.host && listener.port) {
+			const address = listener.host.includes(":") ? `[${listener.host}]` : listener.host;
+			addTrustedHost(`${address}:${listener.port}`);
+			if (["127.0.0.1", "::1", "localhost"].includes(listener.host)) {
+				addTrustedHost(`localhost:${listener.port}`);
+			}
+			if (listener.host === "0.0.0.0" || listener.host === "::") {
+				addTrustedHost(`127.0.0.1:${listener.port}`);
+				addTrustedHost(`localhost:${listener.port}`);
+				for (const entries of Object.values(networkInterfaces())) {
+					for (const entry of entries ?? []) {
+						if (entry.internal) continue;
+						const hostAddr = entry.family === "IPv6" ? `[${entry.address}]` : entry.address;
+						addTrustedHost(`${hostAddr}:${listener.port}`);
+					}
+				}
+			}
+		}
 		const replayClose =
 			input.replayWaitForQuiescence === true
 				? createReplayProductServerClose({
@@ -930,6 +990,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		let closing: Promise<void> | undefined;
 		const close = () => closing ??= (async () => {
 			sessionTitles.abort();
+			remoteAuth.revokeAll();
 			// Close is also a synchronous admission boundary for named Captain work.
 			// A completed provider response must not start a tool while listener
 			// and settings joins are still awaiting their own shutdown.
@@ -950,6 +1011,8 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			get modelRuntime() { return modelRuntime; },
 			listener,
 			url: listener.url,
+			trustedHosts,
+			addTrustedHost,
 			getSessionDb(requestedSessionId) {
 				return sessions.get(requestedSessionId)?.db;
 			},
@@ -965,7 +1028,12 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 									await runtime.agentRuntime.waitForIdle();
 								}));
 							},
-							async closeUncleanForRestart() { await settingsRuntimeGate.close(); await replayRestartClose(); admission.dispose(); await workspaceMcp.close(); },
+							async closeUncleanForRestart() {
+								await settingsRuntimeGate.close();
+								await replayRestartClose();
+								admission.dispose();
+								await workspaceMcp.close();
+							},
 						}),
 					}
 				: {}),
@@ -1115,7 +1183,7 @@ function listenerInput(
 class UnconfiguredModelProviderAdapter implements ModelProviderAdapter {
 	readonly id = UNCONFIGURED_PROVIDER_ID;
 
-	capabilities(ignoredSelection: ModelProviderRef): ModelCapabilities {
+	capabilities(_ignoredSelection: ModelProviderRef): ModelCapabilities {
 		return {};
 	}
 

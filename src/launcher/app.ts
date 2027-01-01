@@ -1,12 +1,16 @@
 #!/usr/bin/env bun
 
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
-import { dirname, resolve } from "node:path";
+import { networkInterfaces } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
 	closePhase,
+	generateAccessPassword,
+	isLoopbackHost,
 	startNimblingsWorkspaceServer,
 	type StartedNimblingsWorkspaceServer,
 } from "../server";
@@ -16,7 +20,8 @@ import {
 	type StartedNimblingsWebServer,
 } from "./productDevServer";
 
-const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+export const NIMBLINGS_SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+export const NIMBLINGS_WEB_DIST_DIR = join(NIMBLINGS_SOURCE_ROOT, "dist", "web");
 const LOOPBACK_HOST = "127.0.0.1";
 
 export type ProductLauncherOptions = {
@@ -25,12 +30,24 @@ export type ProductLauncherOptions = {
 	appPort: number;
 	webPort: number;
 	openBrowser: boolean;
+	host?: string;
+	remote?: boolean;
+	password?: string;
+	publicUrl?: string;
+	singlePort?: boolean;
+	webDistDir?: string;
+	liveUpdates?: boolean;
 };
 
 export type StartedNimblingsProduct = {
 	appServer: StartedNimblingsWorkspaceServer;
-	webServer: StartedNimblingsWebServer;
+	webServer?: StartedNimblingsWebServer;
 	webUrl: string;
+	networkUrls?: string[];
+	publicWebUrl?: string;
+	authEnabled?: boolean;
+	generatedPassword?: string;
+	singlePort?: boolean;
 	close(): Promise<void>;
 };
 
@@ -38,6 +55,30 @@ type ProductLauncherParseInput = {
 	cwd?: string;
 	env?: NodeJS.ProcessEnv;
 };
+
+export function hasBuiltWebUi(webDistDir = NIMBLINGS_WEB_DIST_DIR): boolean {
+	return existsSync(join(webDistDir, "index.html"));
+}
+
+export function listLanUrls(port: number, sessionId?: string): string[] {
+	const urls: string[] = [];
+	const seen = new Set<string>();
+	for (const entries of Object.values(networkInterfaces())) {
+		for (const entry of entries ?? []) {
+			if (entry.internal || entry.family !== "IPv4") continue;
+			if (seen.has(entry.address)) continue;
+			seen.add(entry.address);
+			urls.push(buildUiUrl(`http://${entry.address}:${port}`, sessionId));
+		}
+	}
+	return urls;
+}
+
+export function buildUiUrl(origin: string, sessionId?: string): string {
+	const url = new URL("/ui", origin);
+	if (sessionId) url.searchParams.set("session", sessionId);
+	return url.toString();
+}
 
 export function parseProductLauncherArgs(
 	argv: readonly string[],
@@ -50,7 +91,13 @@ export function parseProductLauncherArgs(
 	let appPort = parsePort(env.NIMBLINGS_PORT, "NIMBLINGS_PORT") ?? 0;
 	let webPort = parsePort(env.NIMBLINGS_WEB_PORT, "NIMBLINGS_WEB_PORT") ?? 0;
 	let openBrowser = true;
+	let openBrowserExplicit = false;
 	let help = false;
+	let host: string | undefined;
+	let remote = false;
+	let password = nonBlank(env.NIMBLINGS_PASSWORD);
+	let publicUrl = nonBlank(env.NIMBLINGS_PUBLIC_URL);
+	let singlePort = false;
 
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index];
@@ -65,14 +112,38 @@ export function parseProductLauncherArgs(
 			case "--session":
 				sessionId = requireArgumentValue(argv, ++index, "--session");
 				break;
+			case "--port":
+				webPort = requirePortArgument(argv, ++index, "--port");
+				singlePort = true;
+				break;
 			case "--app-port":
 				appPort = requirePortArgument(argv, ++index, "--app-port");
 				break;
 			case "--web-port":
 				webPort = requirePortArgument(argv, ++index, "--web-port");
 				break;
+			case "--host":
+				host = requireArgumentValue(argv, ++index, "--host");
+				break;
+			case "--remote":
+				remote = true;
+				break;
+			case "--password":
+				password = requireArgumentValue(argv, ++index, "--password");
+				break;
+			case "--public-url":
+				publicUrl = requireArgumentValue(argv, ++index, "--public-url");
+				break;
+			case "--single-port":
+				singlePort = true;
+				break;
 			case "--no-open":
 				openBrowser = false;
+				openBrowserExplicit = true;
+				break;
+			case "--open":
+				openBrowser = true;
+				openBrowserExplicit = true;
 				break;
 			case "--help":
 			case "-h":
@@ -83,6 +154,11 @@ export function parseProductLauncherArgs(
 		}
 	}
 
+	const externalRequested = remote || Boolean(publicUrl) || (host !== undefined && !isLoopbackHost(host));
+	if (externalRequested && !openBrowserExplicit) {
+		openBrowser = false;
+	}
+
 	return {
 		workspaceRoot,
 		sessionId,
@@ -90,6 +166,11 @@ export function parseProductLauncherArgs(
 		webPort,
 		openBrowser,
 		help,
+		...(host !== undefined ? { host } : {}),
+		...(remote ? { remote } : {}),
+		...(password !== undefined ? { password } : {}),
+		...(publicUrl !== undefined ? { publicUrl } : {}),
+		...(singlePort ? { singlePort } : {}),
 	};
 }
 
@@ -114,6 +195,21 @@ export function formatProductModelRuntimeBanner(modelRuntime: StartedNimblingsWo
 export async function startNimblingsProduct(
 	options: Omit<ProductLauncherOptions, "openBrowser">,
 ): Promise<StartedNimblingsProduct> {
+	const explicitHost = options.host?.trim();
+	const externalRequested =
+		Boolean(options.remote) ||
+		Boolean(options.publicUrl) ||
+		Boolean(explicitHost && !isLoopbackHost(explicitHost));
+	const useSinglePort =
+		Boolean(options.singlePort) ||
+		externalRequested ||
+		Boolean(options.webDistDir) ||
+		Boolean(options.password);
+
+	if (useSinglePort) {
+		return startSinglePortProduct(options, externalRequested);
+	}
+
 	let appServer: StartedNimblingsWorkspaceServer | undefined;
 	let webServer: StartedNimblingsWebServer | undefined;
 	try {
@@ -124,7 +220,8 @@ export async function startNimblingsProduct(
 			port: options.appPort,
 		});
 		webServer = await startNimblingsWebDevServer({
-			sourceRoot: SOURCE_ROOT,
+			sourceRoot: NIMBLINGS_SOURCE_ROOT,
+			liveUpdates: options.liveUpdates ?? false,
 			host: LOOPBACK_HOST,
 			port: options.webPort,
 			appServerUrl: appServer.url,
@@ -133,18 +230,17 @@ export async function startNimblingsProduct(
 		if (!isAddressInfo(address)) {
 			throw new Error("Nimblings WebUI did not bind to a TCP port.");
 		}
+		appServer.addTrustedHost(`${LOOPBACK_HOST}:${address.port}`);
+		appServer.addTrustedHost(`localhost:${address.port}`);
 		const startedAppServer = appServer;
 		const startedWebServer = webServer;
 
-		const webUrl = new URL(`/ui`, `http://${LOOPBACK_HOST}:${address.port}`);
-		if (startedAppServer.sessionId) {
-			webUrl.searchParams.set("session", startedAppServer.sessionId);
-		}
+		const webUrl = buildUiUrl(`http://${LOOPBACK_HOST}:${address.port}`, startedAppServer.sessionId);
 		let closePromise: Promise<void> | undefined;
 		return {
 			appServer: startedAppServer,
 			webServer: startedWebServer,
-			webUrl: webUrl.toString(),
+			webUrl,
 			close() {
 				// Concurrent callers share one close; a failed one is forgotten so a later call can retry it.
 				closePromise ??= closeProductServers(
@@ -161,6 +257,62 @@ export async function startNimblingsProduct(
 		await Promise.allSettled([webServer?.close(), appServer?.close()]);
 		throw error;
 	}
+}
+
+async function startSinglePortProduct(
+	options: Omit<ProductLauncherOptions, "openBrowser">,
+	externalRequested: boolean,
+): Promise<StartedNimblingsProduct> {
+	const webDistDir = options.webDistDir ?? NIMBLINGS_WEB_DIST_DIR;
+	if (!hasBuiltWebUi(webDistDir)) {
+		throw new Error(
+			`Built WebUI not found at ${webDistDir}. Run "bun run build:web" or "./scripts/install.sh" first.`,
+		);
+	}
+	const host = options.host?.trim() || (options.remote ? "0.0.0.0" : LOOPBACK_HOST);
+	const port = options.webPort || options.appPort || 0;
+	const requireAuth = externalRequested || Boolean(options.password);
+	const customPassword = options.password?.trim();
+	const generatedPassword = requireAuth && !customPassword ? generateAccessPassword() : undefined;
+	const password = requireAuth ? (customPassword || generatedPassword) : undefined;
+
+	const appServer = await startNimblingsWorkspaceServer({
+		workspaceRoot: options.workspaceRoot,
+		sessionId: options.sessionId,
+		host,
+		port,
+		webDistDir,
+		...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
+		...(password ? { remoteAuth: { password } } : {}),
+	});
+
+	const boundPort = appServer.listener.port;
+	const localOrigin = `http://${host === "0.0.0.0" || host === "::" ? LOOPBACK_HOST : host.includes(":") ? `[${host}]` : host}:${boundPort}`;
+	const webUrl = buildUiUrl(localOrigin, appServer.sessionId);
+	const networkUrls = host === "0.0.0.0" || host === "::"
+		? listLanUrls(boundPort, appServer.sessionId)
+		: undefined;
+	const publicWebUrl = options.publicUrl
+		? buildUiUrl(new URL(options.publicUrl).origin, appServer.sessionId)
+		: undefined;
+
+	let closePromise: Promise<void> | undefined;
+	return {
+		appServer,
+		webUrl,
+		...(networkUrls && networkUrls.length > 0 ? { networkUrls } : {}),
+		...(publicWebUrl ? { publicWebUrl } : {}),
+		authEnabled: requireAuth,
+		...(generatedPassword ? { generatedPassword } : {}),
+		singlePort: true,
+		close() {
+			closePromise ??= closePhase("AppServer", () => appServer.close()).catch((error) => {
+				closePromise = undefined;
+				throw error;
+			});
+			return closePromise;
+		},
+	};
 }
 
 export async function openProductBrowser(url: string): Promise<void> {
@@ -257,18 +409,23 @@ async function closeProductServers(
 function usage(): string {
 	return `Usage: bun run app -- [options]
 
-Starts the normal Nimblings AppServer and WebUI for one Workspace, then opens
-the WebUI in your default browser. The current directory is the Workspace.
+Starts Nimblings for one Workspace, then opens the WebUI in your default
+browser. The current directory is the Workspace.
 
 Options:
-  --workspace <path>  Use another directory as the Workspace
-  --session <id>      Open an existing Session or reserve this draft identity
-  --app-port <port>   AppServer port; 0 chooses a free port (default: 0)
-  --web-port <port>   WebUI port; 0 chooses a free port (default: 0)
-  --no-open           Start both servers without opening a browser
-  -h, --help          Show this help
+  --workspace <path>    Use another directory as the Workspace
+  --session <id>        Open an existing Session or reserve this draft identity
+  --port <port>         Single-port WebUI + API port (uses dist/web)
+  --app-port <port>     AppServer port in dev mode; 0 chooses a free port (default: 0)
+  --web-port <port>     WebUI port; 0 chooses a free port (default: 0)
+  --remote              Listen on 0.0.0.0 with password authentication (single-port)
+  --host <host>         Bind host (non-loopback automatically enables password auth)
+  --password <value>    Custom access password (auto-generated in --remote mode if omitted)
+  --public-url <url>    External URL when behind a reverse proxy/tunnel (e.g. https://nim.example.com)
+  --no-open             Start without opening a browser
+  -h, --help            Show this help
 
-Environment alternatives: NIMBLINGS_SESSION_ID, NIMBLINGS_PORT, NIMBLINGS_WEB_PORT.`;
+Environment alternatives: NIMBLINGS_SESSION_ID, NIMBLINGS_PORT, NIMBLINGS_WEB_PORT, NIMBLINGS_PASSWORD, NIMBLINGS_PUBLIC_URL.`;
 }
 
 async function runProductLauncher(): Promise<void> {
@@ -295,8 +452,26 @@ async function runProductLauncher(): Promise<void> {
 	process.once("SIGINT", (signal) => void shutdown(signal));
 	process.once("SIGTERM", (signal) => void shutdown(signal));
 
-	console.log(`Nimblings WebUI: ${product.webUrl}`);
-	console.log(`AppServer: ${product.appServer.url}`);
+	if (product.authEnabled) {
+		console.log("Nimblings Remote WebUI enabled (password required)");
+		console.log(`  Local:    ${product.webUrl}`);
+		for (const url of product.networkUrls ?? []) {
+			console.log(`  Network:  ${url}`);
+		}
+		if (product.publicWebUrl) {
+			console.log(`  Public:   ${product.publicWebUrl}`);
+		}
+		console.log(
+			product.generatedPassword
+				? `  Password: ${product.generatedPassword}`
+				: "  Password: (custom password configured)",
+		);
+	} else {
+		console.log(`Nimblings WebUI: ${product.webUrl}`);
+		if (!product.singlePort) {
+			console.log(`AppServer: ${product.appServer.url}`);
+		}
+	}
 	console.log(`Workspace: ${product.appServer.workspaceRoot}`);
 	console.log(`Project config: ${product.appServer.configPath}`);
 	if (product.appServer.db) {

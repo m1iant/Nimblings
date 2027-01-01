@@ -300,6 +300,9 @@ export async function readJson<T>(
 		if (timeout) clearTimeout(timeout);
 		options.signal?.removeEventListener("abort", abortFromCaller);
 	}
+	if (response.status === 401 && typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("nimblings:auth-required"));
+	}
 	const transientHttpFailure =
 		response.status === 408 || response.status === 429 || response.status >= 500;
 	const retryAfter = response.headers.get("retry-after");

@@ -13,7 +13,7 @@ export type AppServerForwardEvent = "end" | "error";
  * Forwards the AppServer routes of the Vite dev server with fetch, streaming each response body.
  *
  * Uses fetch to avoid stalled response forwarding through the dev server's node:http proxy.
- * Ordinary responses are buffered into one write; SSE retains streaming behavior.
+ * Ordinary responses are buffered into one write; files and SSE retain streaming behavior.
  */
 export function appServerForwardPlugin(input: {
 	target: string;
@@ -62,6 +62,7 @@ async function forward(
 	const upstreamAbort = new AbortController();
 	// A browser that leaves (a closed live stream, a navigation) stops the upstream read too.
 	response.on("close", () => upstreamAbort.abort());
+	request.on("aborted", () => upstreamAbort.abort());
 	try {
 		const headers = new Headers();
 		for (const [name, value] of Object.entries(request.headers)) {
@@ -70,7 +71,22 @@ async function forward(
 		}
 		if (keepHost && request.headers.host) headers.set("host", request.headers.host);
 		const method = request.method ?? "GET";
-		const body = method === "GET" || method === "HEAD" ? undefined : await readBody(request);
+		const [path = "/"] = (request.url ?? "/").split("?", 1);
+		const file = /^\/workspace\/(?:explorer\/)?files\//.test(path);
+		if (file) headers.set("accept-encoding", "identity");
+		let body: Buffer<ArrayBuffer> | undefined;
+		if (method !== "GET" && method !== "HEAD") {
+			const limit = requestBodyLimit(method, path);
+			body = await readBody(request, limit);
+			if (!body) {
+				response.writeHead(413, { "content-type": "application/json", connection: "close" });
+				response.end(
+					JSON.stringify({ status: "error", code: "payload_too_large", message: `Request body exceeds ${limit} bytes.` }),
+					() => { request.socket?.destroy(); },
+				);
+				return;
+			}
+		}
 		// A fresh connection per request, as http-proxy made: Bun's fetch otherwise reuses an idle
 		// connection, and a closed AppServer listener keeps serving requests on it (it does not
 		// drop idle connections on close), so a restarted Session could be answered by the old one.
@@ -86,8 +102,18 @@ async function forward(
 		});
 		const cookies = upstream.headers.getSetCookie();
 		if (cookies.length) outgoing["set-cookie"] = cookies;
-		// Relay live streams piece by piece; send ordinary bodies once with an explicit length.
-		if (!upstream.headers.get("content-type")?.startsWith("text/event-stream")) {
+		const length = upstream.headers.get("content-length");
+		if ((file || method === "HEAD") && length !== null && !upstream.headers.has("content-encoding")) {
+			outgoing["content-length"] = length;
+		}
+		if (method === "HEAD") {
+			await upstream.body?.cancel();
+			response.writeHead(upstream.status, outgoing);
+			onUpstream?.("end");
+			response.end();
+			return;
+		}
+		if (!file && !upstream.headers.get("content-type")?.startsWith("text/event-stream")) {
 			const bytes = new Uint8Array(await upstream.arrayBuffer());
 			if (bytes.byteLength) outgoing["content-length"] = String(bytes.byteLength);
 			response.writeHead(upstream.status, outgoing);
@@ -106,18 +132,20 @@ async function forward(
 				const done = () => {
 					response.off("drain", done);
 					response.off("close", done);
+					request.off("aborted", done);
 					resolve();
 				};
 				response.once("drain", done);
 				response.once("close", done);
+				request.once("aborted", done);
 			});
-			if (response.destroyed) return;
+			if (response.destroyed || request.aborted) return;
 		}
 		onUpstream?.("end");
 		response.end();
 	} catch (error) {
 		onUpstream?.("error");
-		if (upstreamAbort.signal.aborted && response.destroyed) return;
+		if (upstreamAbort.signal.aborted && (response.destroyed || request.aborted)) return;
 		if (!response.headersSent) {
 			response.statusCode = 502;
 			response.end();
@@ -125,14 +153,46 @@ async function forward(
 	}
 }
 
-function readBody(request: IncomingMessage): Promise<ArrayBuffer> {
+function requestBodyLimit(method: string, path: string): number {
+	const mib = 1024 * 1024;
+	if (method === "PATCH" && path.startsWith("/workspace/explorer/uploads/")) return 5 * mib;
+	if (method === "POST" && /^\/sessions\/[^/]+\/input-images$/.test(path)) return 24 * mib;
+	return 16 * mib;
+}
+
+function readBody(request: IncomingMessage, limit: number): Promise<Buffer<ArrayBuffer> | undefined> {
+	if (Number(request.headers["content-length"]) > limit) return Promise.resolve(undefined);
 	return new Promise((resolve, reject) => {
 		const parts: Buffer[] = [];
-		request.on("data", (chunk: Buffer) => parts.push(chunk));
-		request.on("end", () => {
-			const bytes = Buffer.concat(parts);
-			resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-		});
-		request.on("error", reject);
+		let size = 0;
+		function cleanup() {
+			request.off("data", receive);
+			request.off("end", finish);
+			request.off("error", fail);
+			request.off("aborted", abort);
+			request.off("close", close);
+		}
+		function fail(error: Error) { cleanup(); reject(error); }
+		function abort() { fail(new Error("Request aborted")); }
+		function close() { if (!request.complete) abort(); }
+		const receive = (chunk: Buffer) => {
+			size += chunk.length;
+			if (size > limit) {
+				request.pause();
+				cleanup();
+				resolve(undefined);
+				return;
+			}
+			parts.push(chunk);
+		};
+		const finish = () => {
+			cleanup();
+			resolve(Buffer.concat(parts, size));
+		};
+		request.on("data", receive);
+		request.once("end", finish);
+		request.once("aborted", abort);
+		request.once("close", close);
+		request.once("error", fail);
 	});
 }

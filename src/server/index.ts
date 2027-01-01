@@ -279,3 +279,12 @@ export type {
 export { getFlowRunSummaryRoute, readFlowRunSummary } from "./flowRuns/flowRunSummary";
 export { getSessionReopenReportsRoute } from "./sessions/reopenReportPages";
 export type { SessionReopenReportsDTO, SessionReopenReportsRouteResponse } from "./sessions/reopenReportContracts";
+export {
+	REMOTE_AUTH_COOKIE_NAME,
+	createRemoteAuthGate,
+	generateAccessPassword,
+	isLoopbackHost,
+	type RemoteAuthConfig,
+	type RemoteAuthGate,
+} from "./http/remoteAuth";
+export { createStaticWebRouteHandler } from "./http/staticWebRoutes";

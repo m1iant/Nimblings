@@ -35,6 +35,7 @@ import {
 	getShellLiveOutputSseRoute,
 } from "./sse";
 import { appServerPublicSafeHttpMessage, appServerSessionSchemaRejection } from "./publicSafeError";
+import { type RemoteAuthGate } from "./remoteAuth";
 import { type AppHttpJsonResponse } from "./types";
 import { type ReplayAppServerRequestWorkTracker } from "./replayRequestWork";
 import { ConversationInputError } from "../../core";
@@ -90,6 +91,10 @@ const SESSION_PREFIX = ["sessions", { param: "sessionId" }] as const;
 const SETTINGS_PREFIX = ["settings"] as const;
 
 export type AppServerNodeHttpServerInput = {
+	/** Optional remote authentication gate enforced before all API/file/Session routes. */
+	remoteAuth?: RemoteAuthGate;
+	/** Optional static WebUI handler (single-port production mode). */
+	staticWebRoute?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 	/** Workspace routes run before resolving a real Session runtime. */
 	workspaceRoute?: (request: IncomingMessage) => Promise<AppHttpJsonResponse | undefined>;
 	/** Read-only workspace file streaming route (runs before resolving a Session runtime). */
@@ -198,6 +203,21 @@ export async function handleAppServerNodeHttpRequest(
 	response: ServerResponse,
 	input: InternalAppServerNodeHttpServerInput = {},
 ): Promise<void> {
+	if (input.remoteAuth && await input.remoteAuth.handle(request, response)) {
+		return;
+	}
+	if (input.staticWebRoute && await input.staticWebRoute(request, response)) {
+		return;
+	}
+	// File transfers use only the workspace root and must not hold a Session runtime admission.
+	if (/^\/workspace\/(?:files|explorer)(?:[/?#]|$)/.test(request.url ?? "")) {
+		if (input.settingsRuntimeGate?.isClosing()) {
+			writeJsonNodeResponse(response, jsonResponse(503, { status: "error", message: "The host is closing." }));
+		} else if (!await input.workspaceFileRoute?.(request, response)) {
+			writeJsonNodeResponse(response, jsonResponse(404, { status: "not_found", message: "Workspace file route not found." }));
+		}
+		return;
+	}
 	const parsed = parseAppHttpRouteRequest({ method: request.method ?? "GET", path: request.url ?? "/" });
 	if (matchAppServerHttpRoutePattern(SETTINGS_PREFIX, parsed.segments, true) || !input.settingsRuntimeGate) {
 		return handleAdmittedAppServerNodeHttpRequest(context, request, response, input);
@@ -226,9 +246,6 @@ async function handleAdmittedAppServerNodeHttpRequest(
 	const parsed = parseAppHttpRouteRequest({ method, path });
 	if (matchAppServerHttpRoutePattern(SETTINGS_PREFIX, parsed.segments, true)) {
 		writeJsonNodeResponse(response, await handleSettingsRoute(input.settingsService, request, parsed.segments));
-		return;
-	}
-	if (await input.workspaceFileRoute?.(request, response)) {
 		return;
 	}
 	const workspaceResponse = await input.workspaceRoute?.(request);
@@ -414,6 +431,7 @@ async function writeLiveSseResponse(
 	route: SessionLiveSseRouteResponse | ShellLiveOutputSseRouteResponse,
 	activeSseStreams?: Set<SseStringFrameStream>,
 	onLiveStreamReady?: (close: () => void) => void,
+	remoteAuth?: RemoteAuthGate,
 ): Promise<void> {
 	const body = route.body;
 	if (typeof body === "string") {
@@ -431,6 +449,7 @@ async function writeLiveSseResponse(
 	response.writeHead(route.statusCode, route.headers);
 	response.flushHeaders();
 	activeSseStreams?.add(body);
+	const untrackAuthStream = remoteAuth?.trackLiveStream(request, body);
 	// A reset can strand a proxy's downstream SSE response. End established
 	// streams cleanly so EventSource receives EOF and reconnects after restart.
 	onLiveStreamReady?.(() => body.close());
@@ -449,6 +468,7 @@ async function writeLiveSseResponse(
 		request.off("aborted", close);
 		request.off("close", close);
 		response.off("close", close);
+		untrackAuthStream?.();
 		activeSseStreams?.delete(body);
 		body.close();
 		if (!response.destroyed) response.end();
@@ -467,6 +487,14 @@ export async function readNodeRequestBody(
 	request: IncomingMessage,
 	maxBodyBytes: number,
 ): Promise<string | AppHttpJsonResponse> {
+	const bytes = await readNodeRequestBytes(request, maxBodyBytes);
+	return Buffer.isBuffer(bytes) ? bytes.toString("utf8") : bytes;
+}
+
+export async function readNodeRequestBytes(
+	request: IncomingMessage,
+	maxBodyBytes: number,
+): Promise<Buffer | AppHttpJsonResponse> {
 	const contentLength = parseContentLengthHeader(
 		headerValue(request.headers["content-length"]),
 	);
@@ -486,7 +514,7 @@ export async function readNodeRequestBody(
 		chunks.push(buffer);
 	}
 
-	return Buffer.concat(chunks).toString("utf8");
+	return Buffer.concat(chunks);
 }
 
 function payloadTooLargeResponse(maxBodyBytes: number): AppHttpJsonResponse {
@@ -551,14 +579,14 @@ const sseHandlers = {
 			...input.liveRoute, ...params,
 			lastEventId: headerValue(request.headers["last-event-id"]),
 			afterServerMessageId: parsed.query.get("after_server_message_id") ?? undefined,
-		}), input.activeSseStreams, input.onLiveStreamReady);
+		}), input.activeSseStreams, input.onLiveStreamReady, input.remoteAuth);
 	},
 	shell_live_output: async (context, params, { request, response, parsed, input }) => {
 		await writeLiveSseResponse(request, response, await getShellLiveOutputSseRoute(context, {
 			...input.liveRoute, ...params,
 			lastEventId: headerValue(request.headers["last-event-id"]),
 			afterServerMessageId: parsed.query.get("after_server_message_id") ?? undefined,
-		}), input.activeSseStreams, input.onLiveStreamReady);
+		}), input.activeSseStreams, input.onLiveStreamReady, input.remoteAuth);
 	},
 } satisfies TransportHandlers<typeof APP_SERVER_HTTP_SSE_ROUTE_CATALOG>;
 

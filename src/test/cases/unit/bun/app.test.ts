@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +31,25 @@ beforeEach(() => {
 });
 
 describe("Nimblings product launcher", () => {
+	it("only serves WebUI assets when the workspace is the source root", async () => {
+		const { startNimblingsWebDevServer } = await vi.importActual<typeof import("../../../../launcher/productDevServer")>("../../../../launcher/productDevServer");
+		const sourceRoot = await mkdtemp(join(tmpdir(), "nimblings-web-root-"));
+		let server: Awaited<ReturnType<typeof startNimblingsWebDevServer>> | undefined;
+		try {
+			await mkdir(join(sourceRoot, "src"));
+			const paths = ["evil.html", "src/evil.html", "evil.svg", ".env"];
+			for (const path of ["index.html", ...paths]) await writeFile(join(sourceRoot, path), "<html><body>fixture</body></html>");
+			server = await startNimblingsWebDevServer({ sourceRoot, host: "127.0.0.1", port: 0, appServerUrl: "http://127.0.0.1:1", liveUpdates: false });
+			const address = server.httpServer?.address();
+			if (!address || typeof address === "string") throw new Error("No WebUI port");
+			const url = `http://127.0.0.1:${address.port}`;
+			for (const path of paths) expect((await fetch(`${url}/${path}`)).status).toBe(404);
+			expect((await fetch(`${url}/ui?files=1`, { headers: { accept: "text/html" } })).status).toBe(200);
+		} finally {
+			await server?.close();
+			await rm(sourceRoot, { recursive: true, force: true });
+		}
+	});
 	it("uses the caller cwd as the Workspace and free ports by default", () => {
 		expect(
 			parseProductLauncherArgs([], {
@@ -92,7 +113,7 @@ describe("Nimblings product launcher", () => {
 		["unknown option", ["--wat"], "Unknown Nimblings app option"],
 		["missing Workspace", ["--workspace"], "--workspace requires a value"],
 		["invalid app port", ["--app-port", "70000"], "0 through 65535"],
-	])("rejects %s", (ignoredName, argv, message) => {
+	])("rejects %s", (_ignoredName, argv, message) => {
 		expect(() =>
 			parseProductLauncherArgs(argv, {
 				cwd: "/tmp/example-project",
@@ -134,7 +155,9 @@ describe("Nimblings product launcher", () => {
 		async ({ requested, existing, expectedUrl }) => {
 			const closeApp = vi.fn(async () => {});
 			const closeWeb = vi.fn(async () => {});
+			const addTrustedHost = vi.fn();
 			hosts.workspace.mockResolvedValue({
+				addTrustedHost,
 				url: "http://127.0.0.1:4100",
 				sessionId: existing,
 				close: closeApp,
@@ -160,10 +183,12 @@ describe("Nimblings product launcher", () => {
 			expect(hosts.web).toHaveBeenCalledWith(
 				expect.objectContaining({
 					appServerUrl: "http://127.0.0.1:4100",
+					liveUpdates: false,
 					host: "127.0.0.1",
 					port: 0,
 				}),
 			);
+			expect(addTrustedHost.mock.calls).toEqual([["127.0.0.1:5173"], ["localhost:5173"]]);
 			expect(product.webUrl).toBe(expectedUrl);
 			await Promise.all([product.close(), product.close()]);
 			expect(closeApp).toHaveBeenCalledTimes(1);
@@ -172,7 +197,7 @@ describe("Nimblings product launcher", () => {
 	);
 
 	it("hands the Web dev server this repository's root, computed from the launcher's own location", async () => {
-		hosts.workspace.mockResolvedValue({ url: "http://127.0.0.1:4100", sessionId: "captain_session", close: async () => {} });
+		hosts.workspace.mockResolvedValue({ url: "http://127.0.0.1:4100", sessionId: "captain_session", addTrustedHost: vi.fn(), close: async () => {} });
 		hosts.web.mockResolvedValue({
 			httpServer: { address: () => ({ address: "127.0.0.1", family: "IPv4", port: 5173 }) },
 			close: async () => {},
@@ -194,7 +219,7 @@ describe("Nimblings product launcher", () => {
 			if (attempts === 1) throw new Error("Timed out stopping runtime work");
 		});
 		const closeWeb = vi.fn(async () => {});
-		hosts.workspace.mockResolvedValue({ url: "http://127.0.0.1:4100", sessionId: "retry_session", close: closeApp });
+		hosts.workspace.mockResolvedValue({ url: "http://127.0.0.1:4100", sessionId: "retry_session", addTrustedHost: vi.fn(), close: closeApp });
 		hosts.web.mockResolvedValue({
 			httpServer: { address: () => ({ address: "127.0.0.1", family: "IPv4", port: 5173 }) },
 			close: closeWeb,

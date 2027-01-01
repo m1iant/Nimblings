@@ -14,6 +14,7 @@ import "./graph-canvas.css";
 import "./sidebar.css";
 import "./conversation-alignment.css";
 import { restoreTheme } from "./components/theme";
+import { AuthGate } from "./components/authGate";
 import {
 	parseWorkspaceFileViewerLocation,
 	WorkspaceFileViewerPage,
@@ -41,16 +42,18 @@ if (!root) {
 const fileViewerTarget = parseWorkspaceFileViewerLocation(window.location.search);
 
 createRoot(root).render(
-	fileViewerTarget ? (
-		<WorkspaceFileViewerPage
-			path={fileViewerTarget.path}
-			line={fileViewerTarget.line}
-		/>
-	) : (
-		<QueryProvider>
-			<WorkspaceApp />
-		</QueryProvider>
-	),
+	<AuthGate>
+		{fileViewerTarget ? (
+			<WorkspaceFileViewerPage
+				path={fileViewerTarget.path}
+				line={fileViewerTarget.line}
+			/>
+		) : (
+			<QueryProvider>
+				<WorkspaceApp />
+			</QueryProvider>
+		)}
+	</AuthGate>,
 );
 
 function WorkspaceApp() {

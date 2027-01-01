@@ -914,7 +914,7 @@ await new Promise(() => undefined);
 			root: this.projectRoot,
 			cacheDir: this.checks?.cacheDir,
 			logLevel: "error",
-			plugins: [react(), appServerForwardPlugin({ target: `http://127.0.0.1:${port}`, prefixes: ["/sessions"] })],
+			plugins: [react(), appServerForwardPlugin({ target: `http://127.0.0.1:${port}`, prefixes: ["/sessions", "/auth"], keepHost: ["/sessions", "/auth"] })],
 			server: {
 				host: "127.0.0.1",
 				port: await reserveAvailablePort(),

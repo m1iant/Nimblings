@@ -13,23 +13,28 @@ import {
 } from "../../../../launcher/nimblingsCommand";
 
 describe("nimblings command", () => {
-	it("uses the current directory and enables Playwright by default", () => {
-		expect(parseNimblingsCommandArgs([], "/tmp/example-project")).toEqual({
+	it("uses the current directory and disables Playwright by default", () => {
+		expect(parseNimblingsCommandArgs([], "/tmp/example-project", {})).toEqual({
 			workspaceRoot: "/tmp/example-project",
 			sessionId: undefined,
-			playwright: true,
+			port: 0,
+			openBrowser: true,
+			remote: false,
+			dev: false,
+			playwright: false,
 			noProxy: false,
 			help: false,
 		});
 	});
 
-	it("accepts a Session name and disables Playwright", () => {
+	it("accepts a Session name, port, and no-open mode", () => {
 		expect(
 			parseNimblingsCommandArgs(
-				["--session", "gary-demo", "--no-playwright"],
+				["--session", "gary-demo", "--port", "8080", "--no-open", "--no-playwright"],
 				"/tmp/example-project",
+				{},
 			),
-		).toMatchObject({ sessionId: "gary-demo", playwright: false });
+		).toMatchObject({ sessionId: "gary-demo", port: 8080, openBrowser: false, playwright: false });
 	});
 
 	it("accepts the short Session option and explicit Playwright option", () => {
@@ -37,16 +42,34 @@ describe("nimblings command", () => {
 			parseNimblingsCommandArgs(
 				["-s", "gallery", "--no-playwright", "--playwright"],
 				"/tmp/example-project",
+				{},
 			),
-		).toMatchObject({ sessionId: "gallery", playwright: true });
+		).toMatchObject({ sessionId: "gallery", playwright: true, openBrowser: false });
+	});
+
+	it("accepts remote options and disables automatic local browser open by default", () => {
+		expect(
+			parseNimblingsCommandArgs(
+				["--remote", "--port", "9000", "--password", "secret123", "--public-url", "https://nim.example.com"],
+				"/tmp/example-project",
+				{},
+			),
+		).toMatchObject({
+			remote: true,
+			port: 9000,
+			password: "secret123",
+			publicUrl: "https://nim.example.com",
+			openBrowser: false,
+			playwright: false,
+		});
 	});
 
 	it("accepts no-proxy independently of browser and Session selection", () => {
-		expect(parseNimblingsCommandArgs(["--session", "sample-session", "--no-proxy"], "/tmp/sample-session")).toMatchObject({
-			sessionId: "sample-session", playwright: true, noProxy: true,
+		expect(parseNimblingsCommandArgs(["--session", "sample-session", "--no-proxy"], "/tmp/sample-session", {})).toMatchObject({
+			sessionId: "sample-session", playwright: false, noProxy: true,
 		});
-		expect(parseNimblingsCommandArgs(["--no-proxy", "--no-playwright"], "/tmp/sample-session")).toMatchObject({
-			playwright: false, noProxy: true,
+		expect(parseNimblingsCommandArgs(["--no-proxy", "--playwright"], "/tmp/sample-session", {})).toMatchObject({
+			playwright: true, noProxy: true,
 		});
 	});
 
@@ -65,15 +88,21 @@ describe("nimblings command", () => {
 		[["--unknown"], "Unknown nimblings option"],
 		[["--session"], "--session requires a value"],
 		[["-s", "--playwright"], "-s requires a value"],
+		[["--port", "99999"], "0 through 65535"],
+		[["--remote", "--playwright"], "--playwright cannot be combined with --remote"],
+		[["--remote", "--dev"], "--dev cannot be combined with --remote"],
 	])("rejects invalid arguments", (argv, message) => {
 		expect(() =>
-			parseNimblingsCommandArgs(argv, "/tmp/example-project"),
+			parseNimblingsCommandArgs(argv, "/tmp/example-project", {}),
 		).toThrow(message);
 	});
 
 	it("documents the command options and the proxy default", () => {
 		const usage = nimblingsCommandUsage();
 		expect(usage).toContain("--session <name>");
+		expect(usage).toContain("--port <port>");
+		expect(usage).toContain("--remote");
+		expect(usage).toContain("--public-url <url>");
 		expect(usage).toContain("--no-playwright");
 		expect(usage).toContain("--no-proxy");
 		expect(usage).toContain("(default)");

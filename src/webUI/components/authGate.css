@@ -1,0 +1,147 @@
+.auth-gate {
+	min-height: 100vh;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: var(--color-page);
+	color: var(--color-ink);
+}
+
+.auth-gate-card {
+	width: 100%;
+	max-width: 380px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 24px;
+	background: var(--color-surface);
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-panel);
+}
+
+.auth-gate-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 4px;
+}
+
+.auth-gate-title {
+	margin: 0;
+	font-size: 18px;
+	font-weight: 650;
+	color: var(--color-ink);
+}
+
+.auth-gate-subtitle {
+	margin: 2px 0 0;
+	font-size: 13px;
+	color: var(--color-muted);
+}
+
+.auth-gate-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--color-ink-soft);
+}
+
+.auth-gate-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 9px 11px;
+	font: inherit;
+	color: var(--color-ink);
+	background: var(--color-surface-soft);
+	border: 1px solid var(--color-line-strong);
+	border-radius: var(--radius-sm);
+	outline: none;
+}
+
+.auth-gate-input:focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.auth-gate-error {
+	margin: 0;
+	padding: 8px 10px;
+	font-size: 12.5px;
+	color: var(--status-danger-fg);
+	background: var(--status-danger-bg);
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+}
+
+.auth-gate-submit {
+	padding: 9px 14px;
+	font: inherit;
+	font-weight: 600;
+	color: #ffffff;
+	background: var(--accent);
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.auth-gate-submit:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.auth-gate-controls {
+	position: fixed;
+	right: 12px;
+	bottom: 12px;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 6px;
+}
+
+.auth-gate-signout-alert {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: min(420px, calc(100vw - 24px));
+	padding: 8px 10px;
+	font-size: 12px;
+	font-family: var(--font-ui);
+	color: var(--status-danger-fg);
+	background: var(--status-danger-bg);
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+	box-shadow: var(--shadow-panel);
+}
+
+.auth-gate-signout-alert button {
+	flex: 0 0 auto;
+	padding: 3px 8px;
+	font: inherit;
+	font-weight: 600;
+	color: inherit;
+	background: var(--color-surface);
+	border: 1px solid var(--status-danger-line);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.auth-gate-signout {
+	padding: 4px 10px;
+	font-size: 12px;
+	font-family: var(--font-ui);
+	color: var(--color-muted);
+	background: var(--color-surface);
+	border: 1px solid var(--color-line);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+	opacity: 0.78;
+	transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-gate-signout:hover {
+	opacity: 1;
+	color: var(--color-ink);
+	border-color: var(--color-line-strong);
+}

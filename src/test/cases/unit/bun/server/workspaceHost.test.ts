@@ -12,10 +12,7 @@ import {
 	startNimblingsWorkspaceServer,
 	type StartedNimblingsWorkspaceServer,
 } from "../../../../../server/bootstrap/start";
-import {
-	type AdapterStreamInput,
-	type ModelStreamEvent,
-} from "../../../../../model";
+import type { AdapterStreamInput, ModelStreamEvent } from "../../../../../model";
 import { FakeProviderAdapter } from "../../../../support/fakes/modelProviderFake";
 import { createDraftSessionAdmission } from "../../../../../storage/sessions/draftSessionAdmission";
 import { applyQueuedCommand, startTurn } from "../../../../../storage";
@@ -26,6 +23,7 @@ const roots: string[] = [];
 const hosts: StartedNimblingsWorkspaceServer[] = [];
 const releases: (() => void)[] = [];
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	for (const release of releases.splice(0)) release();
 	for (const host of hosts.splice(0)) {
 		await host.close();
@@ -128,7 +126,10 @@ const receipt = (client = "first") =>
 describe("lazy Workspace product HTTP lifecycle", { timeout: testTime(30000) }, () => {
 	it("keeps bootstrap, history, settings, Teammates, uploads and rejected input outside Session storage", async () => {
 		const input = fixture();
-		const host = await start({ ...input, sessionId: "draft" });
+		vi.stubEnv("NIMBLINGS_TRUSTED_HOSTS", " LOCALHOST:5174, ,127.0.0.1:5174 ");
+		const host = await start({ ...input, sessionId: "draft", trustedHosts: ["localhost:5173"] });
+		const { port } = host.listener;
+		expect(host.trustedHosts).toEqual(new Set(["localhost:5173", "localhost:5174", "127.0.0.1:5174", `127.0.0.1:${port}`, `localhost:${port}`]));
 		expect(host.sessionId).toBeUndefined();
 		expect(host.db).toBeUndefined();
 		expect((await request(host, "/workspace")).body).toMatchObject({
@@ -358,5 +359,29 @@ describe("lazy Workspace product HTTP lifecycle", { timeout: testTime(30000) }, 
 		await new Promise((resolve) => setTimeout(resolve, 1100));
 		expect(reads.mock.calls.length).toBe(atClose);
 		reads.mockRestore();
+	});
+
+	it("rejects cross-origin and non-JSON CSRF mutations on session endpoints", async () => {
+		const host = await start(fixture());
+		const url = `${host.url}/sessions/session_csrf_probe/captain-turns`;
+		const body = JSON.stringify({ content: { parts: [{ type: "text", text: "hi" }] } });
+		const nullOrigin = await fetch(url, {
+			method: "POST",
+			headers: { origin: "null", "content-type": "application/json" },
+			body,
+		});
+		expect(nullOrigin.status).toBe(403);
+		const crossSite = await fetch(url, {
+			method: "POST",
+			headers: { "sec-fetch-site": "cross-site", "content-type": "application/json" },
+			body,
+		});
+		expect(crossSite.status).toBe(403);
+		const plainText = await fetch(url, {
+			method: "POST",
+			headers: { origin: host.url, "content-type": "text/plain" },
+			body,
+		});
+		expect(plainText.status).toBe(400);
 	});
 });
