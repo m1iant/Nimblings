@@ -464,10 +464,15 @@ test("workspace Teammate avatar edits persist to the definition file without a S
 	await page.screenshot({ path: join(EVIDENCE_DIR, "screenshots", "workspace-teammate-icon.png") });
 });
 
+async function openNewConversation(page: Page) {
+	await page.goto(`${baseUrl}/ui`);
+	await page.getByRole("banner").getByRole("button", { name: "New conversation", exact: true }).click();
+}
+
 for (const theme of ["classic", "notebook"]) {
 	test(`shows Web tool targets before expanding them (${theme})`, async ({ page }) => {
 		await page.addInitScript(value => localStorage.setItem("nimblings:theme", value), theme);
-		await page.goto(`${baseUrl}/ui`);
+		await openNewConversation(page);
 		await page.getByPlaceholder("Ask Captain anything, or describe a Graph you want").fill(WEB_TOOL_PROMPT);
 		await page.getByRole("button", { name: "Send", exact: true }).click();
 		await expect(page.getByText("I checked the visitor information.")).toBeVisible();
@@ -492,7 +497,7 @@ async function expectWebToolTargets(scope: Page | Locator) {
 }
 
 test("highlights C++ and Emacs Lisp code fences", async ({ page }) => {
-	await page.goto(`${baseUrl}/ui`);
+	await openNewConversation(page);
 	await page.getByPlaceholder("Ask Captain anything, or describe a Graph you want").fill(CODE_PROMPT);
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	for (const { language, code, keyword } of CODE_EXAMPLES) {
@@ -504,10 +509,10 @@ test("highlights C++ and Emacs Lisp code fences", async ({ page }) => {
 
 test("persists Captain and Nimbling portraits with the Session", async ({ page }) => {
 	await page.setViewportSize({ width: 720, height: 900 });
-	await page.goto(`${baseUrl}/ui`);
+	await openNewConversation(page);
 	await page.getByPlaceholder("Ask Captain anything, or describe a Graph you want").fill(AVATAR_PROMPT);
 	await page.getByRole("button", { name: "Send", exact: true }).click();
-	const captain = page.locator('[data-tree-kind="captain"] .identity-avatar');
+	const captain = page.locator('[data-tree-person="captain"] .identity-avatar');
 	const captainTab = page.locator(".tab-kind-captain .identity-avatar");
 	await expect(captainTab).toBeVisible();
 	const sessionId = new URL(page.url()).searchParams.get("session")!;
@@ -532,7 +537,7 @@ test("persists Captain and Nimbling portraits with the Session", async ({ page }
 
 	await page.getByRole("button", { name: /^New Nimbling$/i }).click();
 	const nimblingRow = page.locator('[data-tree-kind="nimbling"]');
-	const nimbling = nimblingRow.locator(".identity-avatar");
+	const nimbling = page.locator('[data-tree-person="nimbling"] .identity-avatar');
 	await expect(nimbling).toBeVisible();
 	await expect(activeConversation).toHaveAttribute("data-conversation-id", /^conversation_(?!captain$)/);
 	const nimblingId = (await activeConversation.getAttribute("data-conversation-id"))!;
@@ -573,7 +578,7 @@ test("resets Session UI and runs two coherent product-host graphs", async ({
 		mkdir(join(EVIDENCE_DIR, "dom-snapshots"), { recursive: true }),
 	]);
 	await page.setViewportSize({ width: 1200, height: 800 });
-	await page.goto(`${baseUrl}/ui`);
+	await openNewConversation(page);
 	await expect(
 		page.getByRole("heading", { name: "New conversation" }),
 	).toBeVisible();
