@@ -1,5 +1,5 @@
 import { agentSpawnBackgroundSql } from "../../core";
-import { readNoticeDeliveryStatusSync, readSpawnChildStopFencedShellRefsSync, stopSpawnTargetAllowed } from "../../storage";
+import { readArchivedItems, readNoticeDeliveryStatusSync, readSpawnChildStopFencedShellRefsSync, stopSpawnTargetAllowed } from "../../storage";
 import type { AppServerContext } from "../bootstrap/contextTypes";
 import { turnOwnerDTO } from "../operations/operationLaunchedBy";
 import { readTeammateNames } from "../settings/teammateNames";
@@ -48,10 +48,16 @@ export async function readSessionBackgroundAgents(context: AppServerContext): Pr
 	const unsettled = new Map(rows.filter(row => TERMINAL.has(row.child_status) && stopSpawnTargetAllowed({ caller_actor_kind: row.caller_actor_kind, caller_node_run_id: row.caller_node_run_id }))
 		.map(row => [row.agent_spawn_id, readSpawnChildStopFencedShellRefsSync(context.db, row.agent_spawn_id).filter(ref => controller?.snapshot?.(ref) !== undefined)]));
 	const live = rows.filter((row) => !TERMINAL.has(row.child_status) || unsettled.get(row.agent_spawn_id)?.length);
+	// Archived history remains addressable after it ages out of the short background list.
+	let archived: Set<string> | undefined;
+	try {
+		if (rows.length > SESSION_BACKGROUND_AGENTS_ENDED_LIMIT) archived = new Set(readArchivedItems(context.db.session.db_path).nimblings);
+	}
+	catch { /* The archive endpoint reports corrupt metadata. Keep running work visible here. */ }
 	const ended = rows
 		.filter((row) => TERMINAL.has(row.child_status) && !unsettled.get(row.agent_spawn_id)?.length)
 		.sort((a, b) => (b.child_terminal_at ?? "").localeCompare(a.child_terminal_at ?? "") || (a.agent_spawn_id < b.agent_spawn_id ? 1 : -1))
-		.slice(0, SESSION_BACKGROUND_AGENTS_ENDED_LIMIT);
+		.filter((row, index) => index < SESSION_BACKGROUND_AGENTS_ENDED_LIMIT || archived?.has(row.agent_spawn_id) || archived?.has(row.child_conversation_id));
 	return [...live, ...ended].map((row) => agentDTO(row, names, (spawnId) =>
 		// An ended round's command the host still holds: the stop of the round could not confirm it ended.
 		unsettled.get(spawnId) ?? [],

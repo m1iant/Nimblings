@@ -124,10 +124,23 @@ const receipt = (client = "first") =>
 	`/sessions/draft/commands/by-client/${client}?conversation_id=conversation_captain`;
 
 describe("lazy Workspace product HTTP lifecycle", { timeout: testTime(30000) }, () => {
+	it("cleans existing Explorer staging before serving requests", async () => {
+		const input = fixture();
+		const dir = join(input.workspaceRoot, ".nimblings/tmp/file-uploads");
+		mkdirSync(dir, { recursive: true });
+		const base = join(dir, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+		writeFileSync(base + ".json", "{");
+		writeFileSync(base + ".part", "pending");
+		await start(input);
+		expect(existsSync(base + ".json")).toBe(false);
+		expect(existsSync(base + ".part")).toBe(false);
+	});
+
 	it("keeps bootstrap, history, settings, Teammates, uploads and rejected input outside Session storage", async () => {
 		const input = fixture();
 		vi.stubEnv("NIMBLINGS_TRUSTED_HOSTS", " LOCALHOST:5174, ,127.0.0.1:5174 ");
 		const host = await start({ ...input, sessionId: "draft", trustedHosts: ["localhost:5173"] });
+		expect(existsSync(join(input.workspaceRoot, ".nimblings/tmp/file-uploads"))).toBe(false);
 		const { port } = host.listener;
 		expect(host.trustedHosts).toEqual(new Set(["localhost:5173", "localhost:5174", "127.0.0.1:5174", `127.0.0.1:${port}`, `localhost:${port}`]));
 		expect(host.sessionId).toBeUndefined();

@@ -264,18 +264,33 @@ it("reclaims missing parts during restore and cleanup without reserving quota", 
 	await init("third", 4);
 });
 
-it("isolates corrupt metadata but charges its actual bytes against quota", async () => {
+it("skips missing staging and sweeps expired uploads before any request", async () => {
+	await manager.restoreExisting();
+	await expect(lstat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+	const { upload_id } = await init();
+	await manager.close();
+	now += 2 * 86400000;
+	manager = create();
+	await manager.restoreExisting();
+	await expect(lstat(join(dir, upload_id + ".part"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("cleans corrupt uploads at startup without reserving quota", async () => {
 	const bad = await init("bad", 10);
 	await patch(bad.upload_id, 0, "abc");
 	const good = await init("good", 1);
 	await manager.close();
 	await writeFile(join(dir, `${bad.upload_id}.json`), "{");
+	const base = join(dir, bad.upload_id);
+	await writeFile(base + ".publishing.json", "{}");
+	await writeFile(base + ".tmp", "temp");
 	manager = create({ maxTotalBytes: 5 });
+	await manager.restoreExisting();
+	for (const suffix of [".json", ".part", ".publishing.json", ".tmp"])
+		await expect(lstat(base + suffix)).rejects.toMatchObject({ code: "ENOENT" });
 	expect(await manager.head(good.upload_id)).toMatchObject({ offset: 0 });
 	await expect(manager.head(bad.upload_id)).rejects.toMatchObject({ status: 404 });
-	await expect(init("too much", 2)).rejects.toMatchObject({ code: "upload_quota_exceeded" });
-	await init("fits", 1);
-	expect(await readFile(join(dir, `${bad.upload_id}.part`), "utf8")).toBe("abc");
+	await init("fits", 4);
 });
 
 it("tightens only the existing private staging directory", async () => {

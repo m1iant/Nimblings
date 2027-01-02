@@ -324,6 +324,7 @@ export {
 	type OrphanAsyncSource,
 } from "./sessions/orphanAsyncSources";
 export {
+	cleanupOrphanDraftHelpers,
 	type StartupRecoveryResult,
 	readReattachableCaptainFlowRuns,
 	recoverSessionStartup,
@@ -650,7 +651,7 @@ export {
 } from "./commands/acceptedInputContent";
 export { submitConversationInputCommand } from "./conversations/conversationInputAdmission";
 export { createInputFileUploadManager, InputFileUploadError, type InputFileInit } from "./commands/inputFileUpload";
-export { stageInputImageUpload, cleanupStagedInputUploads, INPUT_UPLOAD_LIMITS, type StagedInputUpload } from "./commands/inputUploadStaging";
+export { discardUnpinnedImage, stageInputImageUpload, cleanupStagedInputUploads, INPUT_UPLOAD_LIMITS, type StagedInputUpload } from "./commands/inputUploadStaging";
 
 export {
 	readQueueManagementEffectSync,
@@ -744,6 +745,8 @@ export {
 	checkNodeWorkAdmissionSync,
 } from "./flowRuns/nodeWorkCountPolicy";
 export { createDraftSessionAdmission } from "./sessions/draftSessionAdmission";
+export { readArchivedItems, setArchivedItem, type ArchiveKind, type ArchivedItems } from "./sessions/archivedItems";
+export { deletePersistedSession } from "./sessions/deletePersistedSession";
 export { createWorkspaceSessionCatalog } from "./sessions/workspaceSessionCatalog";
 export {
 	cancelInputDelivery,
@@ -837,3 +840,6 @@ export { openAccessibleArtifact, readAccessibleArtifactBytes, createToolAttachme
 export { sweepAttachmentsAtStartup } from "./maintenance/largeAttachmentSweep";
 export { computeFilePrefixDigest } from "./operations/uploadPrefixDigest";
 export type { InputUploadOwner } from "./commands/inputUploadStaging";
+export { inspectWorkspaceStorage, deleteWorkspaceArtifactsBatch, deleteSessionArtifactFile, type WorkspaceStorage, type WorkspaceStorageItem, type ArtifactTarget } from "./maintenance/workspaceStorage";
+export { deleteWorkspaceCredentials, deleteGlobalWorkspaceData, inspectGlobalWorkspaces } from "./maintenance/globalWorkspaceManagement";
+export { artifactUnavailableReason } from "./maintenance/deletedArtifacts";

@@ -464,26 +464,24 @@ export default function WorkspaceFilesPage() {
 
 	async function removeBatch(batch: BatchDialog) {
 		if (running.current) return;
-		const { paths, permanent, previous = [] } = batch;
+		const { paths } = batch;
 		const revision = editRevision.current;
-		if ((batch.revision !== revision || batch.generation !== generation) && !confirmChanges(paths)) return;
+		if (!confirmChanges(paths)) return;
 		running.current = true;
 		try {
-			const { deleted, failed } = await batchDeleteExplorerPaths(paths, permanent);
+			const { deleted, failed } = await batchDeleteExplorerPaths(paths);
 			refreshParents(paths);
 			reconcile(new Map(deleted.map(item => [item.path, null])), revision);
-			const retry = failed.filter(item => !permanent && item.code === "trash_unavailable").map(item => item.path);
-			const errors = [...previous, ...failed.filter(item => permanent || item.code !== "trash_unavailable")];
-			const remaining = [...errors.map(item => item.path), ...retry];
+			uploads.clearCompleted(deleted.map(item => item.path));
+			const remaining = failed.map(item => item.path);
 			setSelectedPaths(new Set(remaining));
 			setSelectionAnchor(null);
 			if (!remaining.length) setSelectMode(false);
-			const count = deleted.length + (deleted.length === 1 ? " item" : " items");
-			const summary = permanent ? "Deleted " + count + " permanently" : "Moved " + count + " to Trash";
-			const first = errors[0] ?? failed[0];
+			const summary = "Deleted " + deleted.length + (deleted.length === 1 ? " item" : " items") + " permanently.";
+			const first = failed[0];
 			if (first) setFailure(summary + " · " + remaining.length + " failed: " + first.path + ": " + first.message);
 			else { setFailure(""); setNotice(summary); }
-			setDialog(retry.length ? { action: "Batch delete", permanent: true, paths: retry, previous: errors, revision, generation } : undefined);
+			setDialog(undefined);
 		} finally { running.current = false; }
 	}
 
@@ -506,7 +504,7 @@ export default function WorkspaceFilesPage() {
 		clearSelection();
 	}
 
-	async function change(action: string, entry: Entry, dir?: string, name?: string, permanent = false) {
+	async function change(action: string, entry: Entry, dir?: string, name?: string) {
 		if (running.current) return;
 		const from = entry.path;
 		const copy = action === "Duplicate";
@@ -518,8 +516,9 @@ export default function WorkspaceFilesPage() {
 		try {
 			let to: string | undefined;
 			if (action === "Delete") {
-				const result = await deleteExplorerPath(from, permanent);
-				setNotice(result.trashed ? "Moved to Trash" : "Deleted permanently");
+				await deleteExplorerPath(from);
+				uploads.clearCompleted([from]);
+				setNotice("Deleted permanently");
 			} else if (copy) {
 				const result = await copyExplorerPath({ from, to_dir: dir });
 				to = result.path;
@@ -635,6 +634,7 @@ export default function WorkspaceFilesPage() {
 					loadMoreError={sessionAttachments.loadMoreError}
 					activeAttachmentId={activeAttachment?.artifactId}
 					onSelect={openAttachment}
+					onDeleted={sessionAttachments.markDeleted}
 					onLoadMore={sessionAttachments.loadMore}
 					onRetry={sessionAttachments.retry}
 				/>
@@ -689,6 +689,8 @@ export default function WorkspaceFilesPage() {
 							initialFullscreen={fullscreen}
 							onExitInitialFullscreen={clearInitialFullscreen}
 							onAttachmentUnavailable={sessionAttachments.markUnavailable}
+							onAttachmentDeleted={sessionAttachments.markDeleted}
+							attachmentSessionId={activeAttachment.sessionId}
 							workspaceName={workspaceMeta?.name}
 							chatLink={mainChat}
 							treeToggle={toggle}
@@ -734,8 +736,8 @@ export default function WorkspaceFilesPage() {
 					</div>}
 			</PreviewBoundary>
 		</div>
-		{dialog && <WorkspaceActionDialog key={dialog.action === "Batch delete" && dialog.permanent ? "permanent" : dialog.action} dialog={dialog} close={() => setDialog(undefined)}
-			submit={(name, permanent) => dialog.action === "Batch delete" ? removeBatch(dialog) : change(dialog.action, dialog.entry, undefined, name, permanent)} />}
+		{dialog && <WorkspaceActionDialog key={dialog.action} dialog={dialog} close={() => setDialog(undefined)}
+			submit={(name) => dialog.action === "Batch delete" ? removeBatch(dialog) : change(dialog.action, dialog.entry, undefined, name)} />}
 		{(notice || failure) && <div className="files-toast" role={failure ? "alert" : "status"}>
 			{failure || notice}
 			{failure && <button type="button" className="text-button" onClick={() => setFailure("")}>Dismiss</button>}

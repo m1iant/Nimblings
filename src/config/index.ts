@@ -95,6 +95,7 @@ export {
 	isValidWorkspaceId,
 	lookupWorkspaceId,
 	readWorkspaceIndex,
+	removeWorkspaceIndexEntry,
 	workspaceIndexFilePath,
 } from "./workspaceIndex";
 export {

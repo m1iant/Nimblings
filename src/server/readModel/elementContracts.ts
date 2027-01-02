@@ -104,6 +104,8 @@ export type ElementTreeNodeDTO = {
 };
 
 export type ElementTreeDTO = {
+	/** Navigation must keep busy conversations visible even between Turns. */
+	active_conversation_ids?: string[];
 	status: "ok";
 	session_id: string;
 	root_element_id: string;

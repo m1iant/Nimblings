@@ -45,7 +45,7 @@ import {
 	useState,
 } from "react";
 import { commandErrorMessage } from "./data/commandErrors";
-import { useQueryClient, useMutationState } from "@tanstack/react-query";
+import { useQueryClient, useMutationState, useMutation, useQuery } from "@tanstack/react-query";
 import { isTerminalMarkerStatus } from "./components/statusMarker";
 import { isUnread, useReadMarks } from "./data/readMarks";
 import { DraftConversation } from "./conversations/draftConversation";
@@ -96,6 +96,7 @@ import { useVisibleTabStrip } from "./components/detailLayout";
 import { SessionUnopenablePage, sessionSchemaRejection } from "./sessions/unopenableSessionRow";
 import { treeItemForTab, tabRuntimeStatus, tabActivity } from "./navigation/tabStatus";
 import { openTreeItem } from "./navigation/openTreeItem";
+import { SessionDeletedContext } from "./sessions/deleteSessionButton";
 import { SessionPicker, sessionTitle } from "./sessions/sessionHistory";
 import { TreeRow } from "./sessions/sessionTreeRow";
 import {
@@ -107,7 +108,7 @@ import {
 import { TabPanel, aiNodeConversationTab } from "./navigation/tabPanel";
 import { NewNimblingButton } from "./navigation/newNimblingButton";
 import { type CommandClient } from "./data/commandClient";
-import { type SessionProcessDTO, type SessionProcessesReadDTO } from "../server";
+import type { ArchiveChange, SessionProcessDTO, SessionProcessesReadDTO } from "../server";
 import { ENDED_PROCESSES_FIRST_SHOWN, ENDED_PROCESSES_PAGE } from "./operations/processPresentation";
 
 const SettingsPage = lazy(() => import("./settings/pageSettings").then(module => ({ default: module.SettingsPage })));
@@ -240,6 +241,22 @@ export async function readProcessPages(read: ReadPage, extraPages: number): Prom
 
 export function App() {
 	const [navigation, setNavigation] = useWorkspaceNavigation();
+	const [deleted, setDeleted] = useState<{ bytes: number }>();
+	useEffect(() => {
+		if (!deleted) return;
+		const timer = setTimeout(() => setDeleted(undefined), 4000);
+		return () => clearTimeout(timer);
+	}, [deleted]);
+	const onDeleted = (id: string, bytes: number) => {
+		setDeleted({ bytes });
+		setNavigation(current => {
+			const target = current.selection.kind === "history" ? current.selection.returnTo : current.selection;
+			return {
+				selection: target && "sessionId" in target && target.sessionId === id ? { kind: "history" } : current.selection,
+				draftSessionId: current.draftSessionId === id ? undefined : current.draftSessionId,
+			};
+		});
+	};
 	const selection = navigation.selection;
 	const sessionId = selectedPublishedSessionId(selection);
 	const acceptedSessionIds = useAcceptedInputSessions();
@@ -285,7 +302,10 @@ export function App() {
 				)
 			: undefined;
 	return (
-		<>
+		<SessionDeletedContext.Provider value={onDeleted}>
+			{deleted && <div className="session-deleted-notice" role="status">
+				Session deleted.{deleted.bytes > 0 && ` Freed ${deleted.bytes.toLocaleString()} bytes.`}
+			</div>}
 			<div hidden={settingsOpen || teammatesOpen}>
 				{selection.kind === "starting" ? (
 					<div className="session-browser"><div className="session-browser-inner">
@@ -329,11 +349,11 @@ export function App() {
 			</div>
 			{settingsOpen ? (
 				<Suspense fallback={<div className="empty-panel" role="status">Loading settings…</div>}>
-					<SettingsPage onClose={() => showSettings(false)} />
+					<SettingsPage sessionId={sessionId ?? undefined} onClose={() => showSettings(false)} />
 				</Suspense>
 			) : null}
 			{teammatesOpen ? <main className="workspace-definitions"><button type="button" className="text-button" onClick={() => setTeammatesOpen(false)}><X size={16} /> Close Teammates</button><TeammateManagerPanel /></main> : null}
-		</>
+		</SessionDeletedContext.Provider>
 	);
 }
 
@@ -372,6 +392,20 @@ export function SessionWorkspace(props: {
 		{ enabled: initialDraft });
 	const sessionData =
 		session.displayData?.status === "ok" ? session.displayData : undefined;
+	const archiveKey = qk.archivedItems(props.sessionId);
+	const archive = useQuery({
+		queryKey: archiveKey,
+		queryFn: () => workspaceClient.archivedItems(props.sessionId),
+		enabled: Boolean(sessionData),
+	});
+	const archiveMutation = useMutation({
+		mutationFn: (change: ArchiveChange) => workspaceClient.setArchivedItem(props.sessionId, change),
+		onSuccess: async record => {
+			await navigationQueryClient.cancelQueries({ queryKey: archiveKey });
+			navigationQueryClient.setQueryData(archiveKey, record);
+		},
+		onError: () => navigationQueryClient.invalidateQueries({ queryKey: archiveKey }),
+	});
 	// How many pages of ended processes the user asked for; browser-local, like the rest of the layout.
 	const [endedProcessPages, setEndedProcessPages] = useState(() => {
 		try {
@@ -453,8 +487,9 @@ export function SessionWorkspace(props: {
 				processes.displayData?.status === "ok" ? processes.displayData : undefined,
 				background,
 				effectiveActiveSubgraph,
+				archive.data,
 			),
-		[sessionData, tree.displayData, processes.displayData, background, effectiveActiveSubgraph],
+		[sessionData, tree.displayData, processes.displayData, background, effectiveActiveSubgraph, archive.data],
 	);
 	const runtimeIndex = useMemo(
 		() =>
@@ -475,7 +510,7 @@ export function SessionWorkspace(props: {
 	// Only finished work can be "seen": opening a running item must not pre-mark the result it has not produced yet.
 	const markTreeItemRead = (item: TreeItem) => { if (item.terminalKey && isTerminalMarkerStatus(item.status)) readMarks.mark(item.id, item.terminalKey); };
 	const [expanded, setExpanded] = useState<Set<string>>(
-		() => new Set([TEAMMATES_GROUP_ID, "graphs", "processes"]),
+		() => new Set([TEAMMATES_GROUP_ID, "graphs", "processes", "section:archived:nimblings", "section:archived:conversations", "section:archived:graphs"]),
 	);
 	useEffect(() => {
 		if (!effectiveActiveSubgraph?.targetGraphId) return;
@@ -917,6 +952,8 @@ export function SessionWorkspace(props: {
 				</div>
 				<SessionExecutionControl sessionId={props.sessionId} session={sessionData} onOpenReopenReport={() => void openTab(reopenReportTab)} />
 				<ReadState query={tree} label="Session tree" />
+				{archive.isError && <p role="alert">Could not load archived items.</p>}
+				{archiveMutation.error && <p role="alert">{archiveMutation.error.message}</p>}
 				<nav className="tree-nav" aria-label="Session Tree">
 					<div className="session-tree-content" ref={treeContentRef}>
 					<SessionBackgroundLinks contentRef={treeContentRef} relationship={selectedRelationship} ownerRelationships={ownerRelationships} collapsed={navigationCollapsed} expanded={expanded} />
@@ -932,6 +969,8 @@ export function SessionWorkspace(props: {
 								currentFlowRunId={sessionData ? sessionCurrentFlowRunId(sessionData) : undefined}
 							sessionId={props.sessionId}
 							expanded={expanded}
+							onArchive={archive.data ? archiveMutation.mutate : undefined}
+							archivePending={archiveMutation.isPending}
 							onToggle={(id) =>
 								setExpanded((current) => {
 									const next = new Set(current);

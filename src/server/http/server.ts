@@ -1,4 +1,4 @@
-import { decodeInputFilename, inputUploadRoute } from "./inputUploadRoutes";
+import { decodeInputFilename, imageUploadError, inputUploadRoute } from "./inputUploadRoutes";
 import { routeMethodNotAllowedResponse } from "./errorResponses";
 import { SettingsServiceError, type SettingsService } from "../settings/settingsService";
 import { type SettingsRuntimeGate } from "../settings/settingsRuntime";
@@ -48,7 +48,7 @@ export async function postInputImageUpload(
 	context: AppServerContext,
 	sessionId: string,
 	body: AsyncIterable<Uint8Array>,
-	headers: { filename?: string; contentType?: string; contentLength?: string } = {},
+	headers: { cancelToken?: string; filename?: string; contentType?: string; contentLength?: string } = {},
 ): Promise<AppHttpJsonResponse> {
 	if (
 		sessionId !== context.sessionId ||
@@ -57,6 +57,7 @@ export async function postInputImageUpload(
 		return jsonResponse(404, { status: "not_found", session_id: sessionId });
 	try {
 		const upload = await stageInputImageUpload(context.db, body, {
+			cancelToken: headers.cancelToken,
 			contentType: headers.contentType,
 			filename: decodeInputFilename(headers.filename),
 			...(headers.contentLength === undefined
@@ -73,15 +74,7 @@ export async function postInputImageUpload(
 			...upload,
 		});
 	} catch (error) {
-		if (error instanceof ConversationInputError)
-			return jsonResponse(
-				error.code === "INPUT_IMAGE_TOO_LARGE"
-					? 413
-					: error.code === "INPUT_UPLOAD_CAPACITY"
-						? 429
-						: 400,
-				{ status: "invalid_request", code: error.code, message: error.message },
-			);
+		if (error instanceof ConversationInputError) return imageUploadError(error);
 		return jsonResponse(400, {
 			status: "invalid_request",
 			code: "INPUT_UPLOAD_FAILED",
@@ -107,6 +100,10 @@ export type AppServerNodeHttpServerInput = {
 	readFacades?: Partial<AppServerReadRouteFacades>;
 	mutationFacades?: AppServerHttpMutationRouteFacades;
 	resolveContext?: AppServerHttpContextResolver;
+	beginSessionRequest?(id: string): {
+		live(close: () => void): void;
+		end(): void;
+	};
 	liveRoute?: Pick<
 		SessionLiveSseRouteParams,
 		"queueLimit" | "contentDeltaMaxBufferedChars"
@@ -226,16 +223,20 @@ export async function handleAppServerNodeHttpRequest(
 		return handleAdmittedAppServerNodeHttpRequest(context, request, response, input);
 	}
 	let release: (() => void) | undefined;
+	let sessionRequest: ReturnType<NonNullable<AppServerNodeHttpServerInput["beginSessionRequest"]>> | undefined;
 	try {
 		release = input.settingsRuntimeGate.beginRequest();
+		const [root, id] = parsed.segments;
+		if (root === "sessions" && id && !(parsed.method === "DELETE" && parsed.segments.length === 2))
+			sessionRequest = input.beginSessionRequest?.(id);
 		await handleAdmittedAppServerNodeHttpRequest(context, request, response, {
 			...input,
-			onLiveStreamReady(close) { release?.(); input.onLiveStreamReady?.(close); },
+			onLiveStreamReady(close) { sessionRequest?.live(close); release?.(); input.onLiveStreamReady?.(close); },
 		});
 	} catch (error) {
 		if (!(error instanceof SettingsServiceError)) throw error;
 		writeJsonNodeResponse(response, jsonResponse(error.statusCode, { status: "error", message: error.message }));
-	} finally { release?.(); }
+	} finally { sessionRequest?.end(); release?.(); }
 }
 
 async function handleAdmittedAppServerNodeHttpRequest(
@@ -292,7 +293,9 @@ async function handleAdmittedAppServerNodeHttpRequest(
 		return;
 	}
 
-	if (parsed.method === "GET" && isAppServerHttpReadPath(parsed.segments)) {
+	// Shared paths such as archived-items dispatch GET before the mutation method check.
+	const readPath = isAppServerHttpReadPath(parsed.segments);
+	if (parsed.method === "GET" && readPath) {
 		const router = createAppServerHttpReadRouter(routedContext, {
 			facades: input.readFacades,
 		});
@@ -306,7 +309,6 @@ async function handleAdmittedAppServerNodeHttpRequest(
 		return;
 	}
 
-	const readPath = isAppServerHttpReadPath(parsed.segments);
 	const mutationAllowedMethods = getAppServerHttpMutationAllowedMethods(
 		parsed.segments,
 	);
@@ -546,14 +548,15 @@ type TransportHandlers<C extends readonly AppServerHttpRouteDescriptor[]> = {
 	[D in C[number] as D["route"]]: TransportHandler<AppServerHttpRouteParams<D>>;
 };
 
-const fileUploadHandler: TransportHandler<{ sessionId: string }> = async (context, _params, { request, response }) => {
+const inputUploadHandler: TransportHandler<{ sessionId: string }> = async (context, _params, { request, response }) => {
 	writeJsonNodeResponse(response, await inputUploadRoute(request, context.sessionId, () => context.db));
 };
 
 const binaryHandlers = {
-	input_upload_init: fileUploadHandler,
-	input_upload_part: fileUploadHandler,
-	input_upload_complete: fileUploadHandler,
+	input_image_discard: inputUploadHandler,
+	input_upload_init: inputUploadHandler,
+	input_upload_part: inputUploadHandler,
+	input_upload_complete: inputUploadHandler,
 	flow_node_result_content: async (context, params, { response }) => {
 		const prepared = await prepareFlowRunNodeResultContentResponse(context, params);
 		response.writeHead(prepared.status_code, prepared.headers);
@@ -600,6 +603,7 @@ const binaryHandlers = {
 	},
 	input_image_upload: async (context, params, { request, response }) => {
 		writeJsonNodeResponse(response, await postInputImageUpload(context, params.sessionId, request, {
+			cancelToken: headerValue(request.headers["x-input-cancel-token"]),
 			filename: headerValue(request.headers["x-input-filename"]),
 			contentType: headerValue(request.headers["content-type"]), contentLength: headerValue(request.headers["content-length"]),
 		}));

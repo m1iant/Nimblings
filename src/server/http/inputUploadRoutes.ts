@@ -1,6 +1,6 @@
 import { ConversationInputError } from "../../core";
 import type { IncomingMessage } from "node:http";
-import { createInputFileUploadManager, InputFileUploadError, INPUT_UPLOAD_LIMITS, type InputFileInit, type InputUploadOwner } from "../../storage";
+import { discardUnpinnedImage, createInputFileUploadManager, InputFileUploadError, INPUT_UPLOAD_LIMITS, type InputFileInit, type InputUploadOwner } from "../../storage";
 import { jsonResponse } from "./jsonResponse";
 import { readNodeRequestBytes } from "./server";
 import type { AppHttpJsonResponse } from "./types";
@@ -11,7 +11,7 @@ import { APP_SERVER_HTTP_BINARY_ROUTE_CATALOG, matchAppServerHttpRouteCatalog } 
 export async function inputUploadRoute(request: IncomingMessage, sessionId: string, owner: () => InputUploadOwner): Promise<AppHttpJsonResponse> {
 	const route = parseAppHttpRouteRequest({ method: request.method ?? "GET", path: request.url ?? "/" });
 	const [match] = matchAppServerHttpRouteCatalog(APP_SERVER_HTTP_BINARY_ROUTE_CATALOG, route.segments);
-	if (!match || route.segments[2] !== "input-uploads" || route.segments[1] !== sessionId)
+	if (!match || (route.segments[2] !== "input-uploads" && match.descriptor.route !== "input_image_discard") || route.segments[1] !== sessionId)
 		return jsonResponse(404, { status: "not_found", session_id: route.segments[1] });
 	if (!match.descriptor.methods.some(method => method === route.method)) return routeMethodNotAllowedResponse(match.descriptor, route);
 	const read = route.method === "HEAD" || route.method === "GET";
@@ -26,6 +26,12 @@ export async function inputUploadRoute(request: IncomingMessage, sessionId: stri
 	try {
 		const db = owner();
 		if (("session" in db ? db.session : db).session_id !== sessionId) return jsonResponse(404, { status: "not_found", session_id: sessionId });
+		if (match.descriptor.route === "input_image_discard") {
+			const removed = discardUnpinnedImage(db, id);
+			if (removed === undefined) throw new InputFileUploadError(404, "input_upload_not_found");
+			if (!removed) throw new InputFileUploadError(409, "input_upload_in_use");
+			return jsonResponse(200, { status: "cancelled" });
+		}
 		const manager = createInputFileUploadManager(db);
 		if (!id) {
 			const raw = await readNodeRequestBytes(request, 4096);
@@ -82,6 +88,12 @@ export function crossOriginMutationError(request: IncomingMessage): AppHttpJsonR
 function header(request: IncomingMessage, name: string): string | undefined {
 	const value = request.headers[name];
 	return typeof value === "string" ? value : undefined;
+}
+
+export function imageUploadError({ code, message }: ConversationInputError) {
+	if (code === "upload_cancelled") return jsonResponse(409, { status: "error", code });
+	const status = code === "INPUT_IMAGE_TOO_LARGE" ? 413 : code === "INPUT_UPLOAD_CAPACITY" ? 429 : 400;
+	return jsonResponse(status, { status: "invalid_request", code, message });
 }
 
 export function decodeInputFilename(value?: string) {

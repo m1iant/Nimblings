@@ -89,7 +89,7 @@ describe("server Node HTTP mutation invalid body boundary", () => {
 					statusCode: 400,
 					body: {
 						status: "invalid_request",
-						code: route.expectedRoute === "conversation_model_selection" ? "model_selection_invalid" : route.expectedRoute === "input_delivery_cancel" ? "input_delivery_request_invalid" : route.expectedRoute === "model_retry_wake" ? "model_retry_request_invalid" : "invalid_command_envelope",
+						code: route.expectedRoute === "set_archived_item" ? "archive_change_invalid" : route.expectedRoute === "conversation_model_selection" ? "model_selection_invalid" : route.expectedRoute === "input_delivery_cancel" ? "input_delivery_request_invalid" : route.expectedRoute === "model_retry_wake" ? "model_retry_request_invalid" : "invalid_command_envelope",
 					},
 				});
 				expectRedacted(JSON.stringify(response.body), db);

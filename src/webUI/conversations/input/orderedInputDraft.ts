@@ -16,8 +16,9 @@ import {
 	parseQueueEditContent,
 	type QueueEditContent,
 } from "../../../core";
+import { randomUuid } from "../../data/randomUuid";
 import { createClientCommandId } from "../../data/commandClient";
-import type { InputImageUploadDTO } from "./conversationInputImageClient";
+import { releaseDraftImage, type InputImageUploadDTO } from "./conversationInputImageClient";
 import { conversationTransportFailure } from "./conversationInputTransport";
 
 type UploadOutcome<T = InputImageUploadDTO> =
@@ -38,7 +39,7 @@ export type DraftImagePart = {
 			thumbnailUrl?: string;
 	  }
 	| ({ source: "upload"; file: File } & (
-			| { status: "uploading"; request: Promise<UploadOutcome> }
+			| { status: "uploading"; request: Promise<UploadOutcome>; cancelToken: string; controller: AbortController }
 			| { status: "ready"; uploaded: InputImageUploadDTO }
 			| { status: "error"; error: string }
 	  ))
@@ -398,7 +399,7 @@ export function canMoveDraftImage(
 }
 export function beginDraftImageUpload(
 	file: File,
-	upload: (file: File) => Promise<InputImageUploadDTO>,
+	upload: (file: File, signal: AbortSignal, cancelToken: string) => Promise<InputImageUploadDTO>,
 	id = createClientCommandId(),
 ): DraftImagePart {
 	const base = {
@@ -414,8 +415,10 @@ export function beginDraftImageUpload(
 			? "Each image must contain data and be no larger than 20 MiB."
 			: undefined;
 	if (error) return { ...base, status: "error", error };
+	const controller = new AbortController();
+	const cancelToken = randomUuid();
 	const request: Promise<UploadOutcome> = Promise.resolve()
-		.then(() => upload(file))
+		.then(() => upload(file, controller.signal, cancelToken))
 		.then(
 			(value) => ({ ok: true as const, value }),
 			(caught) => {
@@ -429,7 +432,21 @@ export function beginDraftImageUpload(
 				};
 			},
 		);
-	return { ...base, status: "uploading", request };
+	return { ...base, status: "uploading", request, controller, cancelToken };
+}
+
+export function cancelDraftImage(part: DraftImagePart, sessionId?: string, shared?: InputDraft) {
+	if (part.source === "retained" || part.status === "error") return;
+	function release(upload: InputImageUploadDTO) {
+		if (upload.session_id !== sessionId || shared?.parts.some(p => p.type === "image" && p.source !== "retained" &&
+			p.status === "ready" && p.uploaded.upload_token === upload.upload_token)) return;
+		void releaseDraftImage(upload);
+	}
+	if (part.status === "ready") return release(part.uploaded);
+	if (shared?.parts.some(p => p.type === "image" && p.source === "upload" && p.status === "uploading" && p.request === part.request)) return;
+	part.controller.abort();
+	if (sessionId) void releaseDraftImage({ session_id: sessionId, upload_token: part.cancelToken });
+	void part.request.then(result => { if (result.ok) release(result.value); });
 }
 /** The exact pending request is shared across editor remounts; never stage twice automatically. */
 export function watchDraftUpload(part: InputDraftPart, seen?: WeakSet<Promise<unknown>>): { request: Promise<unknown>; settle: Promise<(draft: InputDraft) => InputDraft> } | undefined {

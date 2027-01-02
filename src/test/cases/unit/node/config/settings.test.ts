@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
+import { createRuntimeModelProviderAdapters } from "../../../../../model";
 import { createSettingsService } from "../../../../../server/settings/settingsService";
 import { handleSettingsRoute } from "../../../../../server/http/settingsRoutes";
 import type {
@@ -855,5 +856,122 @@ describe("sparse Project model inheritance", () => {
 		expect(
 			loaded.configured && loaded.ok && loaded.config.providers.openai?.reasoningEffort,
 		).toBeUndefined();
+	});
+});
+
+describe("Model credential lifecycle", () => {
+	it("disables local logins without changing external credentials and restores discovery on reset", async () => {
+		const f = fixture();
+		const claude = join(f.userHome, ".claude", ".credentials.json");
+		const codex = join(f.userHome, ".codex", "auth.json");
+		const login = JSON.stringify({ claudeAiOauth: { accessToken: "fixture-token" } });
+		for (const file of [claude, codex]) {
+			mkdirSync(dirname(file), { recursive: true });
+			writeFileSync(file, login);
+		}
+		f.write("global", { models: {
+			providers: { anthropic: { model_id: "claude-sonnet-4-6", auth_source: "claude_oauth" } },
+			flow_runtime: { provider_id: "anthropic" },
+		} });
+		let requests = 0;
+		const service = await createSettingsService({ ...f, fetchImpl: Object.assign(async () => {
+			requests++;
+			return Response.json({ data: [{ id: "fixture-model" }] });
+		}, { preconnect: () => {} }), applyRuntime: async () => {} });
+		let dto = await service.read();
+		const keys = ["openai", "anthropic"].map(id => `models.providers.${id}.local_oauth_enabled`);
+		for (const key of keys) expect(field(dto, key).effective_value).toBe(true);
+		expect(requests).toBeGreaterThan(0);
+		requests = 0;
+		dto = await service.save("global", { revision: dto.scopes.global.revision,
+			changes: keys.map(key => ({ key, value: false })),
+		});
+		dto = await service.apply({ revisions: { global: dto.scopes.global.revision, project: dto.scopes.project.revision } });
+		await service.warmupProviderCatalog?.();
+		expect(requests).toBe(0);
+		const loaded = (await loadProjectConfig(f)).config.models;
+		if (!loaded.configured || !loaded.ok) throw new Error("Disabled settings must still apply");
+		const adapters = createRuntimeModelProviderAdapters({ runtimeConfig: loaded.config, liveProviderCalls: true });
+		for (const id of ["openai", "anthropic"]) {
+			const adapter = adapters.find(a => a.id === id)!;
+			const events = adapter.stream({ request: {
+				model: { provider_id: id, model_id: "fixture" }, input: [], provenance: {},
+			} });
+			expect((await events[Symbol.asyncIterator]().next()).value).toMatchObject({
+				kind: "failed", error: { message: expect.stringContaining("Local OAuth is disabled") },
+			});
+			expect(dto.provider_catalog?.[id]).toMatchObject({ auth_status: "not_set", models: [] });
+			expect(field(dto, `models.providers.${id}.api_key`).credential_status).toBe("not_set");
+			expect(loaded.config.providers[id]).toMatchObject({ authSource: "unavailable", apiKeyEnv: "" });
+			expect(dto.notices).toContainEqual(expect.stringContaining(`Local OAuth is disabled for ${id}`));
+		}
+		dto = await service.save("global", { revision: dto.scopes.global.revision,
+			changes: keys.map(key => ({ key, reset: true })),
+		});
+		expect(requests).toBeGreaterThan(0);
+		expect(dto.provider_catalog?.openai?.auth_status).toBe("codex_login");
+		expect(dto.provider_catalog?.anthropic?.auth_status).toBe("claude_oauth");
+		for (const file of [claude, codex]) expect(readFileSync(file, "utf8")).toBe(login);
+	});
+
+	it("keeps direct API key authentication available with local logins off", async () => {
+		const f = fixture();
+		const providers = Object.fromEntries(["openai", "anthropic"].map(id => [id, {
+			model_id: "fixture", auth_source: "api_key", local_oauth_enabled: false,
+		}]));
+		f.write("global", { models: { providers } });
+		const service = await createSettingsService(f);
+		const dto = await service.save("global", { revision: (await service.read()).scopes.global.revision,
+			changes: Object.keys(providers).map(id => ({ key: `models.providers.${id}.api_key`, value: "fixture-key" })),
+		});
+		const loaded = (await loadProjectConfig(f)).config.models;
+		if (!loaded.configured || !loaded.ok) throw new Error("Expected configured providers");
+		for (const id of Object.keys(providers)) {
+			expect(dto.provider_catalog?.[id]?.auth_status).toBe("configured");
+			expect(loaded.config.providers[id]).toMatchObject({ authSource: "api_key", apiKey: "fixture-key" });
+		}
+	});
+
+	it("removes a custom key from the credentials store", async () => {
+		const f = fixture();
+		const service = await createSettingsService(f);
+		const key = "models.custom_providers";
+		const provider = { id: "custom-test", base_url: "https://custom.example.invalid/v1", auth_source: "api_key" };
+		let dto = await service.read();
+		for (const edit of [{ api_key: "custom-secret" }, { clear_api_key: true }]) {
+			dto = await service.save("global", { revision: dto.scopes.global.revision,
+				changes: [{ key, value: JSON.stringify([{ ...provider, ...edit }]) }],
+			});
+			expect(readFileSync(f.credentialsPath, "utf8").includes("custom-secret")).toBe(!edit.clear_api_key);
+			expect(JSON.parse(String(field(dto, key).global_value))[0].api_key_set).toBe(!edit.clear_api_key);
+		}
+	});
+
+	it("resets scoped keys and permits applying removal of a selected gateway", async () => {
+		const f = fixture();
+		f.write("global", { models: { default_provider_id: "gateway", providers: {
+			gateway: { model_id: "legacy", base_url: "https://legacy.example.invalid/v1", auth_source: "api_key" },
+		} } });
+		const service = await createSettingsService({ ...f, applyRuntime: async () => {} });
+		let dto = await service.read();
+		const keys = ["openai", "anthropic", "gateway"].map(id => `models.providers.${id}.api_key`);
+		for (const scope of ["global", "project"] as const) {
+			dto = await service.save(scope, { revision: dto.scopes[scope].revision,
+				changes: keys.map(key => ({ key, value: scope + "-secret" })),
+			});
+			expect(readFileSync(f.credentialsPath, "utf8")).toContain(scope + "-secret");
+		}
+		for (const scope of ["project", "global"] as const) {
+			const resets = [...keys];
+			if (scope === "global") resets.push("models.providers.gateway.base_url", "models.providers.gateway.model_id", "models.providers.gateway.auth_source");
+			dto = await service.save(scope, { revision: dto.scopes[scope].revision,
+				changes: resets.map(key => ({ key, reset: true })),
+			});
+			expect(readFileSync(f.credentialsPath, "utf8")).not.toContain(scope + "-secret");
+			for (const key of keys) expect(field(dto, key).global_secret_set).toBe(scope === "project");
+		}
+		dto = await service.apply({ revisions: { global: dto.scopes.global.revision, project: dto.scopes.project.revision } });
+		expect(dto.notices?.join(" ")).toContain("gateway is no longer configured");
+		expect(JSON.parse(readFileSync(f.globalConfigPath, "utf8")).models.providers?.gateway).toBeUndefined();
 	});
 });

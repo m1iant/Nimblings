@@ -22,7 +22,7 @@ describe("server Node HTTP mutation missing-resource boundary", () => {
 			route,
 			body: httpMutationBody(
 				route,
-				["conversation_model_selection", "input_delivery_cancel", "model_retry_wake"].includes(
+				["set_archived_item", "conversation_model_selection", "input_delivery_cancel", "model_retry_wake"].includes(
 					route.expectedRoute,
 				)
 					? route.payload
@@ -62,14 +62,14 @@ describe("server Node HTTP mutation missing-resource boundary", () => {
 			})),
 		);
 	});
-	it("rejects extra fields in delivery and retry hint bodies before dispatch", async () => {
+	it("rejects extra fields in archive, configuration, delivery and retry hint bodies before dispatch", async () => {
 		const calls: HttpMutationRouteCall[] = [];
 		const listener = await listenAppServerNodeHttpServer(createContext(), {
 			mutationFacades: createMissingMutationFacades(calls),
 		});
 		try {
 			for (const route of CURRENT_HTTP_MUTATION_ROUTE_VARIANTS.filter((route) =>
-				["conversation_model_selection", "input_delivery_cancel", "model_retry_wake"].includes(
+				["set_archived_item", "conversation_model_selection", "input_delivery_cancel", "model_retry_wake"].includes(
 					route.expectedRoute,
 				),
 			)) {
@@ -85,7 +85,7 @@ describe("server Node HTTP mutation missing-resource boundary", () => {
 					body: {
 						status: "invalid_request",
 						code:
-							route.expectedRoute === "conversation_model_selection" ? "model_selection_invalid" : route.expectedRoute === "input_delivery_cancel"
+							route.expectedRoute === "set_archived_item" ? "archive_change_invalid" : route.expectedRoute === "conversation_model_selection" ? "model_selection_invalid" : route.expectedRoute === "input_delivery_cancel"
 								? "input_delivery_request_invalid"
 								: "model_retry_request_invalid",
 					},

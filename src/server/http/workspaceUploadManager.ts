@@ -140,7 +140,6 @@ export function createWorkspaceUploadManager(input: WorkspacePathInput & { now?:
 	const policy = createWorkspacePathPolicy(input);
 	const tasks = new Map<string, Task>();
 	const orphans = new Set<string>();
-	let quarantinedBytes = 0;
 	const locks = new Map<string, Promise<void>>();
 	let dir: string;
 	let owner: Awaited<ReturnType<typeof claim>> | undefined;
@@ -171,10 +170,13 @@ export function createWorkspaceUploadManager(input: WorkspacePathInput & { now?:
 		return path;
 	}
 
-	async function restore() {
-		dir = await staging(true);
+	async function restore(create = true) {
+		try { dir = await staging(create); }
+		catch (error) {
+			if (!create && errno(error, "ENOENT")) return;
+			throw error;
+		}
 		const holder = await claim(dir);
-		quarantinedBytes = 0;
 		try {
 			const names = new Set(await readdir(dir));
 			for (const name of names) {
@@ -198,7 +200,8 @@ export function createWorkspaceUploadManager(input: WorkspacePathInput & { now?:
 				} catch (error) {
 					if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
 						(error instanceof UploadError && error.code === "invalid_upload_metadata"))) throw error;
-					quarantinedBytes += (await info(join(dir, `${id}.part`)))?.size ?? 0;
+					for (const suffix of [".part", ".publishing.json", ".tmp", ".json", ".completed.json"])
+						await remove(join(dir, id + suffix));
 					continue;
 				}
 				if (done) {
@@ -320,7 +323,7 @@ export function createWorkspaceUploadManager(input: WorkspacePathInput & { now?:
 		if (data.parent) workspaceSegments(data.parent);
 		return run("init", async () => {
 			let count = 0;
-			let bytes = data.total_bytes + quarantinedBytes;
+			let bytes = data.total_bytes;
 			const limits = { chunk_size: chunkSize, max_total_bytes: maxTotalBytes };
 			for (const [id, task] of tasks) {
 				if (data.client_upload_id && task.client_upload_id === data.client_upload_id) {
@@ -570,5 +573,8 @@ export function createWorkspaceUploadManager(input: WorkspacePathInput & { now?:
 		})();
 		return closing;
 	}
-	return { init, head, patch, complete, cancel, sweep, close, chunkSize };
+	function restoreExisting() {
+		return serialize(locks, "owner", async () => { if (!owner && !closing) await restore(false); });
+	}
+	return { init, head, patch, complete, cancel, sweep, close, chunkSize, restoreExisting };
 }

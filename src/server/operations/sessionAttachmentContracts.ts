@@ -1,5 +1,7 @@
 import type { ReadRouteResponse } from "../http/routeSharedContracts";
 
+export type { WorkspaceStorage, WorkspaceStorageItem, ArtifactTarget } from "../../storage";
+
 export type SessionAttachmentItemDTO = {
 	artifact_id: string;
 	artifact_kind: "user_input_file" | "user_input_image";
@@ -8,6 +10,7 @@ export type SessionAttachmentItemDTO = {
 	size_bytes: number;
 	created_at: string;
 	available: boolean;
+	unavailable_reason?: "deleted" | "missing";
 	content_url: string;
 };
 

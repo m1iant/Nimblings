@@ -1,3 +1,4 @@
+import { artifactUnavailableReason } from "../maintenance/deletedArtifacts";
 import { attachmentDisplayName } from "../../core";
 import type { StorageReader } from "../types";
 import { checkedAttachmentPath } from "./accessibleArtifact";
@@ -10,6 +11,7 @@ export type SessionAttachmentRecord = {
 	size_bytes: number;
 	created_at: string;
 	available: boolean;
+	unavailable_reason?: "deleted" | "missing";
 };
 
 export type SessionAttachmentPage = {
@@ -112,6 +114,7 @@ function materializeRecord(
 		size_bytes: row.size_bytes,
 		created_at: row.created_at,
 		available,
+		unavailable_reason: available ? undefined : artifactUnavailableReason(db.session.db_path, row.artifact_id),
 	};
 }
 

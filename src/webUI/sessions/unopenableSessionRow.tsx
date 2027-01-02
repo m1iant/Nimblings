@@ -1,3 +1,4 @@
+import { DeleteSessionButton } from "./deleteSessionButton";
 import type { SessionListItemDTO } from "../../server";
 
 /**
@@ -18,6 +19,7 @@ export function UnopenableSessionRow(props: { session: SessionListItemDTO & { un
 					<span className="session-unopenable-reason" role="note">{session.unopenable_reason}</span>
 				</span>
 			</div>
+			<DeleteSessionButton sessionId={session.session_id} title={session.title.trim() || session.session_id} />
 		</div>
 	);
 }
@@ -38,6 +40,7 @@ export function SessionUnopenablePage(props: { sessionId: string; reason: string
 			<p role="note">{props.reason}</p>
 			<button type="button" className="text-button" onClick={props.onChooseSession}>Session history</button>
 			<button type="button" className="primary-button" onClick={props.onCreateSession}>New conversation</button>
+			<DeleteSessionButton sessionId={props.sessionId} />
 		</div>
 	);
 }

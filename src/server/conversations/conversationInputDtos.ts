@@ -1,4 +1,4 @@
-import { probeArtifactContentSync, type SessionDbHandle } from "../../storage";
+import { artifactUnavailableReason, probeArtifactContentSync, type SessionDbHandle } from "../../storage";
 import type {
 	InputImageDetail,
 	InputImageMime,
@@ -11,10 +11,10 @@ import { artifactContentPath } from "../readModel/contentUrls";
 export type ConversationInputDisplayPart =
 	| { type: "text"; text: string }
 	| StoredRestartReportPart
-	| { type: "file"; available?: boolean; filename: string; mime: string; size_bytes: number; artifact_id: string; content_url: string }
+	| { type: "file"; available?: boolean; unavailable_reason?: "deleted" | "missing"; filename: string; mime: string; size_bytes: number; artifact_id: string; content_url: string }
 	| {
 			type: "image";
-			available?: boolean;
+			available?: boolean; unavailable_reason?: "deleted" | "missing";
 			size_bytes?: number;
 			filename?: string;
 			artifact_id: string;
@@ -31,7 +31,9 @@ export function conversationInputDisplayParts(
 ): ConversationInputDisplayPart[] {
 	function availability(id: string) {
 		try { probeArtifactContentSync(db, id); return {}; }
-		catch { return { available: false }; }
+		catch {
+			return { available: false, unavailable_reason: artifactUnavailableReason(db.session.db_path, id) };
+		}
 	}
 	return parts.map((part) =>
 		part.type === "file"

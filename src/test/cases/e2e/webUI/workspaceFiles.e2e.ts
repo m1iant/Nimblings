@@ -86,7 +86,6 @@ test.beforeAll(async () => {
 		workspaceRoot,
 		globalConfigPath: join(workspaceRoot, "global.json"),
 		skillUserHome: join(workspaceRoot, "home"),
-		trashDir: join(fixtureDir, "Trash"),
 		host: "127.0.0.1",
 		port: 0,
 		liveProviderCalls: false,
@@ -489,8 +488,6 @@ test("checks read-only files on focus, polls only in Edit, and discards a recove
 test("tree menus, rename, virtual clipboard, duplicate, drag and confirmed deletion", async ({ page }) => {
 	test.setTimeout(testTime(60_000));
 	const errors = attachDiagnostics(page, [409]);
-	const trash = join(fixtureDir, "Trash");
-	await mkdir(trash);
 	await writeFile(join(workspaceRoot, "item.txt"), "from tree");
 	await mkdir(join(workspaceRoot, "target"));
 	await page.goto(baseUrl + "/ui?files=1&file=item.txt");
@@ -541,14 +538,13 @@ test("tree menus, rename, virtual clipboard, duplicate, drag and confirmed delet
 	await file("renamed (copy).txt").dragTo(target);
 	await expect.poll(() => readFile(join(workspaceRoot, "target/renamed (copy).txt"), "utf8").catch(() => "")).toBe("from tree");
 	await file("renamed (copy).txt").press("Delete");
-	await button("Move to Trash").click();
+	await button("Delete permanently").click();
 	await expect(file("renamed (copy).txt")).toHaveCount(0);
-	expect(await readFile(join(trash, "renamed (copy).txt"), "utf8")).toBe("from tree");
-	await rm(trash, { recursive: true });
+
+	await expect(readFile(join(workspaceRoot, "target/renamed (copy).txt"))).rejects.toMatchObject({ code: "ENOENT" });
 	await file("renamed.txt").last().click({ button: "right" });
 	await choose("Delete");
-	await button("Move to Trash").click();
-	await expect(page.getByRole("dialog")).toContainText("Trash is unavailable. Permanently delete renamed.txt? This cannot be undone.");
+	await expect(page.getByRole("dialog")).toContainText("Permanently delete renamed.txt? This cannot be undone.");
 	expect(await readFile(join(workspaceRoot, "renamed.txt"), "utf8")).toBe("from tree");
 	await button("Delete permanently").click();
 	await expect(page).toHaveURL(/\?files=1$/);
@@ -743,17 +739,13 @@ test("selects visible ranges and checkboxes, copies and retries a partial cut", 
 	expect(errors).toEqual([]);
 });
 
-test("batch delete confirms unsaved edits once and retries only unavailable Trash paths", async ({ page }) => {
-	const trash = join(fixtureDir, "Trash");
-	await mkdir(trash, { recursive: true });
+test("batch delete confirms unsaved edits once and isolates protected paths", async ({ page }) => {
 	await mkdir(join(workspaceRoot, ".nimblings/tmp/file-uploads"), { recursive: true });
 	const long = "x".repeat(255);
-	// A collision requires a Trash suffix that exceeds the filesystem name limit.
-	await writeFile(join(trash, long), "keep");
 	await writeFile(join(workspaceRoot, long), "retry");
 	await writeFile(join(workspaceRoot, "batch-note.txt"), "saved");
 	await page.goto(baseUrl + "/ui?files=1&file=batch-note.txt");
-	const requests: { paths: string[]; permanent: boolean }[] = [];
+	const requests: { paths: string[] }[] = [];
 	page.on("request", request => {
 		if (request.url().endsWith("/batch-delete")) requests.push(request.postDataJSON());
 	});
@@ -765,22 +757,18 @@ test("batch delete confirms unsaved edits once and retries only unavailable Tras
 	for (const path of paths) await page.locator('.files-row[data-path="' + path + '"]').click({ modifiers: ["Control"] });
 	await page.locator('.files-row[data-path="batch-note.txt"]').press("Delete");
 	const dialog = page.getByRole("dialog");
-	await expect(dialog).toContainText("Move 3 items to Trash?");
+	await expect(dialog).toContainText("Permanently delete 3 items? This cannot be undone.");
 	let prompts = 0;
 	page.on("dialog", prompt => { prompts++; void prompt.accept(); });
-	await dialog.getByText("Move to Trash").click();
-	await expect(dialog).toContainText("Permanently delete 1 item?");
-	await expect(dialog).not.toContainText(".nimblings");
-	await expect(page).toHaveURL(/files=1$/);
-	expect(await readFile(join(trash, "batch-note.txt"), "utf8")).toBe("saved");
-	expect(await readFile(join(workspaceRoot, long), "utf8")).toBe("retry");
+	expect(await readFile(join(workspaceRoot, "batch-note.txt"), "utf8")).toBe("saved");
 	await dialog.getByRole("button", { name: "Delete permanently" }).click();
 	await expect(dialog).toHaveCount(0);
 	expect(prompts).toBe(1);
-	expect(requests).toEqual([{ paths, permanent: false }, { paths: [long], permanent: true }]);
+	await expect(page).toHaveURL(/files=1$/);
+	await expect(readFile(join(workspaceRoot, "batch-note.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+	expect(requests).toEqual([{ paths }]);
 	await expect(page.locator(".files-selection")).toContainText("1 selected");
 	await expect(page.locator(".files-toast")).toContainText("1 failed: .nimblings");
-	expect(await readFile(join(trash, long), "utf8")).toBe("keep");
 	await expect(readFile(join(workspaceRoot, long))).rejects.toMatchObject({ code: "ENOENT" });
 });
 

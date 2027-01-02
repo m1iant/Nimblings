@@ -179,7 +179,7 @@ describe("durable library template authoring", () => {
 		expect(rejected.structured).toMatchObject({ diagnostics: expect.arrayContaining([expect.objectContaining({ line: 4, template: "lane", use: 1 })]) });
 	});
 
-	it("executes project-local list/get/save, rejects invalid provenance and never overwrites", async () => {
+	it("executes project template tools and rejects duplicate saves and invalid update provenance", async () => {
 		const db = await openTempSessionDb();
 		const context = { db, projectRoot: db.session.project_root } as AppServerContext;
 		expect((await executeCaptainGraphTemplate(context, "template.save", fragment)).ok).toBe(true);
@@ -191,6 +191,7 @@ describe("durable library template authoring", () => {
 		const path = join(db.session.project_root, ".nimblings/graphTemplates/fixture_step.yaml");
 		const before = await readFile(path, "utf8");
 		expect((await executeCaptainGraphTemplate(context, "template.save", fragment)).ok).toBe(false);
+		expect((await executeCaptainGraphTemplate(context, "template.update", { ...fragment, origin: { graph_preview_id: "unknown", node_ids: ["step_1"] } })).ok).toBe(false);
 		expect(await readFile(path, "utf8")).toBe(before);
 		expect((await executeCaptainGraphTemplate(context, "template.save", { ...fragment, id: "other", origin: { graph_preview_id: "unknown", node_ids: ["step_1"] } })).ok).toBe(false);
 	});

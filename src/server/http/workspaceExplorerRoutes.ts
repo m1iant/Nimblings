@@ -1,6 +1,5 @@
 import { archiveRoots, sendArchive, workspaceEntries } from "./workspaceArchiveDownload";
 import { batchDelete, explorerOperation } from "./workspaceExplorerOps";
-import { homedir } from "node:os";
 import { editWorkspaceFile } from "./workspaceExplorerEdit";
 import { searchWorkspace } from "./workspaceExplorerSearch";
 import { randomUUID } from "node:crypto";
@@ -245,11 +244,9 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 	trustedHosts: ReadonlySet<string>;
 	allowAnyHost?: boolean;
 	authSessionId?: (request: IncomingMessage) => string | undefined;
-	trashDir?: string | null;
 	uploads?: UploadOptions;
 	now?: () => number;
 }) {
-	const { trashDir = process.platform === "darwin" ? join(homedir(), ".Trash") : null } = input;
 	const policy = createWorkspacePathPolicy(input);
 	const pager = createDirectoryPager();
 	const uploads = createWorkspaceUploadManager(input);
@@ -296,9 +293,9 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 			const upload = /^\/workspace\/explorer\/uploads\/([^/]+)(\/complete)?$/.exec(route);
 			const action = route.slice(BASE.length + 1);
 			if (method === "POST" && action === "batch-delete") {
-				json(response, 200, await batchDelete(policy, await body(request, false, 128 * 1024), trashDir));
+				json(response, 200, await batchDelete(policy, await body(request, false, 128 * 1024)));
 			} else if (method === "POST" && ["move", "copy", "delete"].includes(action)) {
-				const result = await explorerOperation(policy, action, await body(request), trashDir);
+				const result = await explorerOperation(policy, action, await body(request));
 				json(response, "code" in result ? 409 : action === "copy" ? 201 : 200, result);
 			} else if (route === `${BASE}/uploads` && method === "POST") {
 				json(response, 201, await uploads.init(await body(request)));
@@ -563,6 +560,7 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 		return true;
 	}
 	return Object.assign(handle, {
+		restoreUploads: uploads.restoreExisting,
 		async close() {
 			tickets.clear();
 			mediaTickets.clear();

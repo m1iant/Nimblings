@@ -1,8 +1,8 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { ExplorerError, type DeleteFailure, type Entry } from "./explorerClient";
+import type { Entry } from "./explorerClient";
 
 export type MenuTarget = { entry?: Entry; x: number; y: number; anchor: HTMLElement };
-export type BatchDialog = { action: "Batch delete"; paths: string[]; permanent?: boolean; previous?: DeleteFailure[]; revision?: number; generation?: number };
+export type BatchDialog = { action: "Batch delete"; paths: string[] };
 export type DialogAction = BatchDialog | { action: "Rename" | "Delete"; entry: Entry };
 
 export function WorkspaceContextMenu({ target, paste, choose, close, count }: {
@@ -69,14 +69,13 @@ export function WorkspaceContextMenu({ target, paste, choose, close, count }: {
 }
 
 export function WorkspaceActionDialog({ dialog, close, submit }: {
-	dialog: DialogAction; close(): void; submit(name: string, permanent: boolean): Promise<void>;
+	dialog: DialogAction; close(): void; submit(name: string): Promise<void>;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const batch = dialog.action === "Batch delete" ? dialog : undefined;
-	const [permanent, setPermanent] = useState(!!batch?.permanent);
 	const { action } = dialog;
 	const entry = "entry" in dialog ? dialog.entry : undefined;
 	const rename = action === "Rename";
@@ -89,9 +88,6 @@ export function WorkspaceActionDialog({ dialog, close, submit }: {
 		input.current?.setSelectionRange(0, entry.kind === "file" && dot > 0 ? dot : entry.name.length);
 		return () => node.close();
 	}, [entry]);
-	useLayoutEffect(() => {
-		if (permanent) ref.current?.querySelector("button")?.focus();
-	}, [permanent]);
 	return <dialog ref={ref} className="files-dialog" aria-labelledby="files-dialog-title" aria-describedby={rename ? undefined : "files-delete-path"} onCancel={event => {
 		event.preventDefault();
 		if (!busy) close();
@@ -102,27 +98,24 @@ export function WorkspaceActionDialog({ dialog, close, submit }: {
 			setBusy(true);
 			setError("");
 			try {
-				await submit(input.current?.value ?? "", permanent);
+				await submit(input.current?.value ?? "");
 			} catch (cause) {
-				if (!batch && !rename && cause instanceof ExplorerError && cause.code === "trash_unavailable") {
-					setPermanent(true);
-				} else setError(cause instanceof Error ? cause.message : String(cause));
+				setError(cause instanceof Error ? cause.message : String(cause));
 			} finally { setBusy(false); }
 		}}>
-			<h2 id="files-dialog-title">{permanent ? "Delete permanently?" : action}</h2>
+			<h2 id="files-dialog-title">{rename ? action : "Delete permanently?"}</h2>
 			{batch ? <div id="files-delete-path">
-				<p>{permanent ? "Trash is unavailable. Permanently delete " : "Move "}{batch.paths.length}
-					{batch.paths.length === 1 ? " item" : " items"}{permanent ? "? This cannot be undone." : " to Trash?"}</p>
+				<p>Permanently delete {batch.paths.length}
+					{batch.paths.length === 1 ? " item" : " items"}? This cannot be undone.</p>
 				<ul>{batch.paths.slice(0, 8).map(path => <li key={path}><code>{path}</code></li>)}
 					{batch.paths.length > 8 && <li>…and {batch.paths.length - 8} more</li>}</ul>
 			</div> : rename ? <input ref={input} aria-label="New name" required defaultValue={entry?.name} /> :
-				<p id="files-delete-path" aria-live="polite">{permanent ? "Trash is unavailable. Permanently delete " : "Move "}<code>{entry?.path}</code>
-					{permanent ? "? This cannot be undone." : " to Trash?"}</p>}
+				<p id="files-delete-path" aria-live="polite">Permanently delete <code>{entry?.path}</code>? This cannot be undone.</p>}
 			{error && <p role="alert">{error}</p>}
 			<footer>
 				<button type="button" className="text-button" disabled={busy} onClick={close}>Cancel</button>
 				<button type="submit" disabled={busy} className={rename ? "workspace-file-action workspace-file-action-primary" : "text-button files-danger"}>
-					{rename ? "Rename" : permanent ? "Delete permanently" : "Move to Trash"}
+					{rename ? "Rename" : "Delete permanently"}
 				</button>
 			</footer>
 		</form>

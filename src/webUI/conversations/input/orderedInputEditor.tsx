@@ -14,7 +14,7 @@ import { FolderPlus, ImagePlus, Paperclip, RotateCw, X } from "lucide-react";
 import { CONVERSATION_INPUT_LIMITS as limits } from "../../../core";
 import type { InputImageUploadDTO } from "./conversationInputImageClient";
 import {
-	beginDraftImageUpload, beginDraftFileUpload,
+	beginDraftImageUpload, beginDraftFileUpload, cancelDraftImage,
 	inputDraftSummary,
 	insertDraftImages,
 	removeDraftImageWithCursor,
@@ -54,7 +54,7 @@ type OrderedInputEditorProps = {
 	value: InputDraft;
 	onChange: (draft: InputDraft) => void;
 	onSubmit: () => void | Promise<void>;
-	uploadImage: (file: File) => Promise<InputImageUploadDTO>;
+	uploadImage: (file: File, signal: AbortSignal, cancelToken: string) => Promise<InputImageUploadDTO>;
 	placeholder: string;
 	ariaLabel?: string;
 	disabled?: boolean;
@@ -390,6 +390,7 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 
 	function removeImage(imageId: string) {
 		const part = latest.current.parts.find(p => p.id === imageId);
+		if (part?.type === "image") cancelDraftImage(part, props.sessionId, props.sharedDraft);
 		if (part?.type === "file" && part.source === "upload" && part.status === "uploading") part.controller.abort();
 		if (part?.type === "file" && part.source !== "retained" && part.status === "ready"
 			&& part.uploaded.session_id === props.sessionId && !props.sharedDraft?.parts.some(p =>

@@ -1,3 +1,4 @@
+import { failedConfigurationEvent } from "./providers/http/streamEvents";
 import type { ResolvedModelRuntimeConfig } from "../config";
 import { HttpModelProviderAdapter } from "./providers/http/httpProviderAdapter";
 import type {
@@ -42,6 +43,17 @@ export function createRuntimeModelProviderAdapters(
 	const providers = input.runtimeConfig?.providers ?? {};
 	for (const [providerId, provider] of Object.entries(providers)) {
 		if (!provider) continue;
+		if (provider.authSource === "unavailable") {
+			const reason = provider.unavailableReason ?? "Model provider unavailable.";
+			adapters.push({
+				id: providerId,
+				capabilities: () => ({}),
+				async *stream(request) {
+					yield failedConfigurationEvent(request, reason);
+				},
+			});
+			continue;
+		}
 		adapters.push(
 			new HttpModelProviderAdapter({
 				provider_id: providerId,

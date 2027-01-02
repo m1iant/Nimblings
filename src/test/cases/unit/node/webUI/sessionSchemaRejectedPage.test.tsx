@@ -34,6 +34,7 @@ describe("opening a Session whose database is of another schema version", () => 
 		expect(html).toContain('data-testid="session-schema-rejected"');
 		expect(html).toContain("Session history");
 		expect(html).toContain("New conversation");
+		expect(html).toContain('aria-label="Delete old_session"');
 		expect(html).not.toContain("Loading session");
 	});
 
@@ -61,7 +62,7 @@ describe("opening a Session whose database is of another schema version", () => 
 		expect(render("business_error", [business])).not.toContain('data-testid="session-schema-rejected"');
 	});
 
-	it("its two buttons go to the Session list and to a new conversation", () => {
+	it("its navigation buttons go to the Session list and to a new conversation", () => {
 		const calls: string[] = [];
 		const page = SessionUnopenablePage({ sessionId: "old_session", reason, onChooseSession: () => calls.push("choose"), onCreateSession: () => calls.push("create") });
 		const buttons: Array<{ label: string; onClick: () => void }> = [];

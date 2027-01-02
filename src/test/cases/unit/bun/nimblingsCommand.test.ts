@@ -216,3 +216,13 @@ describe("launcher workspace state", () => {
 		}
 	});
 });
+
+it("limits manage to local global management flags and ignores remote environment defaults", () => {
+	expect(parseNimblingsCommandArgs(["manage", "-p", "8000", "--no-open", "--dev", "--no-proxy", "--host", "localhost"],
+		"/tmp", { NIMBLINGS_PUBLIC_URL: "https://example.org", NIMBLINGS_SESSION_ID: "private" })).toMatchObject({
+		mode: "manage", port: 8000, openBrowser: false, dev: true, noProxy: true, remote: false, sessionId: undefined,
+	});
+	expect(nimblingsCommandUsage()).toContain("nimblings manage");
+	for (const flag of ["--remote", "--workspace", "-w", "--session", "-s", "--playwright", "--host", "--password", "--public-url"])
+		expect(() => parseNimblingsCommandArgs(["manage", flag, "0.0.0.0"])).toThrow(/loopback-only/);
+});

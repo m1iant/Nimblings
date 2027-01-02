@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { testTime } from "../../../../support/common/testTime";
 
 import {
+	cleanupDeadScratchNamespaces,
 	createRealShellToolHandlers,
 	createScratchDirectoryManager,
 	DEFAULT_MAX_SHELL_SPILL_BYTES,
@@ -1072,4 +1073,27 @@ it("resolves managed file targets and refuses inbox writes, traversal and symlin
 	]);
 
 	scratchManager.disposeAll();
+});
+
+it("reclaims only dead owned namespaces, including protected inboxes, without following links", () => {
+	const baseDir = makeTempDir("scratch-gc-");
+	const outside = makeTempDir("scratch-target-");
+	const inbox = join(baseDir, "pid-900001-aa", "run", "in");
+	mkdirSync(inbox, { recursive: true });
+	writeFileSync(join(inbox, "file"), "abc");
+	writeFileSync(join(outside, "keep"), "safe");
+	symlinkSync(outside, join(inbox, "link"));
+	chmodSync(inbox, 0o500);
+	const keep = ["pid-900002-b", "pid-900003-c", "pid-" + process.pid + "-d", "pid-09-f", "other"];
+	for (const name of keep) mkdirSync(join(baseDir, name));
+	symlinkSync(outside, join(baseDir, "pid-900004-e"));
+	const result = cleanupDeadScratchNamespaces({ baseDir, excludeNamespace: keep[1], isProcessAlive: pid => pid === 900002 });
+	expect(result.removedNamespaces).toEqual(["pid-900001-aa"]);
+	expect(result.freedBytes).toBe(3);
+	expect(result.skippedAlive).toContain(keep[0]);
+	expect(result.errors).toHaveLength(1);
+	expect(readdirSync(baseDir).sort()).toEqual([...keep, "pid-900004-e"].sort());
+	expect(cleanupDeadScratchNamespaces({ baseDir: join(baseDir, "pid-900004-e") }).errors).toHaveLength(1);
+	expect(readFileSync(join(outside, "keep"), "utf8")).toBe("safe");
+	expect(cleanupDeadScratchNamespaces({ baseDir: inbox })).toEqual({ removedNamespaces: [], skippedAlive: [], errors: [], freedBytes: 0 });
 });

@@ -94,6 +94,20 @@ function browserSessionStorage(): Storage | undefined {
 	}
 }
 
+export function clearSessionDrafts(sessionId: string): void {
+	const prefixes = [COMPOSER_DRAFT_PREFIX, TEXT_DRAFT_PREFIX, JSON_DRAFT_PREFIX]
+		.map(prefix => prefix + "[" + JSON.stringify(sessionId) + ",");
+	for (const storage of [browserLocalStorage(), browserSessionStorage()]) {
+		if (!storage) continue;
+		try {
+			for (let i = storage.length - 1; i >= 0; i--) {
+				const key = storage.key(i);
+				if (key && prefixes.some(prefix => key.startsWith(prefix))) storage.removeItem(key);
+			}
+		} catch { /* Storage may be disabled. */ }
+	}
+}
+
 export function composerDraftStorageKey(scope: string): string {
 	return `${COMPOSER_DRAFT_PREFIX}${scope}`;
 }

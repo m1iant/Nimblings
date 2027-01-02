@@ -37,7 +37,7 @@ export function lookupNormalizedArtifactStoragePath(
 	return paths && artifactPath(paths.sessionArtifactsDir(sessionId), artifactId);
 }
 
-function artifactPath(artifactRoot: string, artifactId: string): string {
+export function artifactPath(artifactRoot: string, artifactId: string): string {
 	const shard = artifactId.replace(/^artifact_/, "").slice(0, 2) || "00";
 	const candidate = resolve(
 		join(artifactRoot, shard, `${artifactId}.artifact`),

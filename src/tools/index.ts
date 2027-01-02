@@ -116,3 +116,4 @@ export { roleToolDenial, agentListedToolDenial, toolNotVisibleError, taskToolDen
 
 export * from "./builtins/restartResolveTool";
 export type { AttachmentExportInput } from "./builtins/attachmentExport";
+export { cleanupDeadScratchNamespaces, defaultScratchBaseDir } from "./scratch/scratchDirectoryManager";

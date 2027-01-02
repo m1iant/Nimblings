@@ -774,8 +774,8 @@ export function ConversationQueuePanel(props: {
 								current.draft.id !== draft.id || current.draft.parts !== draft.parts);
 						}}
 						onSubmit={save}
-						uploadImage={(image) =>
-							uploadConversationImage({ sessionId: props.sessionId, image })
+						uploadImage={(image, signal, cancelToken) =>
+							uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken })
 						}
 						placeholder="Edit this queued input"
 						disabled={action.locked}

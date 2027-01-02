@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { SESSION_SCHEMA_SQL } from "../../../../../storage/sqlite/schema/schema";
 
-const REGISTERED_SCHEMA_HASH = "1688d9d81d4d656740eb95c219e6011b6e9db868133034685b99752d4d48f619";
+const REGISTERED_SCHEMA_HASH = "eba5065522b00bdc6f9133b29cd8cd65e6ec16a341588237cec8ed354222c7ed";
 
 describe("fresh schema identity", () => {
 	it("keeps the registered schema text", () => {

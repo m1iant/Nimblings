@@ -124,7 +124,7 @@ export function projectRuntimeReferences(response: Readonly<ModelResponse>, reso
                 const kind = referenceKind(key);
                 if (kind && typeof child === "string" && (behavioral || key === stopKey) && !["actor_captain", "conversation_captain"].includes(child))
                     (value as Record<string, unknown>)[key] = resolve(kind, child);
-                else if (behavioral && (key === "filter" || call.tool_id === "tool:graph.template.save" && key === "origin"))
+                else if (behavioral && (key === "filter" || (call.tool_id === "tool:graph.template.save" || call.tool_id === "tool:graph.template.update") && key === "origin"))
                     visit(child, depth + 1);
             }
         }

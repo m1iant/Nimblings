@@ -540,6 +540,21 @@ export class PendingSendController {
 		this.cancelJob(id, replacement);
 		this.pump();
 	}
+	/** A retry or a cancellation fence would recreate storage after permanent deletion. */
+	forgetSession(sessionId: string) {
+		for (const job of this.jobs) {
+			if (job.sessionId !== sessionId) continue;
+			this.clearTimer(job.id);
+			this.inFlight.get(job.id)?.abort();
+		}
+		this.paused.delete(sessionId);
+		for (const key of this.held) {
+			if (!key.startsWith("[" + JSON.stringify(sessionId) + ",")) continue;
+			this.held.delete(key);
+			this.reportAdmission.delete(key);
+		}
+		this.publish(this.jobs.filter(job => job.sessionId !== sessionId));
+	}
 	clear(sessionId: string, queueScope: string) {
 		const targets = this.jobs.filter(
 			(job) => job.sessionId === sessionId && job.queueScope === queueScope,

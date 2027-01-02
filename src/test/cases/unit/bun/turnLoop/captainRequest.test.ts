@@ -532,6 +532,11 @@ describe("Captain Agent model request", () => {
 			      "schema_sha256": "5321e198926ffd75d99a50f2c708b11e91f92a96606f0371001e9dc3531e00e2",
 			    },
 			    {
+			      "description": "Delete an existing project Graph template by id when requested. Built-in templates are read-only. Saved Graph snapshots retain their frozen templates.",
+			      "id": "tool:graph.template.delete",
+			      "schema_sha256": "1b214a9930c123b09a0e917260c1e43a3f7c647167b78af1daa522c08a9a732f",
+			    },
+			    {
 			      "description": "Read a template's guide and parameters by id or id@version. include_source adds fragment YAML. Use templates: {alias: {from: id}} with uses to instantiate it; the server expands and freezes it. Guidance-only entries cannot be instantiated.",
 			      "id": "tool:graph.template.get",
 			      "schema_sha256": "8210c85ee72ccd456e6ebcee8d550cfbf06dab3ce192e65780718c4c3a37398d",
@@ -544,6 +549,11 @@ describe("Captain Agent model request", () => {
 			    {
 			      "description": "Save a reusable fragment to this project's .nimblings/graphTemplates. Supply parameterized variables/nodes/edges, declared params and applicability metadata; no StartNode/EndNode. Existing ids are never overwritten. origin records provenance only; it does not extract or parameterize nodes.",
 			      "id": "tool:graph.template.save",
+			      "schema_sha256": "43dc7f646095d970d947b2fdac9d2e0ac06c2d40c054c4cc9435a5c68a938833",
+			    },
+			    {
+			      "description": "Replace an existing project Graph template by id. Supply the complete parameterized fragment and metadata as for graph.template.save. Built-in templates are read-only.",
+			      "id": "tool:graph.template.update",
 			      "schema_sha256": "43dc7f646095d970d947b2fdac9d2e0ac06c2d40c054c4cc9435a5c68a938833",
 			    },
 			    {
@@ -882,9 +892,11 @@ describe("Captain Agent model request", () => {
 			CAPTAIN_GRAPH_CREATE_TOOL_ID,
 			CAPTAIN_GRAPH_RESTORE_TOOL_ID,
 			"tool:graph.run",
+			"tool:graph.template.delete",
 			"tool:graph.template.get",
 			"tool:graph.template.list",
 			"tool:graph.template.save",
+			"tool:graph.template.update",
 			CAPTAIN_GRAPH_UPDATE_TOOL_ID,
 		]);
 		const schemas = new Map(

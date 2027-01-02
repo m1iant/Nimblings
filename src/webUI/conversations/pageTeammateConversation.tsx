@@ -365,7 +365,7 @@ function TeammateFirstMessageComposer(props: {
 					acceptPageDrop
 					autoFocus
 					onSubmit={send}
-					uploadImage={(image) => uploadConversationImage({ sessionId: props.sessionId, image })}
+					uploadImage={(image, signal, cancelToken) => uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken })}
 					placeholder={`Message ${props.teammateName}`}
 					ariaLabel={`Message ${props.teammateName}`}
 					disabled={pending}

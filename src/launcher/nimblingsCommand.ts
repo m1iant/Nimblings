@@ -4,7 +4,8 @@ import { ensureWorkspaceStoragePaths } from "../config";
 import { createServer, type AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isLoopbackHost } from "../server";
+import { isLoopbackHost, startNimblingsManageServer } from "../server";
+import { openProductBrowser } from "./browser";
 import type { StartedNimblingsProduct } from "./app";
 
 const BUILT_WEB_INDEX = join(resolve(dirname(fileURLToPath(import.meta.url)), "../.."), "dist", "web", "index.html");
@@ -42,6 +43,7 @@ export async function openSharedBrowser(input: {
 }
 
 export type NimblingsCommandOptions = {
+	mode?: "manage";
 	workspaceRoot: string;
 	sessionId?: string;
 	port: number;
@@ -72,23 +74,28 @@ export function parseNimblingsCommandArgs(
 	cwd = process.cwd(),
 	env: NodeJS.ProcessEnv = process.env,
 ): NimblingsCommandOptions {
+	const manage = argv[0] === "manage";
 	let workspaceRoot = resolve(cwd);
-	let sessionId = nonBlank(env.NIMBLINGS_SESSION_ID);
+	let sessionId = manage ? undefined : nonBlank(env.NIMBLINGS_SESSION_ID);
 	let port = parsePort(env.NIMBLINGS_PORT ?? env.NIMBLINGS_WEB_PORT, "NIMBLINGS_PORT") ?? 0;
 	let openBrowser = true;
 	let openBrowserExplicit = false;
 	let remote = false;
 	let host: string | undefined;
-	let password = nonBlank(env.NIMBLINGS_PASSWORD);
-	let publicUrl = nonBlank(env.NIMBLINGS_PUBLIC_URL);
+	let password = manage ? undefined : nonBlank(env.NIMBLINGS_PASSWORD);
+	let publicUrl = manage ? undefined : nonBlank(env.NIMBLINGS_PUBLIC_URL);
 	let dev = false;
 	let playwright = false;
 	let noProxy = false;
 	let help = false;
 
-	for (let index = 0; index < argv.length; index += 1) {
+	for (let index = manage ? 1 : 0; index < argv.length; index += 1) {
 		const argument = argv[index];
 		if (argument === "--") continue;
+		if (manage && (!["--port", "-p", "--open", "--no-open", "--dev", "--no-proxy", "-h", "--help", "--host"].includes(argument)
+			|| (argument === "--host" && !isLoopbackHost(argv[index + 1] ?? "")))) {
+			throw new Error(argument + " is unsupported. nimblings manage is loopback-only and manages global ~/.nimblings data.");
+		}
 		switch (argument) {
 			case "--workspace":
 			case "-w":
@@ -156,6 +163,7 @@ export function parseNimblingsCommandArgs(
 	}
 
 	return {
+		...(manage ? { mode: "manage" as const } : {}),
 		workspaceRoot,
 		sessionId,
 		port,
@@ -173,6 +181,10 @@ export function parseNimblingsCommandArgs(
 
 export function nimblingsCommandUsage(): string {
 	return `Usage: nimblings [options]
+       nimblings manage [-p|--port <port>] [--open|--no-open] [--dev] [--no-proxy] [-h|--help]
+
+nimblings manage opens loopback-only management of global ~/.nimblings data,
+sessions, attachments, saved credentials and dead temp directories without chat.
 
 Starts Nimblings with the current directory as its Workspace, prints the WebUI
 link, and opens it in your default browser.
@@ -225,6 +237,7 @@ export async function runNimblingsCommand(
 	}
 	if (options.noProxy) clearNimblingsProxyEnvironment(process.env);
 
+	if (options.mode === "manage") return runManagement(options);
 	const appModule = await import("./app");
 	const { startNimblingsProduct } = appModule;
 	const externalRequested =
@@ -437,5 +450,35 @@ async function removeBrowserState(path: string, webUrl: string): Promise<void> {
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
 		if (!(error instanceof SyntaxError) && code !== "ENOENT" && code !== "ELOOP") throw error;
+	}
+}
+
+async function runManagement(options: NimblingsCommandOptions) {
+	const devPort = options.dev ? options.port || await availableLoopbackPort() : undefined;
+	const server = await startNimblingsManageServer({ port: devPort ? 0 : options.port, devPort });
+	let web: import("./productDevServer").StartedNimblingsWebServer | undefined;
+	try {
+		let url = server.manageUrl;
+		if (devPort) {
+			const { startNimblingsWebDevServer } = await import("./productDevServer");
+			web = await startNimblingsWebDevServer({
+				sourceRoot: resolve(dirname(BUILT_WEB_INDEX), "../.."), host: server.host,
+				port: devPort, appServerUrl: server.url, manage: true,
+			});
+			url = "http://" + server.host + ":" + devPort + "/?manage=1";
+		}
+		console.log("Nimblings Data Management: " + url);
+		if (options.openBrowser) await openProductBrowser(url).catch(() => console.warn("Could not open browser."));
+		await new Promise<void>(resolve => {
+			function stop() {
+				process.off("SIGINT", stop);
+				process.off("SIGTERM", stop);
+				resolve();
+			}
+			process.once("SIGINT", stop);
+			process.once("SIGTERM", stop);
+		});
+	} finally {
+		await Promise.all([web?.close(), server.close()]);
 	}
 }

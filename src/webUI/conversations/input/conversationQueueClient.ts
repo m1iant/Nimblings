@@ -13,7 +13,7 @@ export const displayPartsSchema = z
 		z.discriminatedUnion("type", [
  storedRestartReportPartSchema,
 			z.object({
-				type: z.literal("file"), artifact_id: idSchema, available: z.boolean().optional(), filename: z.string().min(1),
+				type: z.literal("file"), artifact_id: idSchema, available: z.boolean().optional(), unavailable_reason: z.enum(["deleted", "missing"]).optional(), filename: z.string().min(1),
 				content_url: z.string(), mime: z.string().min(1), size_bytes: z.number().int().nonnegative(),
 			}).strict(),
 			z
@@ -25,7 +25,7 @@ export const displayPartsSchema = z
 			z
 				.object({
 					type: z.literal("image"),
-					available: z.boolean().optional(), size_bytes: z.number().int().positive().optional(),
+					available: z.boolean().optional(), unavailable_reason: z.enum(["deleted", "missing"]).optional(), size_bytes: z.number().int().positive().optional(),
 					filename: z.string().optional(),
 					artifact_id: z.string().min(1),
 					content_url: z.string(),

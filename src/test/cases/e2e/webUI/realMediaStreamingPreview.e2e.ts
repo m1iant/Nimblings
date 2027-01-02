@@ -401,7 +401,6 @@ test.beforeAll(async () => {
 		workspaceRoot,
 		globalConfigPath: join(workspaceRoot, "global.json"),
 		skillUserHome: join(workspaceRoot, "home"),
-		trashDir: join(fixtureDir, "Trash"),
 		host: "127.0.0.1",
 		port: 0,
 		liveProviderCalls: false,

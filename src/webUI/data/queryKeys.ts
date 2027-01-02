@@ -3,6 +3,7 @@ import type { TurnSteersRouteParams } from "../../server";
 import { detailCoordinateQueryKey } from "../components/detailCoordinate";
 
 export const qk = {
+	workspaceStorage: ["workspace", "storage"] as const,
 	reopenReports: (sessionId: string) => ["read", sessionId, "reopen-reports"] as const,
 	queue: (sessionId: string, queueScope?: string) => queueScope === undefined ? ["read", sessionId, "queue"] as const : ["read", sessionId, "queue", queueScope] as const,
 	queuePage: (input: QueuePageRouteParams) => ["read", input.sessionId, "queue", input.queueScope, { kind: "page", limit: input.limit ?? 30, cursor: input.cursor ?? null }] as const,
@@ -11,6 +12,7 @@ export const qk = {
 	steerPage: (input: TurnSteersRouteParams) => ["read", input.sessionId, "steers", input.conversationId, { turnId: input.turnId ?? null, snapshotEventSeq: input.snapshotEventSeq ?? "current", limit: input.limit ?? 50, cursor: input.cursor ?? null }] as const,
 	sessions: ["read", "sessions"] as const,
 	session: (sessionId: string) => ["read", sessionId, "session"] as const,
+	archivedItems: (sessionId: string) => ["read", sessionId, "archived-items"] as const,
 	tree: (sessionId: string) => ["read", sessionId, "tree"] as const,
 	element: (sessionId: string, elementId: string) =>
 		["read", sessionId, "element", elementId] as const,

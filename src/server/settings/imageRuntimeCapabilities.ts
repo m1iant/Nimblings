@@ -96,6 +96,7 @@ function resolveImageGenerationCapability(
 				"Image generation is unavailable because no selected ModelCall uses OpenAI.",
 		};
 	}
+	if (provider.authSource === "unavailable") return { reason: provider.unavailableReason ?? "OpenAI is unavailable." };
 	if (input.imageGenerationConfig?.authBlocked) {
 		return {
 			reason:

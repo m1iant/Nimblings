@@ -8,9 +8,9 @@ import type {
 	ConversationTurnSummaryDTO,
 } from "../../../../../server";
 import type { QueueEditDTO } from "../../../../../server/conversations/queueRouteContracts";
-import type { InputImageUploadDTO } from "../../../../../webUI/conversations/input/conversationInputImageClient";
+import { uploadConversationImage, type InputImageUploadDTO } from "../../../../../webUI/conversations/input/conversationInputImageClient";
 import {
-	beginDraftImageUpload,
+	beginDraftImageUpload, cancelDraftImage,
 	createInputDraft,
 	draftToConversationInput,
 	draftToQueueEditInput,
@@ -108,6 +108,36 @@ function edit(): QueueEditDTO {
 }
 
 describe("ordered input draft", () => {
+	it("cancels by client token while the image POST response is delayed", async () => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
+			init?.method === "DELETE" ? Promise.resolve(Response.json({ status: "cancelled" })) : new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))));
+		try {
+			const part = beginDraftImageUpload(file(), (image, signal, cancelToken) => uploadConversationImage({ sessionId: "session", image, signal, cancelToken }));
+			if (part.source !== "upload" || part.status !== "uploading") throw new Error("Expected pending upload");
+			await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+			cancelDraftImage(part, "session");
+			expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+			expect(new Headers(fetch.mock.calls[0][1]?.headers).get("X-Input-Cancel-Token")).toBe(part.cancelToken);
+			expect(fetch).toHaveBeenCalledWith("/sessions/session/input-images/" + part.cancelToken, expect.objectContaining({ method: "DELETE" }));
+			expect(await part.request).toMatchObject({ ok: false });
+		} finally { fetch.mockRestore(); }
+	});
+
+	it.each([false, true])("discards the receipt even if removal races completion (ready=%s)", async ready => {
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ status: "cancelled" }));
+		try {
+			const part = pending();
+			if (part.source !== "upload" || part.status !== "uploading") throw new Error("Expected pending upload");
+			const staged = { ...part, status: "ready" as const, uploaded: upload() };
+			cancelDraftImage(staged, "session", { id: "shared", parts: [staged] });
+			expect(fetch).not.toHaveBeenCalled();
+			if (ready) await part.request;
+			cancelDraftImage(ready ? staged : part, "session");
+			await part.request;
+			expect(fetch).toHaveBeenCalledWith("/sessions/session/input-images/token-image", expect.objectContaining({ method: "DELETE" }));
+		} finally { fetch.mockRestore(); }
+	});
+
 	it("uses native clipboard image items once even when files exposes the same images", () => {
 		const one = file("one.png"),
 			two = file("two.png");
@@ -450,14 +480,15 @@ describe("ordered input presentation and precise read acknowledgment", () => {
 			...overrides,
 		};
 	}
-	it("renders authoritative ordered parts with lazy images and a full-image link", () => {
+	it("renders authoritative ordered parts with lazy images and a Files link", () => {
 		const html = renderToStaticMarkup(
 			createElement(OrderedInputContent, { parts, compact: true }),
 		);
 		expect(html.indexOf("before")).toBeLessThan(html.indexOf("<img"));
 		expect(html.indexOf("<img")).toBeLessThan(html.indexOf(">after<"));
 		expect(html).toContain('loading="lazy"');
-		expect(html).toContain('href="/sessions/s/artifacts/image/content"');
+		expect(html).toContain('src="/sessions/s/artifacts/image/content"');
+		expect(html).toContain('href="/ui?files=1&amp;session=s&amp;attachment=image"');
 		expect(html).toContain("{placeholder}");
 	});
 	it.each(["input", "attachment"])(

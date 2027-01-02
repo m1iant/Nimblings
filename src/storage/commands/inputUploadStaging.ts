@@ -1,5 +1,4 @@
 import { ensureWorkspaceStoragePaths, lookupWorkspaceStoragePaths } from "../../config";
-import { trashPaths } from "../trashPaths";
 import { fileIdentity, checkFile, preparedArtifactFile, type FileIdentity, type PreparedArtifactFile } from "../operations/preparedArtifactFile";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,12 +11,12 @@ import {
 	lstatSync,
 	mkdirSync,
 	openSync,
-	readdirSync, renameSync, unlinkSync,
+	readdirSync, renameSync, rmSync, unlinkSync,
 	readFileSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	CONVERSATION_INPUT_LIMITS,
 	ConversationInputError,
@@ -60,6 +59,7 @@ export type InputUploadOwner = SessionDbHandle | SessionDbRef;
 export type StagedFileUpload = StoredFileInputPart & { upload_token: string; expires_at: string };
 type UploadReceipt = StagedInputUpload | StagedFileUpload;
 type Entry = {
+	cancelToken?: string;
 	identity?: FileIdentity;
 	metadataPath: string;
 	upload: UploadReceipt;
@@ -77,18 +77,35 @@ type Cache = {
 	now: () => number;
 };
 const caches = new Map<string, Cache>();
+const cancelTokenPattern = /^[A-Za-z0-9_-]{1,128}$/;
+// A DELETE can arrive before the first POST has even created a staging directory.
+const cancelledImages = new Map<string, Map<string, number>>();
+
+function rememberCancellation(dbPath: string, token: string) {
+	const tokens = cancelledImages.get(dbPath) ?? new Map<string, number>();
+	tokens.delete(token);
+	tokens.set(token, Date.now() + 5 * 60_000);
+	if (tokens.size > 256) tokens.delete(tokens.keys().next().value!);
+	cancelledImages.delete(dbPath);
+	cancelledImages.set(dbPath, tokens);
+	if (cancelledImages.size > 256) cancelledImages.delete(cancelledImages.keys().next().value!);
+}
 
 /** Binary input is bounded while reading, independently of the ordinary JSON body limit. */
 export async function stageInputImageUpload(
 	db: InputUploadOwner,
 	body: AsyncIterable<Uint8Array>,
 	options: {
+		cancelToken?: string;
 		contentType?: string;
 		filename?: string;
 		contentLength?: number;
 		now?: () => number;
 	} = {},
 ): Promise<StagedInputUpload> {
+	const { cancelToken } = options;
+	if (cancelToken !== undefined && !cancelTokenPattern.test(cancelToken))
+		fail("INPUT_UPLOAD_INVALID", "Invalid X-Input-Cancel-Token.");
 	const session = ownerSession(db);
 	const root = ensureWorkspaceStoragePaths(session.project_root).inputUploadsDir;
 	const directory = uploadScope(session, root);
@@ -128,8 +145,11 @@ export async function stageInputImageUpload(
 				cache.now() + INPUT_UPLOAD_LIMITS.ttlMs,
 			).toISOString(),
 		};
-		const { storagePath, metadataPath } = writeStagedUploadFiles(directory, session.session_id, upload, bytes);
-		registerStagedUpload(db, cache, upload, storagePath, metadataPath);
+		// No await between this check and registration. A later DELETE sees the entry.
+		if (cancelToken && (cancelledImages.get(session.db_path)?.get(cancelToken) ?? 0) > Date.now())
+			fail("upload_cancelled", "Image upload cancelled.");
+		const { storagePath, metadataPath } = writeStagedUploadFiles(directory, session.session_id, upload, bytes, cancelToken);
+		registerStagedUpload(db, cache, upload, storagePath, metadataPath, cancelToken);
 		return { ...upload };
 	} finally {
 		cache.uploading--;
@@ -171,6 +191,7 @@ function writeStagedUploadFiles(
 	sessionId: string,
 	upload: UploadReceipt,
 	bytes: Buffer,
+	cancelToken?: string,
 ): { storagePath: string; metadataPath: string } {
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	if (
@@ -185,7 +206,7 @@ function writeStagedUploadFiles(
 		fsyncSync(fd);
 	} catch (error) {
 		closeSync(fd);
-		trashStagedFile(storagePath);
+		removeStagedFile(storagePath);
 		throw error;
 	}
 	closeSync(fd);
@@ -198,6 +219,7 @@ function writeStagedUploadFiles(
 				JSON.stringify({
 					version: 1,
 					session_id: sessionId,
+					cancelToken,
 					upload,
 				}),
 			);
@@ -212,8 +234,8 @@ function writeStagedUploadFiles(
 			closeSync(directoryFd);
 		}
 	} catch (error) {
-		trashStagedFile(storagePath);
-		trashStagedFile(metadataPath);
+		removeStagedFile(storagePath);
+		removeStagedFile(metadataPath);
 		throw error;
 	}
 	return { storagePath, metadataPath };
@@ -226,6 +248,7 @@ function registerStagedUpload(
 	upload: UploadReceipt,
 	storagePath: string,
 	metadataPath: string,
+	cancelToken?: string,
 ): void {
 	const timer = setTimeout(() => {
 		try {
@@ -236,6 +259,7 @@ function registerStagedUpload(
 	}, Math.max(1, Date.parse(upload.expires_at) - cache.now() + 1));
 	timer.unref?.();
 	cache.entries.set(upload.upload_token, {
+		cancelToken,
 		upload,
 		storagePath,
 		metadataPath,
@@ -365,6 +389,7 @@ export function pinStagedInputUpload(
 export function cleanupStagedInputUploads(db: InputUploadOwner): string[] {
 	const directory = stagingDirectory(db);
 	if (!directory) return [];
+	if (!safeScope(directory)) throw new Error("Unsafe input upload staging directory.");
 	const cache = caches.get(directory);
 	if (
 		cache &&
@@ -389,15 +414,14 @@ export function cleanupStagedInputUploads(db: InputUploadOwner): string[] {
 		if (lstatSync(path).isFile() && !lstatSync(path).isSymbolicLink())
 			removed.push(path);
 	}
-	if (removed.length)
-		trashPaths(removed);
+	for (const path of removed) rmSync(path, { force: true });
 	return removed;
 }
 
 /** Startup keeps valid target-scoped receipts, including uploads from a browser draft. */
 export function pruneStagedInputUploads(db: InputUploadOwner): string[] {
 	const directory = stagingDirectory(db);
-	if (!directory || !existsSync(directory)) return [];
+	if (!directory || !safeScope(directory) || !existsSync(directory)) return [];
 	const before = readdirSync(directory)
 		.filter((name) => /^upload_[a-f0-9]{32}\.stage(?:\.json)?$/.test(name))
 		.map((name) => join(directory, name));
@@ -418,7 +442,7 @@ export function pruneStagedInputUploads(db: InputUploadOwner): string[] {
 				!stat.isSymbolicLink() &&
 				stat.mtimeMs + INPUT_UPLOAD_LIMITS.ttlMs <= cache.now()
 			)
-				trashStagedFile(path);
+				removeStagedFile(path);
 		}
 	return before.filter((path) => !existsSync(path));
 }
@@ -475,21 +499,15 @@ export function pruneWorkspaceStagedInputUploads(
 			if (metadataStat) removed.push(join(directory, metadata));
 		}
 	}
-	// Bound each subprocess argument list; normalized artifacts and private DBs are outside this root.
-	for (let index = 0; index < removed.length; index += 64) {
-		const batch = removed.slice(index, index + 64);
-		try {
-			trashPaths(batch);
-		} catch (error) {
-			console.error("[nimblings] Failed to clean expired workspace input uploads", batch, error);
-		}
+	for (const path of removed) {
+		try { rmSync(path, { force: true }); }
+		catch { console.error("[nimblings] Failed to clean expired workspace input upload"); }
 	}
 	return removed.filter((path) => !existsSync(path));
 }
 
 /** Release in-memory timers on host shutdown while preserving restartable metadata. */
-export function releaseInputUploadCache(db: InputUploadOwner): void {
-	const directory = stagingDirectory(db);
+export function releaseInputUploadCache(db: InputUploadOwner, directory = stagingDirectory(db)): void {
 	if (!directory) return;
 	const cache = caches.get(directory);
 	if (!cache) return;
@@ -588,8 +606,8 @@ function loadStagedUploadsFromDisk(
 			)
 				continue;
 			if (Date.parse(upload.expires_at) <= cache.now()) {
-				trashStagedFile(storagePath);
-				trashStagedFile(metadataPath);
+				removeStagedFile(storagePath);
+				removeStagedFile(metadataPath);
 				continue;
 			}
 			if (
@@ -634,6 +652,7 @@ function loadStagedUploadsFromDisk(
 			timer.unref?.();
 			cache.entries.set(upload.upload_token, {
 				identity: "type" in upload ? metadata.identity : undefined,
+				cancelToken: metadata.cancelToken,
 				upload,
 				storagePath,
 				metadataPath,
@@ -646,6 +665,23 @@ function loadStagedUploadsFromDisk(
 		}
 	}
 }
+export function discardUnpinnedImage(owner: InputUploadOwner, token: string): boolean | undefined {
+	if (!cancelTokenPattern.test(token)) return;
+	const directory = stagingDirectory(owner);
+	if (directory && !safeScope(directory)) return;
+	const cache = directory && existsSync(directory) ? getCache(owner, undefined, directory) : undefined;
+	const entry = cache?.entries.get(token) ?? (cache && [...cache.entries.values()].find(item => item.cancelToken === token));
+	if (!entry || !cache) {
+		rememberCancellation(ownerSession(owner).db_path, token);
+		return token.startsWith("upload_") ? undefined : true;
+	}
+	if ("type" in entry.upload) return;
+	if (entry.pinned || entry.consumed) return false;
+	const id = entry.upload.upload_token;
+	remove(cache, id, entry);
+	return !cache.entries.has(id);
+}
+
 /** Called inside the per-upload serial section, after validating the on-disk receipt. */
 export function discardUnpinnedFile(owner: InputUploadOwner, token: string): boolean {
 	const cache = getCache(owner);
@@ -668,6 +704,7 @@ function prune(ignoredDb: InputUploadOwner, cache: Cache): void {
 }
 function remove(cache: Cache, token: string, entry: Entry): void {
 	clearTimeout(entry.timer);
+	if (!safeScope(dirname(entry.storagePath))) return;
 	const paths = [entry.storagePath, entry.metadataPath].filter((path) =>
 		existsSync(path),
 	);
@@ -679,10 +716,7 @@ function remove(cache: Cache, token: string, entry: Entry): void {
 		return;
 	if (paths.length) {
 		try {
-			// A moved file leaves only an obsolete private receipt, never payload bytes.
-			if (entry.consumed && entry.identity && paths.length === 1 && paths[0] === entry.metadataPath)
-				unlinkSync(entry.metadataPath);
-			else trashPaths(paths);
+			for (const path of paths) rmSync(path, { force: true });
 		} catch (error) {
 			// A consumed receipt stays unusable in this cache while a later prune retries cleanup.
 			console.error("[nimblings] Failed to clean consumed or expired input upload", paths, error);
@@ -699,18 +733,24 @@ function stagingDirectory(db: InputUploadOwner): string | undefined {
 	const root = lookupWorkspaceStoragePaths(session.project_root)?.inputUploadsDir;
 	return root && uploadScope(session, root);
 }
-function uploadScope(session: SessionDbRef, root: string): string {
+function safeScope(directory: string) {
+	return [dirname(directory), directory].every(path => {
+		const stat = lstatSync(path, { throwIfNoEntry: false });
+		return !stat || stat.isDirectory();
+	});
+}
+export function uploadScope(session: SessionDbRef, root: string): string {
 	const scope = sha256Hex(
 		new TextEncoder().encode(`${session.db_path}\n${session.session_id}`),
 	);
 	return join(root, scope);
 }
-function trashStagedFile(path: string): boolean {
+function removeStagedFile(path: string): boolean {
 	if (!existsSync(path)) return true;
 	const stat = lstatSync(path);
 	if (!stat.isFile() || stat.isSymbolicLink()) return false;
 	try {
-		trashPaths([path]);
+		rmSync(path, { force: true });
 		return true;
 	} catch (error) {
 		console.error("[nimblings] Failed to clean unused input upload staging file", path, error);

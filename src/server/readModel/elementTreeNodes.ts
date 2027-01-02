@@ -80,7 +80,7 @@ export async function readTeammateElementTreeNodes(
 			if (room.state !== "working") node.status = room.state === "interrupting" ? "waiting_tool" : "waiting_input";
 		}
 		// The latest Turn identifies "the result the user has or has not looked at".
-		if (conversationId && lastTurn) node.related_refs = [conversationTurnRuntimeRef(context.sessionId, conversationId, lastTurn.turn_id)];
+		if (conversationId) node.related_refs = [lastTurn ? conversationTurnRuntimeRef(context.sessionId, conversationId, lastTurn.turn_id) : conversationRuntimeRef(context.sessionId, conversationId)];
 		return node;
 	}));
 }

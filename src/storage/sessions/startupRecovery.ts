@@ -2,11 +2,10 @@ import { lookupWorkspaceStoragePaths } from "../../config";
 import { nodeUserInterruptBoundarySql } from "../flowRuns/flowReopenPolicy";
 import { readOpenNodeConversationInterruptsSync } from "../flowRuns/nodeConversationInterrupt";
 import { holdReopenedQueuesInTx, readLatestEndedRuntimeCutsSync, readRuntimeTurnCutSync } from "./sessionRuntimeLifecycle";
-import { trashPaths } from "../trashPaths";
 import { markReopenedNodeInterruptsInTx } from "../flowRuns/nodeConversationInterrupt";
 import { pruneStagedInputUploads } from "../commands/inputUploadStaging";
-import { readdirSync, lstatSync } from "node:fs";
-import { basename, join } from "node:path";
+import { readdirSync, lstatSync, rmSync, rmdirSync, unlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { shellBackgroundCallSql, type JsonValue } from "../../core";
 import {
@@ -671,7 +670,7 @@ function cleanupArtifactStagingFiles(db: StorageReader): string[] {
 		const stat = lstatSync(path);
 		if (!stat.isFile() || stat.isSymbolicLink()) continue;
 		try {
-			trashPaths([path]);
+			rmSync(path, { force: true });
 			removed.push(path);
 		} catch (error) {
 			console.error("[nimblings] Failed to clean unreferenced artifact staging file after startup recovery", path, error);
@@ -716,4 +715,55 @@ function immediate<T>(
 		throw new Error("Fresh startup recovery requires BEGIN IMMEDIATE authority.");
 	}
 	return db.transactionImmediate(work);
+}
+
+/** Run once per workspace, including when no published Session remains to open. */
+export function cleanupOrphanDraftHelpers(projectRoot: string, now = Date.now()) {
+	const counts = { sidecars: 0, deliveryFiles: 0, deliveryDirectories: 0 };
+	const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+	const expired = (mtimeMs: number) => now - mtimeMs > 24 * 60 * 60 * 1000;
+	function scan(dir: string, visit: (name: string, path: string) => void) {
+		if (!stat(dir)?.isDirectory()) return;
+		for (const name of readdirSync(dir)) {
+			try {
+				visit(name, join(dir, name));
+			} catch {
+				// Another host may own, remove, or change an entry during recovery.
+			}
+		}
+	}
+	function pruneRecord(path: string) {
+		const file = stat(path);
+		if (file?.isFile() && file.nlink === 1 && expired(file.mtimeMs)) {
+			unlinkSync(path);
+			counts.deliveryFiles++;
+		}
+	}
+	try {
+		const paths = lookupWorkspaceStoragePaths(projectRoot);
+		if (!paths || !stat(dirname(paths.workspaceDir))?.isDirectory() ||
+			!stat(paths.workspaceDir)?.isDirectory() || !stat(paths.sessionsDir)?.isDirectory()) return counts;
+		scan(paths.sessionsDir, (name, path) => {
+			const match = /^(.+\.sqlite)\.(?:model-selection|deleted-artifacts|archived-items)\.json$/.exec(name);
+			if (!match) return;
+			const db = join(paths.sessionsDir, match[1]);
+			const file = stat(path);
+			if (!file?.isFile() || file.nlink !== 1 || stat(db) || stat(db + ".lock")) return;
+			unlinkSync(path);
+			counts.sidecars++;
+		});
+		scan(join(paths.sessionsDir, ".draft-delivery"), (_, path) => {
+			const entry = stat(path);
+			if (!entry?.isDirectory()) return pruneRecord(path);
+			// A retry can update a record without changing its parent directory's mtime.
+			scan(path, (_, record) => pruneRecord(record));
+			if (expired(entry.mtimeMs) && !readdirSync(path).length) {
+				rmdirSync(path);
+				counts.deliveryDirectories++;
+			}
+		});
+	} catch {
+		// Missing or inaccessible workspace storage must not prevent startup.
+	}
+	return counts;
 }

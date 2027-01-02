@@ -101,6 +101,7 @@ export type AuthoredModelProviderConfig = {
 	api_key_env?: string;
 	api_key?: string;
 	auth_source?: string;
+	local_oauth_enabled?: boolean;
 	reasoning_effort?: string;
 	pricing?: AuthoredModelProviderPricingConfig;
 	proxy_id?: string;
@@ -166,7 +167,8 @@ export type ResolvedModelProviderConfig = {
 	baseUrl?: string;
 	apiKeyEnv: string;
 	apiKey?: string;
-	authSource: ModelProviderAuthSource;
+	authSource: ModelProviderAuthSource | "unavailable";
+	unavailableReason?: string;
 	reasoningEffort?: ModelReasoningEffort;
 	pricing?: ResolvedModelProviderPricingConfig;
 	proxyId?: string;
@@ -408,6 +410,19 @@ export function resolveModelRuntimeConfig(
 		"model_runtime.default_provider_unknown",
 		customIds,
 	);
+	// Preserve assignments after removing the legacy gateway. Never route them
+	// through a different provider or reuse an environment credential.
+	if (!providers.gateway && (defaultProviderId === "gateway" ||
+		MODEL_RUNTIME_SLOTS.some((slot) => input?.[slot]?.provider_id === "gateway") ||
+		input?.teammate_default?.provider_id === "gateway")) {
+		providers.gateway = {
+			providerId: "gateway",
+			modelId: "unavailable",
+			authSource: "unavailable",
+			apiKeyEnv: "",
+			unavailableReason: "The selected gateway is no longer configured. Choose another provider in Settings.",
+		};
+	}
 	const defaultProvider = defaultProviderId
 		? providers[defaultProviderId]
 		: undefined;
@@ -531,6 +546,7 @@ function resolveProviders(
 				providerField !== "api_key_env" &&
 				providerField !== "api_key" &&
 				providerField !== "auth_source" &&
+				!(providerField === "local_oauth_enabled" && key !== "gateway") &&
 				providerField !== "reasoning_effort" &&
 				providerField !== "pricing" &&
 				providerField !== "proxy_id"
@@ -541,6 +557,13 @@ function resolveProviders(
 					path: `models.providers.${key}.${providerField}`,
 				});
 			}
+		}
+		if (value.local_oauth_enabled !== undefined && typeof value.local_oauth_enabled !== "boolean") {
+			diagnostics.push({
+				code: "model_runtime.local_oauth_invalid",
+				message: "Local OAuth enabled must be a boolean.",
+				path: `models.providers.${key}.local_oauth_enabled`,
+			});
 		}
 		const proxyId = resolveProxyReference(
 			value.proxy_id,
@@ -553,7 +576,9 @@ function resolveProviders(
 			`models.providers.${key}.model_id`,
 			diagnostics,
 		);
-		if (!modelId) continue;
+		const disabled = value.local_oauth_enabled === false &&
+			(value.auth_source === "codex_chatgpt" || value.auth_source === "claude_oauth");
+		if (!modelId && !disabled) continue;
 		const baseUrl = resolveProviderBaseUrl(
 			value.base_url,
 			`models.providers.${key}.base_url`,
@@ -587,6 +612,17 @@ function resolveProviders(
 			`models.providers.${key}.pricing`,
 			diagnostics,
 		);
+		if (disabled) {
+			resolved[key] = {
+				providerId: key,
+				modelId: modelId ?? "unavailable",
+				authSource: "unavailable",
+				apiKeyEnv: "",
+				unavailableReason: `Local OAuth is disabled for ${key} in Settings. Enable it or select another provider.`,
+			};
+			continue;
+		}
+		if (!modelId) continue;
 		resolved[key] = {
 			providerId: key,
 			modelId,
@@ -1487,4 +1523,3 @@ function defaultApiKeyEnv(providerId: ModelProviderId): string {
 function isModelProviderId(value: string): value is ModelProviderId {
 	return (PROVIDER_IDS as readonly string[]).includes(value);
 }
-

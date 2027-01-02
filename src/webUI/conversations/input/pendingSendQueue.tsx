@@ -22,7 +22,7 @@ import type { PendingSend, PendingSendController } from "./pendingSendController
 
 export function prepareEditablePendingDraft(
 	job: Pick<PendingSend, "draft" | "attemptCount" | "unknown" | "alreadyDelivered"> & { replacement?: InputDraft },
-	upload: (file: File) => Promise<InputImageUploadDTO>,
+	upload: (file: File, signal: AbortSignal, cancelToken: string) => Promise<InputImageUploadDTO>,
 	draftScope?: string,
 ): InputDraft {
 	const sourceDraft = job.replacement ?? job.draft;
@@ -107,8 +107,8 @@ export function PendingSendQueue(props: {
 								onClick={() =>
 									editor.set({
 										id: job.id,
-										draft: props.allowAttachments === false ? job.replacement ?? job.draft : prepareEditablePendingDraft(job, (image) =>
-											uploadConversationImage({ sessionId: props.sessionId, image }), props.queueScope,
+										draft: props.allowAttachments === false ? job.replacement ?? job.draft : prepareEditablePendingDraft(job, (image, signal, cancelToken) =>
+											uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken }), props.queueScope,
 										),
 									})
 								}
@@ -172,8 +172,8 @@ export function PendingSendQueue(props: {
 						}
 						externalUploads
 						onSubmit={save}
-						uploadImage={(image) =>
-							uploadConversationImage({ sessionId: props.sessionId, image })
+						uploadImage={(image, signal, cancelToken) =>
+							uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken })
 						}
 						placeholder="Edit text or paste an image"
 						disabled={selected.cancelRequested}

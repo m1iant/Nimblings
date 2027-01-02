@@ -23,8 +23,8 @@ it("keeps file-only drafts through session storage, pending preview and send", (
 	const html = render(<OrderedInputEditor placeholder="Message" sessionId="s" value={draft} acceptPageDrop onChange={vi.fn()} onSubmit={vi.fn()} uploadImage={vi.fn()}/>);
 	expect(html).toContain("session-file-input");
 	expect(html).not.toContain("accept=");
-	expect(html).toContain("Upload via Files");
-	expect(html).toContain("7 days");
+	expect(html).toContain("Kept until you delete it");
+	expect(html).not.toContain("7 days");
 });
 
 it("blocks legacy Nimbling attachments while retaining editable text", () => {
@@ -39,13 +39,13 @@ it("blocks legacy Nimbling attachments while retaining editable text", () => {
 	expect(html).not.toContain("Attach folder");
 });
 
-it("shows effective TTL at the threshold and remembers only the dismissed sweep", () => {
+it("explains manual deletion at the threshold and remembers only the dismissed sweep", () => {
 	const sweep = { swept_at: "2030-01-01T00:00:00Z", deleted_count: 2, freed_bytes: 1024, threshold_bytes: file.size_bytes,
 		retention_ms: 70000, workspace_hashes: [], error_count: 0 };
 	const storage = new Map<string,string>();
 	vi.stubGlobal("localStorage", { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) });
 	const ui = <AttachmentNotices draft={draft} sweep={sweep} policy={{large_file_threshold_bytes:file.size_bytes,large_file_ttl_ms:70000}}/>;
-	expect(render(ui)).toContain("70 seconds");
+	expect(render(ui)).toContain("Kept until you delete it");
 	expect(render(ui)).toContain("1 KiB freed");
 	dismissSweep(sweep.swept_at);
 	expect(render(ui)).not.toContain("attachment-sweep-banner");
@@ -58,11 +58,13 @@ it("offers downloads only for available content and replaces missing images and 
 	expect(render(<OrderedInputContent itemId="message" parts={partsForZip}/>)).toContain("/sessions/s/messages/message/attachments.zip");
 	expect(render(<OrderedInputContent compact parts={partsForZip}/>)).not.toContain("Download all");
 	expect(render(<OrderedInputContent parts={[{...file, content_url}]}/>)).toContain('download="plan.pdf"');
-	const parts = displayPartsSchema.parse([{ ...file, content_url, available:false }, { type:"image", filename:"img.png",
+	const parts = displayPartsSchema.parse([{ ...file, content_url, available:false, unavailable_reason:"deleted" }, { type:"image", filename:"img.png",
 		artifact_id:"b", content_url:"/sessions/s/artifacts/b/content", mime:"image/png", size_bytes:3, width:1,height:1,detail:"auto",available:false }]);
 	const html = render(<OrderedInputContent parts={parts}/>);
 	expect(html.match(/missing-attachment/g)).toHaveLength(2);
 	expect(html).toContain("img.png");
+	expect(html).toContain("Deleted");
+	expect(html).toContain("Expired or unavailable");
 	expect(html).toContain("50 MiB");
 	expect(html).not.toMatch(/<img|href=/);
 });

@@ -58,10 +58,7 @@ export function generateAccessPassword(): string {
 	return groups.join("-");
 }
 
-export function isLoopbackHost(host: string): boolean {
-	const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
-	return normalized === "127.0.0.1" || normalized === "::1" || normalized === "localhost";
-}
+export { isLoopbackHost } from "./loopback";
 
 export function createRemoteAuthGate(config?: RemoteAuthConfig): RemoteAuthGate {
 	if (!config) {

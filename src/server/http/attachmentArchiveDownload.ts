@@ -25,7 +25,7 @@ export async function downloadAttachments(
 					status === 500
 						? "Attachment verification failed."
 						: status === 410
-							? "One or more attachments are missing or expired."
+							? "No attachments are available."
 							: "Message attachments not found.",
 			}),
 		);
@@ -49,7 +49,7 @@ export async function downloadAttachments(
 					false,
 					signal,
 				);
-				if (source.kind === "json" && [404, 410].includes(source.response.statusCode)) throw new Unavailable();
+				if (source.kind === "json" && [404, 410].includes(source.response.statusCode)) continue;
 				if (source.kind !== "file") throw new Error("Invalid attachment content");
 				const verified = (() => {
 					try {
@@ -59,7 +59,7 @@ export async function downloadAttachments(
 					}
 				})();
 				const location = getArtifactSync(context.db, part.artifact_id)?.storage_path;
-				if (!location) throw new Unavailable();
+				if (!location) continue;
 				const fallback = part.type === "image" ? "image." + part.mime.slice(6) : "file.bin";
 				const safe = sanitizeAttachmentFilename(part.filename, fallback);
 				const base = /^[a-z]:/i.test(safe) || safe.toLowerCase() === ".nimblings" ? fallback : safe;
@@ -97,6 +97,7 @@ export async function downloadAttachments(
 					},
 				});
 			}
+			if (!entries.length) throw new Unavailable();
 			return entries;
 		});
 	} catch (error) {

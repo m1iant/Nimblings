@@ -25,12 +25,12 @@ through **Chat** in the explorer toolbar.
   Large files upload in 4 MiB chunks with pause, resume, cancel and conflict
   handling (**Replace** or **Auto-rename**).
 - **Manage files and folders.** Create new files or folders, rename, duplicate,
-  cut/copy/paste, download, or move items to Trash from the toolbar, context
+  cut/copy/paste, download, or permanently delete items from the toolbar, context
   menu or **Select** batch mode.
 
 ## Share images and files in chat
 
-In any conversation, paste an image, drag files onto the message box, or click
+In a Captain or Teammate conversation, paste an image, drag files onto the message box, or click
 the paperclip icon to attach files of any type—screenshots, logs, CSVs, PDFs,
 archives or binaries.
 
@@ -43,21 +43,15 @@ archives or binaries.
 | Put a file or folder straight into the project directory | Open the **Files** tab and drag or upload files/folders into the target directory. No duplicate Session copy is stored. |
 | Have an agent save or process a chat attachment | Ask Captain, a Teammate or a Nimbling to read, export or run commands on it. Agents can read text and image attachments directly, export any attachment into the project, or copy it into temporary turn scratch space for shell and search tools. |
 
-## Large-file cleanup and resilience
+## Review storage and delete files
 
-Session attachments stay with their Session across restarts. To keep local disk
-usage bounded, large Session attachments—by default **50 MiB or larger**—are
-cleaned up automatically on startup after **7 days** (files uploaded directly
-to your project folder are never touched).
+**Confirmed deletions are permanent and irreversible.** Nimblings has no Trash or Recycle Bin. This applies to Explorer files and folders, Sessions, chat attachments and other artifacts, Graph Templates, and Workspace data deleted with `nimblings manage`.
 
-- Change the size threshold or retention period under **Settings → Global →
-  Attachments** (see [Settings](settings.md)).
-- When expired attachments are removed on startup, a dismissible notice appears
-  above the composer showing how many files were cleaned up and how much space
-  was freed.
-- If an attachment's backing file has expired or been removed from disk, the
-  conversation keeps working: the history shows an **Expired or unavailable**
-  placeholder card, and agents are informed that the file is no longer on disk.
+Nimblings keeps Session attachments until you delete them. Startup never removes published attachments. The Workspace start page shows a reminder when any artifact is older than 20 days or when `2 × total artifact size > free disk space`. Review and delete files in **Workspace Storage Manager**, **Files**, or `nimblings manage`.
+
+Open **Settings → Attachments → Open Workspace Storage Manager** to review files by Session. For all Workspaces on this machine, run `nimblings manage`. This management server listens only on loopback. Deleting Workspace data there leaves the project directory intact.
+
+Deleting an attachment preserves the message and marks its card **Deleted**. If the file disappears without a deletion record, Chat shows **Expired or unavailable**.
 
 For architecture and storage details, see
 [Workspace Explorer](../workspace-explorer.md),

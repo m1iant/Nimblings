@@ -134,8 +134,8 @@ export function ConversationInputComposer(props: {
 				externalUploads
 				acceptPageDrop
 				onSubmit={submit}
-				uploadImage={(image) =>
-					uploadConversationImage({ sessionId: props.sessionId, image })
+				uploadImage={(image, signal, cancelToken) =>
+					uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken })
 				}
 				placeholder={props.placeholder ?? "Write a message or paste an image"}
 				ariaLabel={props.ariaLabel}

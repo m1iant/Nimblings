@@ -127,6 +127,8 @@ export function InputRequestAnswerForm(props: {
 	);
 }
 
+export const QUESTIONNAIRE_SKIP_ANSWER = "User skipped this questionnaire. Proceed with your recommended defaults or best judgment.";
+
 /**
  * A multiple-choice questionnaire: one answer per question, from its options or
  * the free-form "Other". The answer goes back in Codex's shape,
@@ -180,12 +182,12 @@ function QuestionnaireAnswerForm(props: Parameters<typeof InputRequestAnswerForm
 	const disabled = props.input.status !== "pending" || action.locked;
 	const answer = questionnaireAnswerFromChoices(props.questions, choices);
 	const complete = answer !== undefined;
-	const submit = () => {
-		if (disabled || !answer) return;
+	const submit = (response: typeof answer | string = answer) => {
+		if (disabled || !response) return;
 		const submitted = choicesState.cell.get();
 		action.run(() => prepareInputRequestAnswer({
 			sessionId: props.sessionId, clientCommandId: createClientCommandId(), requestedBy: { actor_id: "actor_captain" },
-		}, { inputRequestId: props.input.input_request_id, answer }), () => {
+		}, { inputRequestId: props.input.input_request_id, answer: response }), () => {
 			choicesState.cell.clearIfRevision(submitted.revision, {});
 		});
 	};
@@ -231,9 +233,13 @@ function QuestionnaireAnswerForm(props: Parameters<typeof InputRequestAnswerForm
 					</fieldset>
 				);
 			})}
-			<button type="submit" className="text-button" disabled={disabled || !complete}>
-				<Send size={14} /> Answer
-			</button>
+			<div className="questionnaire-actions">
+				<button type="submit" className="text-button" disabled={disabled || !complete}>
+					<Send size={14} /> Answer
+				</button>
+				<button type="button" className="text-button" data-testid="questionnaire-skip-button"
+					disabled={disabled} onClick={() => submit(QUESTIONNAIRE_SKIP_ANSWER)}>Skip</button>
+			</div>
 			<InputActionFeedback action={action} />
 		</form>
 	);

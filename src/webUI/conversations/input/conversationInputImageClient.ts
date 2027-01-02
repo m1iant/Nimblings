@@ -38,10 +38,16 @@ const imageUploadSchema = z
 	.refine(
 		(v) => v.width * v.height <= CONVERSATION_INPUT_LIMITS.maxImagePixels,
 	);
+export async function releaseDraftImage(upload: Pick<InputImageUploadDTO, "session_id" | "upload_token">) {
+	const path = "/sessions/" + enc(upload.session_id) + "/input-images/" + enc(upload.upload_token);
+	await requestJson(path, "upload", { method: "DELETE" }).catch(() => undefined);
+}
+
 export async function uploadConversationImage(input: {
 	sessionId: string;
 	image: Blob;
 	signal?: AbortSignal;
+	cancelToken?: string;
 }): Promise<InputImageUploadDTO> {
 	if (
 		!idSchema.safeParse(input.sessionId).success ||
@@ -63,6 +69,7 @@ export async function uploadConversationImage(input: {
 		{
 			method: "POST",
 			headers: {
+				...(input.cancelToken && { "X-Input-Cancel-Token": input.cancelToken }),
 				...("name" in input.image && typeof input.image.name === "string" ? { "x-input-filename": encodeURIComponent(input.image.name) } : {}),
 				"content-type": input.image.type || "application/octet-stream",
 			},

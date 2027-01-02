@@ -53,6 +53,7 @@ export async function startNimblingsWebDevServer(input: {
 	appServerUrl: string;
 	cacheDir?: string;
 	liveUpdates?: boolean;
+	manage?: boolean;
 }): Promise<StartedNimblingsWebServer> {
 	const port = input.port || await new Promise<number>((resolve, reject) => {
 		const probe = createServer();
@@ -63,6 +64,7 @@ export async function startNimblingsWebDevServer(input: {
 		});
 	});
 	const viteSignalListenersBefore = viteExitListeners();
+	const prefixes = input.manage ? ["/api", "/auth/status"] : ["/workspace", "/settings", "/sessions", "/auth"];
 	const server = await createViteServer({
 		configFile: false,
 		publicDir: false,
@@ -70,7 +72,7 @@ export async function startNimblingsWebDevServer(input: {
 		cacheDir: input.cacheDir,
 		plugins: [
 			react(),
-			appServerForwardPlugin({ target: input.appServerUrl, prefixes: ["/workspace", "/settings", "/sessions", "/auth"], keepHost: ["/workspace", "/settings", "/sessions", "/auth"] }),
+			appServerForwardPlugin({ target: input.appServerUrl, prefixes, keepHost: prefixes }),
 			webAssetsOnly(),
 		],
 		clearScreen: false,

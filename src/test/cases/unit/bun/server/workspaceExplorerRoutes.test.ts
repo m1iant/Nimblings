@@ -1,4 +1,4 @@
-import { link, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -48,6 +48,21 @@ function post(path: string, value: unknown, origin: string | null = host.url) {
 		body: JSON.stringify(value),
 	});
 }
+
+it("rejects trash requests and only unlinks the symlink on permanent deletion", async () => {
+	await writeFile(join(root, "target"), "keep");
+	await symlink("target", join(root, "link"));
+	for (const route of ["/delete", "/batch-delete"]) {
+		const response = await post(route, { path: "link", paths: ["link"], permanent: false });
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ code: "trash_unsupported" });
+	}
+	expect(await (await post("/delete", { path: "link" })).json()).toEqual({ path: "link" });
+	expect((await post("/delete", { path: "link" })).status).toBe(404);
+	await mkdir(join(root, ".nimblings/tmp/file-uploads"), { recursive: true });
+	expect((await post("/delete", { path: ".nimblings" })).status).toBe(403);
+	expect(await readFile(join(root, "target"), "utf8")).toBe("keep");
+});
 
 it("requires a trusted host, Explorer marker, same-origin metadata and exact write origin", async () => {
 	expect((await fetch(`${host.url}${base}/tree`)).status).toBe(403);

@@ -21,7 +21,7 @@ export async function executeCaptainGraphTool(input: {
 	action: CaptainGraphAction;
 	cancellation?: ToolCancellationToken;
 }): Promise<ToolResult> {
-	if (input.action === "template.list" || input.action === "template.get" || input.action === "template.save")
+	if (input.action === "template.list" || input.action === "template.get" || input.action === "template.save" || input.action === "template.update" || input.action === "template.delete")
 		return executeCaptainGraphTemplate(input.context, input.action, input.rawInput);
 	if (input.action === "list") return executeCaptainGraphList(input.context);
 	if (input.action === "inspect") {
@@ -241,7 +241,7 @@ export function captainGraphToolFailureStructured(result: ToolResult): JsonValue
 }
 
 /** Captain-only execution; catalog writes are project-local and do not mutate or run the current Graph. */
-export async function executeCaptainGraphTemplate(context: AppServerContext, action: "template.list" | "template.get" | "template.save", raw: unknown): Promise<ToolResult> {
+export async function executeCaptainGraphTemplate(context: AppServerContext, action: Extract<CaptainGraphAction, `template.${string}`>, raw: unknown): Promise<ToolResult> {
 	try {
 		if (!context.projectRoot) throw new Error("Template tools require this Session's projectRoot.");
 		const catalog = createGraphTemplateCatalog(context.projectRoot);
@@ -255,6 +255,9 @@ export async function executeCaptainGraphTemplate(context: AppServerContext, act
 			structured = { ...metadata, source: entry.source, version: entry.snapshot.version,
 				reference: `${entry.template.id}@${entry.snapshot.version}`,
 				...(args.include_source ? { fragment: graphTemplateFragment(entry.template) } : {}) };
+		} else if (action === "template.delete") {
+			if (typeof args.id !== "string") throw new Error("Template id is required.");
+			structured = await catalog.delete(args.id);
 		} else {
 			const origin = args.origin as { graph_preview_id: string; node_ids: string[] } | undefined;
 			if (origin) {
@@ -262,7 +265,7 @@ export async function executeCaptainGraphTemplate(context: AppServerContext, act
 				if (!preview || origin.node_ids.some(id => !preview.draft_graph.nodes.some(n => n.graph_node_id === id)))
 					throw new Error("origin must name a Preview of this Session and nodes that belong to it. Supply the parameterized fragment explicitly; origin is provenance, not extraction.");
 			}
-			structured = await catalog.save(raw);
+			structured = action === "template.update" ? await catalog.update(raw) : await catalog.save(raw);
 		}
 		return { ok: true, summary: `Graph ${action} completed.`, structured: structured as JsonValue, modelText: JSON.stringify(structured) };
 	} catch (error) {

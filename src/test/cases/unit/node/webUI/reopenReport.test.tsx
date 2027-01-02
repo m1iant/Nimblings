@@ -104,6 +104,7 @@ describe("read-only reopen report document", () => {
   const consoleError=vi.spyOn(console,"error");
   try { const html=renderToStaticMarkup(<QueryClientProvider client={client}><SessionPicker sessions={[session("positive",2),session("zero",0),session("cached",null),session("unknown",null)]} loading={false} error={null} onChoose={()=>{}} onNew={()=>{}} onBack={()=>{}} onOpenTeammates={()=>{}} onRefresh={()=>{}} onOpenSettings={()=>{}} /></QueryClientProvider>);
    const row=(id:string)=>{const start=html.indexOf(`<strong>${id}</strong>`);expect(start).toBeGreaterThan(-1);return html.slice(start,html.indexOf("</button>",start));};
+   expect(html).toContain('aria-label="Delete positive"');
    expect(row("positive")).toContain("Waiting for you");expect(row("zero")).not.toContain("Waiting for you");
    expect(row("cached")).toContain("Waiting for you");expect(row("unknown")).not.toContain("Waiting for you");
    expect(fetcher).not.toHaveBeenCalled();expect(consoleError).not.toHaveBeenCalled();

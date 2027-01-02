@@ -31,28 +31,15 @@ async function move(source: string, target: string, directory: boolean) {
 	}
 }
 
-async function trash(source: string, name: string, directory: boolean, dir: string | null) {
-	const unavailable = new WorkspacePathError(409, "trash_unavailable",
-		"Trash is unavailable for this path. Confirm permanent deletion to remove it permanently.");
-	if (!dir) throw unavailable;
-	try {
-		if (!(await lstat(dir)).isDirectory()) throw unavailable;
-		for (let i = 1; ; i++) {
-			const target = join(dir, i === 1 ? name : `${name} ${i}`);
-			if (await exists(target)) continue;
-			try { return await move(source, target, directory); }
-			catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			}
-		}
-	} catch (error) {
-		if (["EXDEV", "ENOENT", "EACCES", "EPERM", "ENOTDIR", "EROFS", "ENAMETOOLONG", "EINVAL"].includes((error as NodeJS.ErrnoException).code ?? "")) throw unavailable;
-		throw error;
-	}
+function validateDeletion(permanent: unknown) {
+	if (permanent === false) throw new WorkspacePathError(400, "trash_unsupported", "Trash is not supported; deletions are permanent.");
+	if (permanent !== undefined && typeof permanent !== "boolean")
+		throw new WorkspacePathError(400, "invalid_request", "Expected an optional boolean permanent flag.");
 }
 
-export async function explorerOperation(policy: ReturnType<typeof createWorkspacePathPolicy>, action: string, body: Record<string, unknown>, trashDir: string | null) {
+export async function explorerOperation(policy: ReturnType<typeof createWorkspacePathPolicy>, action: string, body: Record<string, unknown>) {
 	const deleting = action === "delete";
+	if (deleting) validateDeletion(body.permanent);
 	const copying = action === "copy";
 	const from = deleting ? body.path : body.from;
 	if (typeof from !== "string") throw new WorkspacePathError(400, "invalid_path", "Expected a workspace path.");
@@ -70,7 +57,6 @@ export async function explorerOperation(policy: ReturnType<typeof createWorkspac
 	if (!deleting && (to_dir === from || to_dir.startsWith(`${from}/`))) invalidTarget();
 	const dest = deleting ? dirname(source) : await initial.directory(parent);
 	const locks = [root, dirname(source), dest];
-	if (deleting && trashDir && body.permanent !== true) locks.push(trashDir);
 	return serializeDirectories(locks, async () => {
 		const paths = await policy();
 		if (await paths.target(parts) !== source || (!deleting && await paths.directory(parent) !== dest)) forbidden();
@@ -105,10 +91,9 @@ export async function explorerOperation(policy: ReturnType<typeof createWorkspac
 		await inspect("");
 		if (fileVersion(await lstat(source)) !== fileVersion(info)) forbidden();
 		if (deleting) {
-			if (body.permanent !== true) await trash(source, original, directory, trashDir);
-			else if (directory) await rm(source, { recursive: true, force: false });
+			if (directory) await rm(source, { recursive: true, force: false });
 			else await unlink(source);
-			return { path: from, trashed: body.permanent !== true };
+			return { path: from };
 		}
 		for (let i = 0; ; i++) {
 			const suffix = copying ? (i === 1 ? "copy" : `copy ${i}`) : String(i + 1);
@@ -154,21 +139,22 @@ export async function explorerOperation(policy: ReturnType<typeof createWorkspac
 	});
 }
 
-export async function batchDelete(policy: ReturnType<typeof createWorkspacePathPolicy>, body: Record<string, unknown>, trashDir: string | null) {
-	const { paths, permanent = false } = body;
-	if (!Array.isArray(paths) || !paths.length || paths.length > 200 || typeof permanent !== "boolean") {
+export async function batchDelete(policy: ReturnType<typeof createWorkspacePathPolicy>, body: Record<string, unknown>) {
+	validateDeletion(body.permanent);
+	const { paths } = body;
+	if (!Array.isArray(paths) || !paths.length || paths.length > 200) {
 		throw new WorkspacePathError(400, "invalid_request", "Expected 1–200 paths and an optional permanent flag.");
 	}
 	const targets = topLevelPaths(paths.map(path => {
 		if (typeof path !== "string") throw new WorkspacePathError(400, "invalid_path", "Expected a workspace path.");
 		return workspaceSegments(path).join("/");
 	}));
-	const deleted: { path: string; trashed: boolean }[] = [];
+	const deleted: { path: string }[] = [];
 	const failed: { path: string; code: string; message: string }[] = [];
 	for (const path of targets) {
 		try {
-			await explorerOperation(policy, "delete", { path, permanent }, trashDir);
-			deleted.push({ path, trashed: !permanent });
+			await explorerOperation(policy, "delete", { path });
+			deleted.push({ path });
 		} catch (error) {
 			try {
 				const { code, message } = workspaceError(error);

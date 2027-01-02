@@ -10,14 +10,14 @@ import { FakeProviderAdapter } from "../../../../support/fakes/modelProviderFake
 import { testTime } from "../../../../support/common/testTime";
 import { createDraftSessionAdmission } from "../../../../../storage";
 
-const trashFailure = vi.hoisted(() => ({ fail: false, attempted: [] as string[] }));
+const cleanupFailure = vi.hoisted(() => ({ fail: false, attempted: [] as string[] }));
 vi.mock("node:fs", async original => {
 	const fs = await original<typeof import("node:fs")>();
 	return { ...fs, rmSync: (...args: Parameters<typeof fs.rmSync>) => {
 		const target = String(args[0]);
 		if (target.includes("/.draft-admission/")) {
-			trashFailure.attempted.push(target);
-			if (trashFailure.fail) throw new Error("Injected candidate trash failure (exit 5)");
+			cleanupFailure.attempted.push(target);
+			if (cleanupFailure.fail) throw new Error("Injected candidate removal failure");
 		}
 		return fs.rmSync(...args);
 	} };
@@ -26,10 +26,10 @@ vi.mock("node:fs", async original => {
 const roots: string[] = [];
 const hosts: StartedNimblingsWorkspaceServer[] = [];
 afterEach(async () => {
-	trashFailure.fail = false;
+	cleanupFailure.fail = false;
 	for (const host of hosts.splice(0)) await host.close();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-	trashFailure.attempted = [];
+	cleanupFailure.attempted = [];
 	vi.restoreAllMocks();
 });
 
@@ -86,23 +86,23 @@ const captainSettled = (host: StartedNimblingsWorkspaceServer) => expect.poll(()
 	host.getSessionDb("draft")?.sqlite.prepare("SELECT status FROM turns LIMIT 1").get()).toMatchObject({ status: "completed" });
 
 describe("Session title from the first input", { timeout: testTime(30000) }, () => {
-	it("completes the first Captain Turn despite candidate trash failure and cleans its residue on reopen", async () => {
+	it("completes the first Captain Turn despite candidate removal failure and cleans its residue on reopen", async () => {
 		const adapter = new TitleAdapter("Unused");
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		const host = await start(adapter);
-		trashFailure.fail = true;
+		cleanupFailure.fail = true;
 		expect((await request(host, "/sessions/draft/captain-turns", send("Keep the accepted input"))).status).toBe(200);
 		await captainSettled(host);
 		const db = host.getSessionDb("draft")!;
 		const candidateDirectory = join(ensureWorkspaceStoragePaths(db.session.project_root).sessionsDir, ".draft-admission", "draft");
 		expect(existsSync(join(candidateDirectory, "accepted.sqlite"))).toBe(true);
-		expect(trashFailure.attempted[0]).toMatch(/\/draft-[a-f0-9-]{36}$/);
-		expect(errors.mock.calls.some(call => call.map(String).join(" ").includes("Injected candidate trash failure"))).toBe(true);
+		expect(cleanupFailure.attempted[0]).toMatch(/\/draft-[a-f0-9-]{36}$/);
+		expect(errors.mock.calls.some(call => call.map(String).join(" ").includes("Injected candidate removal failure"))).toBe(true);
 		expect((await request(host, "/sessions/draft/captain-turns", send("Keep the accepted input"))).status).toBe(200);
 		expect(db.sqlite.prepare("SELECT COUNT(*) AS count FROM turns").get()).toEqual({ count: 1 });
 		await host.close();
 		hosts.splice(hosts.indexOf(host), 1);
-		trashFailure.fail = false;
+		cleanupFailure.fail = false;
 		const recovered = createDraftSessionAdmission({ project_root: db.session.project_root });
 		try {
 			expect(recovered.submit({ session_id: "draft", request: {

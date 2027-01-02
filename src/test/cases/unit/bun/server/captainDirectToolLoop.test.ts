@@ -81,15 +81,18 @@ describe("Captain direct durable tool loop", () => {
 			{ toolCall: { tool_call_id: "list", tool_id: "tool:graph.template.list", arguments_json: { query: "captain_template_fixture" } } },
 			{ toolCall: { tool_call_id: "get", tool_id: "tool:graph.template.get", arguments_json: { id: "captain_template_fixture", include_source: true } } },
 			{ toolCall: { tool_call_id: "no_overwrite", tool_id: "tool:graph.template.save", arguments_json: template } },
-			{ text: "Template saved and queried." },
+			{ toolCall: { tool_call_id: "update", tool_id: "tool:graph.template.update", arguments_json: { ...template, guide: "Updated" } } },
+			{ toolCall: { tool_call_id: "delete", tool_id: "tool:graph.template.delete", arguments_json: { id: template.id } } },
+			{ text: "Template updated and deleted." },
 		]);
 		const context = await captainDirectContext(db, adapter, "templates");
 		expect((await submit(context, "templates", "Save reusable advice and find it again.")).body).toMatchObject({ status: "completed" });
 		expect((await listToolInvocations(db)).map(row => [row.tool_id, row.outcome])).toEqual([
 			["tool:graph.template.save", "success"], ["tool:graph.template.list", "success"], ["tool:graph.template.get", "success"], ["tool:graph.template.save", "failure"],
+			["tool:graph.template.update", "success"], ["tool:graph.template.delete", "success"],
 		]);
 		for (const request of adapter.dispatchedRequests) expect(request.tools?.map(t => t.id)).toEqual(expect.arrayContaining([
-			"tool:graph.template.list", "tool:graph.template.get", "tool:graph.template.save",
+			"tool:graph.template.list", "tool:graph.template.get", "tool:graph.template.save", "tool:graph.template.update", "tool:graph.template.delete",
 		]));
 	});
 

@@ -87,6 +87,19 @@ afterEach(() => {
 });
 
 describe("browser-owned pending sends", () => {
+	it("drops only the deleted Session's retries without creating a new cancellation fence", async () => {
+		const send = vi.fn<PendingSendDependencies["send"]>(async () => { throw network(); });
+		const { controller, dependencies } = harness({ send });
+		controller.enqueue(input("first", "captain", "a"));
+		controller.enqueue(input("second", "captain", "a.b"));
+		await flush();
+		controller.forgetSession("a");
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(controller.getSnapshot().map(job => job.sessionId)).toEqual(["a.b"]);
+		expect(send.mock.calls.map(([command]) => command.sessionId)).toEqual(["a", "a.b", "a.b"]);
+		expect(dependencies.cancel).not.toHaveBeenCalled();
+	});
+
 	it("retries indefinitely with one stable prepared object and capped delays, counting manual attempts", async () => {
 		const send = vi.fn<PendingSendDependencies["send"]>(async () => {
 			throw network();

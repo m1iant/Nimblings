@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationPendingInputRequestDTO } from "../../../../../server";
-import { flowRunInputAsAnswerRequest, InputRequestAnswerForm } from "../../../../../webUI/flowRuns/flowRunInput";
+import { InputStoreContext, inputStateKey } from "../../../../../webUI/conversations/input/conversationInputProvider";
+import { ConversationInputStore } from "../../../../../webUI/conversations/input/conversationInputStore";
+import { QUESTIONNAIRE_SKIP_ANSWER, flowRunInputAsAnswerRequest, InputRequestAnswerForm } from "../../../../../webUI/flowRuns/flowRunInput";
 
 const questionnaire: ConversationPendingInputRequestDTO = {
 	input_request_id: "input_questionnaire",
@@ -75,4 +77,42 @@ describe("Questionnaire answer card", () => {
 		expect(render(flowQuestion, undefined, presentation)).toContain("You can answer while the Session is paused. Use Continue Session to resume after answering.");
 		expect(render({ ...flowQuestion, asked_by: undefined }, undefined, presentation)).not.toContain(hint);
 	});
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([false, true])("submits Skip with a partial draft present: %s", async partial => {
+	const sessionId = "session_questionnaire";
+	const store = new ConversationInputStore();
+	const scope = inputStateKey(sessionId, "questionnaire-choices", questionnaire.input_request_id);
+	const initial = partial ? { target: { kind: "option", label: "Production" } } : {};
+	const question = questionnaire.questions![0];
+	const input = { ...questionnaire, questions: [question, { ...question, id: "secondary" }] };
+	const choices = store.cell(scope, () => initial);
+	const fetcher = vi.fn(async (_path: string, init: RequestInit) => Response.json({
+		status: "completed", command_id: JSON.parse(String(init.body)).client_command_id, command_type: "input.answer",
+		read_model_hint: { kind: "session_timeline", session_id: sessionId },
+	}));
+	vi.stubGlobal("fetch", fetcher);
+	let skip!: () => void;
+	function Capture() {
+		const card = InputRequestAnswerForm({ sessionId, input });
+		const form = card.type(card.props);
+		const row = form.props.children.find((child: React.ReactElement<Record<string, unknown>>) => child?.props?.className === "questionnaire-actions");
+		const button = row.props.children.find((child: React.ReactElement<Record<string, unknown>>) => child.props["data-testid"] === "questionnaire-skip-button");
+		expect(button.props.disabled).toBe(false);
+		skip = button.props.onClick;
+		return form;
+	}
+	const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
+		<InputStoreContext.Provider value={store}><Capture /></InputStoreContext.Provider>
+	</QueryClientProvider>);
+	expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
+	skip();
+	expect(choices.get().value).toEqual(initial);
+	await vi.waitFor(() => expect(choices.get()).toEqual({ revision: 1, value: {} }));
+	const [path, init] = fetcher.mock.calls[0];
+	expect(path).toBe("/sessions/session_questionnaire/input-requests/input_questionnaire/answer");
+	expect(init.method).toBe("POST");
+	expect(JSON.parse(String(init.body)).payload.answer).toBe(QUESTIONNAIRE_SKIP_ANSWER);
 });

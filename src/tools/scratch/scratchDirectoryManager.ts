@@ -8,6 +8,7 @@ import {
 	fchmodSync,
 	lstatSync,
 	mkdirSync,
+	readdirSync,
 	rmdirSync,
 	rmSync,
 	type Stats,
@@ -625,4 +626,66 @@ function processUserTag(): string {
 	} catch {
 		return "user";
 	}
+}
+
+function scratchOwnerAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		if (errorCode(error) === "ESRCH") return false;
+		if (errorCode(error) === "EPERM") return true;
+		throw error;
+	}
+}
+
+function prepareScratchRemoval(path: string, stat: Stats): number {
+	if (!isSecureDirectoryStat(stat)) throw new Error("Unsafe scratch directory: " + path);
+	// Protected inboxes are 0500. Change permissions on the verified descriptor only.
+	setInboxMode(path, identityOf(stat), 0o700);
+	let bytes = 0;
+	for (const name of readdirSync(path)) {
+		const child = join(path, name);
+		const entry = lstatSync(child);
+		if (entry.isDirectory()) bytes += prepareScratchRemoval(child, entry);
+		else if (entry.isFile() && entry.nlink === 1) bytes += entry.size;
+	}
+	return bytes;
+}
+
+export function cleanupDeadScratchNamespaces(input?: {
+	baseDir?: string;
+	excludeNamespace?: string;
+	isProcessAlive?: (pid: number) => boolean;
+}) {
+	const removedNamespaces: string[] = [];
+	const skippedAlive: string[] = [];
+	const errors: string[] = [];
+	let freedBytes = 0;
+	try {
+		const base = resolve(input?.baseDir ?? defaultScratchBaseDir());
+		const stat = safeLstat(base);
+		if (stat && !isSecureDirectoryStat(stat)) throw new Error("Unsafe scratch base: " + base);
+		for (const name of stat ? readdirSync(base) : []) {
+			const match = /^pid-([1-9]\d*)-[a-f0-9]+$/u.exec(name);
+			if (!match || name === input?.excludeNamespace) continue;
+			try {
+				const pid = Number(match[1]);
+				if (pid === process.pid || (input?.isProcessAlive ?? scratchOwnerAlive)(pid)) {
+					skippedAlive.push(name);
+					continue;
+				}
+				const path = join(base, name);
+				const bytes = prepareScratchRemoval(path, lstatSync(path));
+				rmSync(path, { recursive: true, force: true });
+				removedNamespaces.push(name);
+				freedBytes += bytes;
+			} catch (error) {
+				errors.push(name + ": " + String(error));
+			}
+		}
+	} catch (error) {
+		errors.push(String(error));
+	}
+	return { removedNamespaces, skippedAlive, freedBytes, errors };
 }

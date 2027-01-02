@@ -174,9 +174,9 @@ export function operationCompactTarget(
 			.map(value => value?.trim()).filter(Boolean).join(" · ");
 	} else if (toolInvocation.tool_id === "tool:skill.load" || toolInvocation.tool_id === "tool:flow.variables.get") {
 		target = stringField(input, "name");
-	} else if (toolInvocation.tool_id === "tool:graph.template.get") {
+	} else if (toolInvocation.tool_id === "tool:graph.template.get" || toolInvocation.tool_id === "tool:graph.template.delete") {
 		target = stringField(input, "id");
-	} else if (toolInvocation.tool_id === "tool:graph.template.save") {
+	} else if (toolInvocation.tool_id === "tool:graph.template.save" || toolInvocation.tool_id === "tool:graph.template.update") {
 		target = stringField(input, "title")?.trim() || stringField(input, "id");
 	} else if (toolInvocation.tool_id === "tool:image.generate") {
 		target = stringField(input, "prompt");

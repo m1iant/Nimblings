@@ -1,9 +1,10 @@
-import { crossOriginMutationError, decodeInputFilename, inputUploadRoute } from "./inputUploadRoutes";
+import { crossOriginMutationError, decodeInputFilename, imageUploadError, inputUploadRoute } from "./inputUploadRoutes";
 import { createHash } from "node:crypto";
 import { methodNotAllowedWithAllowHeader } from "./errorResponses";
 import { type IncomingMessage } from "node:http";
 import { ConversationInputError, commandResultDTOSchema, conversationInputText, idSchema } from "../../core";
-import { DURABLE_SESSION_ID_PATTERN, type createDraftSessionAdmission, type createWorkspaceSessionCatalog, lookupSessionDbRef, resolveSessionDbRef } from "../../storage";
+import { deleteWorkspaceArtifactsBatch, inspectWorkspaceStorage, deleteSessionArtifactFile, isNormalizedArtifactId, type SessionDbHandle, type ArtifactTarget } from "../../storage";
+import { type deletePersistedSession, DURABLE_SESSION_ID_PATTERN, type createDraftSessionAdmission, type createWorkspaceSessionCatalog, lookupSessionDbRef, resolveSessionDbRef } from "../../storage";
 import { type ModelSelectionDTO } from "../settings/modelSelectionContracts";
 import { withConversationModelSelection } from "../settings/modelSelection";
 import { saveConversationModelSelection } from "../settings/modelSelectionCommands";
@@ -17,6 +18,8 @@ import { readNodeRequestBody } from "./server";
 import { type AppHttpJsonResponse } from "./types";
 
 export function createWorkspaceRouteHandler(input: {
+	getOpenDb?: (id: string) => SessionDbHandle | undefined;
+	deleteSession(sessionId: string): Promise<ReturnType<typeof deletePersistedSession>>;
 	allowDrafts: boolean;
 	initialDraftSessionId?: string;
 	captainModelSelection(): ModelSelectionDTO;
@@ -30,6 +33,15 @@ export function createWorkspaceRouteHandler(input: {
 	onRenamed?(sessionId: string): void;
 	now?: () => string;
 }) {
+	function remove(item: ArtifactTarget) {
+		if (!input.projectRoot) return { status: "not_found" as const };
+		try {
+			const result = deleteSessionArtifactFile({ ...item, project_root: input.projectRoot, getOpenDb: input.getOpenDb });
+			return result.status === "in_use" ? { ...result, code: "artifact_in_use", message: result.reason } : result;
+		} catch {
+			return { status: "error" as const, code: "artifact_delete_failed", message: "Could not delete this file." };
+		}
+	}
 	return async (
 		request: IncomingMessage,
 	): Promise<AppHttpJsonResponse | undefined> => {
@@ -57,6 +69,26 @@ export function createWorkspaceRouteHandler(input: {
 					? { initial_draft_session_id: input.initialDraftSessionId }
 					: {}),
 			});
+		}
+		if (s[0] === "workspace" && s[1] === "storage" && (s.length === 2 || (s.length === 3 && s[2] === "delete"))) {
+			if (route.query.size) return invalid("Storage routes do not accept query fields.");
+			const method = s.length === 2 ? "GET" : "POST";
+			if (route.method !== method) return methodNotAllowedWithAllowHeader(method);
+			if (method === "GET") {
+				if (!input.projectRoot) return jsonResponse(404, { status: "not_found" });
+				return jsonResponse(200, { status: "ok", ...inspectWorkspaceStorage({
+					project_root: input.projectRoot, getOpenDb: input.getOpenDb,
+				}) });
+			}
+			const body = await readJsonBody(request);
+			if (body.error) return body.error;
+			if (!isObject(body.value) || Object.keys(body.value).length !== 1 || !Array.isArray(body.value.items)
+				|| !body.value.items.length || body.value.items.length > 500 || !body.value.items.every(validTarget))
+				return invalid("Provide 1–500 session and artifact IDs.");
+			if (!input.projectRoot) return jsonResponse(404, { status: "not_found" });
+			return jsonResponse(200, { status: "ok", ...deleteWorkspaceArtifactsBatch({
+				project_root: input.projectRoot, getOpenDb: input.getOpenDb,
+			}, body.value.items) });
 		}
 		if (s[0] === "workspace" && s[1] === "teammates") {
 			if (route.query.size)
@@ -125,6 +157,27 @@ export function createWorkspaceRouteHandler(input: {
 			!DURABLE_SESSION_ID_PATTERN.test(sessionId)
 		)
 			return jsonResponse(404, { status: "not_found", session_id: sessionId });
+		if (s.length === 4 && s[2] === "artifacts" && route.method === "DELETE") {
+			const body = await readJsonBody(request, true);
+			if (body.error) return body.error;
+			const item = { session_id: sessionId, artifact_id: s[3] };
+			if (route.query.size || !isObject(body.value) || Object.keys(body.value).length || !validTarget(item))
+				return invalid("Artifact deletion requires a valid ID and no parameters.");
+			const result = remove(item);
+			return jsonResponse(({ ok: 200, not_found: 404, in_use: 409, error: 500 })[result.status], result);
+		}
+		if (s.length === 2 && route.method === "DELETE") {
+			const body = await readJsonBody(request, true);
+			if (body.error) return body.error;
+			if (route.query.size || !isObject(body.value) || Object.keys(body.value).length)
+				return invalid("Session deletion accepts no parameters.");
+			const result = await input.deleteSession(sessionId);
+			if (result.status === "session_in_use") return jsonResponse(409, {
+				status: "error", code: "session_in_use", session_id: sessionId,
+				message: "This session is in use. Close it in the other host or wait for deletion to finish, then retry.",
+			});
+			return jsonResponse(result.status === "ok" ? 200 : 404, result);
+		}
 		if (s.length === 3 && s[2] === "rename") {
 			if (route.method !== "POST") return methodNotAllowedWithAllowHeader("POST");
 			const body = await readJsonBody(request);
@@ -171,7 +224,7 @@ export function createWorkspaceRouteHandler(input: {
 		// Explicit eager hosts retain the existing Session routes. Ordinary workspace
 		// hosts use these same wire coordinates before a Session database exists.
 		if (!input.allowDrafts) return undefined;
-		if (s[2] === "input-uploads") return inputUploadRoute(request, sessionId, () => input.admission.uploadOwner(sessionId));
+		if (s[2] === "input-uploads" || (s[2] === "input-images" && s.length === 4)) return inputUploadRoute(request, sessionId, () => input.admission.uploadOwner(sessionId));
 		if (s.length === 3 && s[2] === "input-images") {
 			if (route.method !== "POST") return methodNotAllowedWithAllowHeader("POST");
 			if (route.query.size)
@@ -180,6 +233,7 @@ export function createWorkspaceRouteHandler(input: {
 				const contentLength = request.headers["content-length"];
 				const filename = header(request, "x-input-filename");
 				const staged = await input.admission.stageImage(sessionId, request, {
+					cancelToken: header(request, "x-input-cancel-token"),
 					filename: decodeInputFilename(filename),
 					contentType: header(request, "content-type"),
 					...(contentLength === undefined
@@ -199,18 +253,7 @@ export function createWorkspaceRouteHandler(input: {
 				});
 			} catch (error) {
 				if (!(error instanceof ConversationInputError)) throw error;
-				return jsonResponse(
-					error.code === "INPUT_IMAGE_TOO_LARGE"
-						? 413
-						: error.code === "INPUT_UPLOAD_CAPACITY"
-							? 429
-							: 400,
-					{
-						status: "invalid_request",
-						code: error.code,
-						message: error.message,
-					},
-				);
+				return imageUploadError(error);
 			}
 		}
 		if (
@@ -361,14 +404,20 @@ export function createWorkspaceRouteHandler(input: {
 
 async function readJsonBody(
 	request: IncomingMessage,
+	allowEmpty = false,
 ): Promise<{ value?: unknown; error?: AppHttpJsonResponse }> {
 	const body = await readNodeRequestBody(request, 1024 * 1024);
 	if (typeof body !== "string") return { error: body };
 	try {
-		return { value: JSON.parse(body) };
+		return { value: allowEmpty && !body ? {} : JSON.parse(body) };
 	} catch {
 		return { error: invalid("Request body must be valid JSON.") };
 	}
+}
+function validTarget(value: unknown): value is ArtifactTarget {
+	return isObject(value) && Object.keys(value).length === 2 && typeof value.session_id === "string"
+		&& value.session_id.length <= 256 && DURABLE_SESSION_ID_PATTERN.test(value.session_id)
+		&& typeof value.artifact_id === "string" && isNormalizedArtifactId(value.artifact_id);
 }
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

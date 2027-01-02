@@ -5,6 +5,7 @@ import { RelativeTime } from "../components/relativeTime";
 import { NimblingsLogo } from "../components/nimblingsLogo";
 import {
 	Activity,
+	HardDrive,
 	ArrowRight,
 	Check,
 	Clock3,
@@ -27,6 +28,9 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { workspaceClient } from "../navigation/workspaceClient";
 import { statusClass } from "../components/statusClass";
 import { qk } from "../data/queryKeys";
+import { observeStorageChanges } from "../files/sessionAttachmentClient";
+import { WorkspaceStorageModal, StorageWarning } from "./workspaceStorageModal";
+import { DeleteSessionButton } from "./deleteSessionButton";
 import { UnopenableSessionRow } from "./unopenableSessionRow";
 
 const mascotBackdropUrl = new URL(
@@ -53,6 +57,10 @@ export function SessionPicker(props: {
 	onRefresh: () => void;
 	onOpenSettings: () => void;
 }) {
+	const [storageOpen, setStorageOpen] = useState(false);
+	const storage = useQuery({ queryKey: qk.workspaceStorage, queryFn: workspaceClient.fetchWorkspaceStorage, retry: false });
+	const refreshStorage = storage.refetch;
+	useEffect(() => observeStorageChanges(() => void refreshStorage()), [refreshStorage]);
 	const [filter, setFilter] = useState("");
 	const [copiedPath, setCopiedPath] = useState(false);
 	const workspaceRoot = props.workspaceRoot?.trim() || undefined;
@@ -129,6 +137,9 @@ export function SessionPicker(props: {
 					</div>
 					<div className="start-topbar-actions">
 						<OpenWorkspaceFilesLink />
+						<button type="button" className="text-button" onClick={() => setStorageOpen(true)}>
+							<HardDrive size={15} aria-hidden="true" /> Storage
+						</button>
 						{props.onBack ? (
 							<button
 								type="button"
@@ -163,8 +174,11 @@ export function SessionPicker(props: {
 				</div>
 			</header>
 
+			{storageOpen && <WorkspaceStorageModal data={storage.data} error={storage.isError}
+				retry={() => void storage.refetch()} close={() => setStorageOpen(false)} />}
 			<main className="start-sessions-band">
 				<div className="start-container start-sessions-inner">
+					{storage.data?.warning_reasons?.length ? <StorageWarning data={storage.data} review={() => setStorageOpen(true)} /> : null}
 					<div className="start-sessions-toolbar">
 						<div className="start-sessions-heading">
 							<h2>Session history</h2>
@@ -196,7 +210,7 @@ export function SessionPicker(props: {
 							<button
 								type="button"
 								className="text-button start-refresh-button"
-								onClick={props.onRefresh}
+								onClick={() => { props.onRefresh(); void refreshStorage(); }}
 								disabled={props.loading}
 							>
 								<RefreshCw size={14} aria-hidden="true" /> Refresh history
@@ -422,6 +436,7 @@ function OpenableSessionChoice(props: {
 			>
 				Rename
 			</button>
+			<DeleteSessionButton sessionId={props.session.session_id} title={displayTitle} />
 			{renaming ? (
 				<form
 					className="session-rename-form"

@@ -5,6 +5,7 @@ import { StringJsonBadge, ValueMarker } from "../components/readableValueView";
 import { READABLE_VALUE_MARKER_TEXT, displayRunStatus } from "../../core";
 import { AgentModelBadge } from "../settings/agentModelBadge";
 import {
+	Archive, ArchiveRestore,
 	Network,
 	SquareTerminal,
 	ChevronDown,
@@ -44,7 +45,7 @@ export function reminderStatus(reminder: NonNullable<BackgroundWorkRowVM["remind
 	return `Due ${formatLocalTime(reminder.due_at)} · ${seconds <= 0 ? "Due now; waiting to fire" : `${remaining} remaining`}`;
 }
 
-export function BackgroundWorkRow(props: { row: BackgroundWorkRowVM; sessionId: string; depth?: number; selected?: boolean; onOpen: () => void }) {
+export function BackgroundWorkRow(props: { row: BackgroundWorkRowVM; sessionId: string; depth?: number; archiveButton?: React.ReactNode; selected?: boolean; onOpen: () => void }) {
 	const { row } = props;
 	const Icon = row.kind === "shell" ? SquareTerminal : row.kind === "spawn" ? Bot : row.kind === "reminder" ? AlarmClock : row.kind === "flow" ? Workflow : Bell;
 	const status = row.reminder ? row.reminder.state === "pending" ? <PendingReminderStatus reminder={row.reminder} /> : reminderStatus(row.reminder, 0) : row.status;
@@ -60,6 +61,7 @@ export function BackgroundWorkRow(props: { row: BackgroundWorkRowVM; sessionId: 
 			{row.ownerLabel ? <div className="background-work-meta">{state}<span className="background-work-owner">{row.history ? `· ${row.ownerLabel}` : `By ${row.ownerLabel}`}</span></div> : state}
 			{row.notice && row.notice.reasons.length > 1 ? <details className="background-work-reasons"><summary>More reasons</summary><ul>{row.notice.reasons.slice(1).map((reason, index) => <li key={`${reason.kind}:${index}`}>{backgroundNoticeReason(reason)}</li>)}</ul></details> : null}
 		</div>
+		{props.archiveButton}
 		{row.reminder ? <CancelAlarm sessionId={props.sessionId} reminder={row.reminder} receiptError={row.reminderCancelError} /> : null}
 		{row.process?.can_stop ? <StopCommand sessionId={props.sessionId} operationId={row.process.operation_id} /> : null}
 		{row.agent ? <BackgroundAgentStopButton sessionId={props.sessionId} agentSpawnId={row.agent.agent_spawn_id} title={row.label} canStop={row.agent.can_stop} /> : null}
@@ -105,6 +107,8 @@ export function TreeRow(props: {
 	currentFlowRunId?: string;
 	sessionId: string;
 	expanded: Set<string>;
+	onArchive?: (change: NonNullable<TreeItem["archiveAction"]>) => void;
+	archivePending?: boolean;
 	onToggle: (id: string) => void;
 	onOpen: (item: TreeItem, detail?: boolean) => void;
 	onEditDefinition: (teammateId: string) => void;
@@ -122,7 +126,16 @@ export function TreeRow(props: {
 		if (!props.item.subgraphActive) return;
 		rowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 	}, [props.item.subgraphActive, props.item.subtitle]);
-	if (props.item.backgroundWork) return <BackgroundWorkRow row={props.item.backgroundWork} sessionId={props.sessionId} depth={props.depth} selected={props.selectedBackgroundId === props.item.id} onOpen={() => props.onOpen(props.item)} />;
+	const change = props.item.archiveAction;
+	const action = change?.archived ? "Archive" : "Restore";
+	const archiveButton = change && props.onArchive ? (
+		<button type="button" className="icon-button tree-archive" title={action}
+			aria-label={`${action} ${props.item.label}`} disabled={props.archivePending}
+			onClick={() => props.onArchive?.(change)}>
+			{change.archived ? <Archive size={14} /> : <ArchiveRestore size={14} />}
+		</button>
+	) : null;
+	if (props.item.backgroundWork) return <BackgroundWorkRow archiveButton={archiveButton} row={props.item.backgroundWork} sessionId={props.sessionId} depth={props.depth} selected={props.selectedBackgroundId === props.item.id} onOpen={() => props.onOpen(props.item)} />;
 	const isVariable = props.item.kind === "graph_variable";
 	const markerStatus = props.item.status === undefined ? undefined : displayRunStatus(props.item.status, { isCaptain: props.item.kind === "captain" });
 	const sessionPausedStatus = props.sessionPaused && markerStatus === "running";
@@ -202,6 +215,7 @@ export function TreeRow(props: {
 									/>
 								) : null}
 							</button>
+							{archiveButton}
 							{props.item.backgroundAgent ? (
 								<BackgroundAgentStopButton
 									sessionId={props.sessionId}
@@ -326,6 +340,7 @@ export function TreeRow(props: {
 							/>
 						) : null}
 					</button>
+					{archiveButton}
 					{props.currentFlowRunId && treeItemFlowRunId(props.item) === props.currentFlowRunId ? (
 						<SessionFlowRunStopControl key={props.currentFlowRunId} sessionId={props.sessionId} flowRunId={props.currentFlowRunId} />
 					) : null}
@@ -356,6 +371,8 @@ export function TreeRow(props: {
 							sessionId={props.sessionId}
 							expanded={props.expanded}
 							onToggle={props.onToggle}
+							onArchive={props.onArchive}
+							archivePending={props.archivePending}
 							onOpen={props.onOpen}
 							onEditDefinition={props.onEditDefinition}
 						/>

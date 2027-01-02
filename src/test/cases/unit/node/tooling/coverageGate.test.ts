@@ -650,6 +650,8 @@ describe("Nimblings coverage gate", () => {
 		]));
 		expect(portfolio.profiles["e2e-general"].test_files).toEqual([
 			"src/test/cases/e2e/webUI/attachments.e2e.ts",
+			"src/test/cases/e2e/webUI/filePreviewAndAttachmentJump.e2e.ts",
+			"src/test/cases/e2e/webUI/realMediaStreamingPreview.e2e.ts",
 			"src/test/cases/e2e/webUI/agentTurnSteer.e2e.ts",
 			"src/test/cases/e2e/webUI/backgroundRowLayout.e2e.ts",
 			"src/test/cases/e2e/webUI/recordingPageIssues.e2e.ts",
@@ -686,6 +688,7 @@ describe("Nimblings coverage gate", () => {
 			"src/test/cases/e2e/webUI/uiStabilization.e2e.ts",
 			"src/test/cases/e2e/webUI/uiStatusDelegation.e2e.ts",
 			"src/test/cases/e2e/webUI/webui.e2e.ts",
+			"src/test/cases/e2e/webUI/lifecycleManagement.e2e.ts",
 			"src/test/cases/e2e/webUI/workspaceFiles.e2e.ts",
 		]);
 		expect(

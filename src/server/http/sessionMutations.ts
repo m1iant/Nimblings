@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { postArchivedItemsRoute, type ArchiveChange } from "../sessions/archivedItems";
+import { jsonResponse, jsonResponseFromRoute } from "./jsonResponse";
 import { postSessionCreateRoute, type SessionCreateRouteParams } from "../sessions/sessionCommands";
 import { postReopenHandBackRoute, postReopenHandBackRetryRoute } from "../sessions/reopenHandbackCommands";
 import { type AppServerContext } from "../bootstrap/contextTypes";
@@ -12,6 +15,7 @@ export type AppServerSessionMutationRouteResponse =
 	RouteFacadeResponse<unknown>;
 
 export type AppServerSessionMutationRouteFacades = {
+	postArchivedItemsRoute: (context: AppServerContext, params: { sessionId: string }, body: ArchiveChange) => AppServerSessionMutationRouteResponse | Promise<AppServerSessionMutationRouteResponse>;
 	postReopenHandBackRoute: (context: AppServerContext, params: {sessionId: string}, body: JsonCommandBody) => Promise<AppServerSessionMutationRouteResponse> | AppServerSessionMutationRouteResponse;
 	postReopenHandBackRetryRoute: (context: AppServerContext, params: {sessionId: string; actionId: string}, body: JsonCommandBody) => Promise<AppServerSessionMutationRouteResponse> | AppServerSessionMutationRouteResponse;
 	postSessionExecutionControlRoute: (
@@ -44,7 +48,23 @@ export type AppServerSessionMutationRouteFacades = {
 		| AppServerSessionMutationRouteResponse;
 };
 
+const archiveChangeSchema = z.object({
+	kind: z.enum(["nimbling", "conversation", "graph"]),
+	id: z.string().refine(id => id.trim().length > 0),
+	archived: z.boolean(),
+}).strict();
+
 export const sessionMutationHandlers = {
+	set_archived_item: async (context, params, request) => {
+		if (params.sessionId !== context.sessionId) return jsonResponse(404, { status: "not_found", session_id: params.sessionId });
+		let body: unknown;
+		try { body = JSON.parse(typeof request.body === "string" ? request.body : new TextDecoder().decode(request.body ?? undefined)); }
+		catch { return jsonResponse(400, { status: "invalid_request", code: "malformed_json", message: "Request body must be valid JSON." }); }
+		const change = archiveChangeSchema.safeParse(body);
+		if (!change.success)
+			return jsonResponse(400, { status: "invalid_request", code: "archive_change_invalid" });
+		return jsonResponseFromRoute(await (request.facades?.session?.postArchivedItemsRoute ?? postArchivedItemsRoute)(context, params, change.data));
+	},
 	reopen_handback: jsonCommandMutation((context, params, body, request) => (request.facades?.session?.postReopenHandBackRoute ?? postReopenHandBackRoute)(context, params, body)),
 	reopen_handback_retry: jsonCommandMutation((context, params, body, request) => (request.facades?.session?.postReopenHandBackRetryRoute ?? postReopenHandBackRetryRoute)(context, params, body)),
 	session_create: jsonCommandMutation((context, params, body, request) =>

@@ -291,7 +291,7 @@
 
 .start-sessions-table-head {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 96px 176px 124px 68px;
+	grid-template-columns: minmax(0, 1fr) 96px 176px 124px 68px 36px;
 	align-items: center;
 	gap: 12px;
 	padding: 9px 16px;
@@ -317,7 +317,7 @@
 
 .start-sessions-table .session-choice-row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 68px;
+	grid-template-columns: minmax(0, 1fr) 68px 36px;
 	align-items: center;
 	gap: 0 12px;
 	padding-right: 16px;
@@ -361,7 +361,7 @@
 }
 
 .session-choice-unopenable {
-	grid-column: 1 / -1;
+	grid-column: 1 / 3;
 	grid-template-columns: minmax(0, 1fr);
 	cursor: default;
 	opacity: 0.78;
@@ -454,6 +454,27 @@
 	font-size: 12.5px;
 	color: var(--color-muted);
 }
+
+.session-choice-row .session-delete-trigger {
+	grid-column: 3;
+	justify-self: end;
+}
+
+.session-delete-dialog,
+.session-deleted-notice {
+	border: 1px solid var(--color-line);
+	border-radius: 10px;
+	padding: 18px;
+	background: var(--color-surface, white);
+	color: var(--color-ink);
+	overflow-wrap: anywhere;
+}
+
+.session-delete-dialog { width: min(420px, 90vw); }
+.session-delete-dialog::backdrop { background: rgb(15 23 42 / 35%); }
+.session-delete-dialog h2 { margin-top: 0; font-size: 18px; }
+.session-delete-dialog > div { display: flex; justify-content: flex-end; gap: 10px; }
+.session-deleted-notice { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100; }
 
 .session-rename-trigger:hover {
 	color: var(--accent);
@@ -825,7 +846,7 @@
 	}
 
 	.start-sessions-table .session-choice-row {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr) auto auto;
 		align-items: start;
 		padding-right: 12px;
 	}
@@ -836,6 +857,7 @@
 		padding: 12px 0 12px 14px;
 	}
 
+	.session-delete-trigger,
 	.session-rename-trigger {
 		margin-top: 10px;
 	}
@@ -867,4 +889,61 @@
 		justify-content: flex-start;
 		gap: 8px 12px;
 	}
+}
+
+.storage-warning, .storage-summary, .storage-controls, .storage-dialog header, .storage-dialog footer {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+.storage-warning {
+	margin-bottom: 18px;
+	padding: 14px 18px;
+	background: color-mix(in srgb, #eda327 10%, var(--color-surface));
+	border: 1px solid color-mix(in srgb, #eda327 55%, var(--color-line));
+	border-radius: 10px;
+	font-size: 14px;
+	line-height: 1.6;
+}
+.storage-warning > button, .storage-controls select { margin-left: auto; }
+.storage-summary { color: var(--color-muted); font-size: 13px; }
+.storage-summary strong { color: var(--color-ink); }
+.storage-dialog {
+	width: min(850px, 94vw);
+	max-height: 90dvh;
+	color: var(--color-ink);
+	background: var(--color-surface);
+	border: 1px solid var(--color-line);
+	border-radius: 14px;
+	padding: 20px;
+	box-shadow: 0 16px 60px #0002;
+}
+.storage-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
+.storage-dialog::backdrop { background: rgb(15 23 42 / 40%); }
+.storage-dialog header, .storage-dialog footer { justify-content: space-between; }
+.storage-dialog h2 { font-size: 19px; margin: 0; }
+.storage-controls { gap: 6px; }
+.storage-controls [aria-pressed=true], .storage-badge {
+	background: var(--color-page);
+	border-radius: 6px;
+	padding: 4px 8px;
+}
+.storage-controls [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+.storage-items { overflow-y: auto; min-height: 90px; border-block: 1px solid var(--color-line); }
+.storage-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto 80px auto;
+	align-items: center;
+	gap: 12px;
+	font-size: 13px;
+	padding: 10px 0;
+	overflow-wrap: anywhere;
+}
+.storage-row + .storage-row { border-top: 1px solid var(--color-line); }
+.storage-row small { display: block; margin-top: 3px; color: var(--color-muted); }
+.storage-badge { font-size: 12px; }
+@media (max-width: 590px) {
+	.storage-row { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; }
+	.storage-badge { grid-row: 2; grid-column: 2; justify-self: start; }
 }

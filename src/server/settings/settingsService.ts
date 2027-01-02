@@ -569,6 +569,26 @@ export async function createSettingsService(
 		}
 	}
 
+	function providerStatus(config: Record<string, unknown>, provider: string) {
+		const prefix = `models.providers.${provider}`;
+		const authSource = getField(config, `${prefix}.auth_source`);
+		if ((authSource === "codex_chatgpt" || authSource === "claude_oauth") &&
+			getField(config, `${prefix}.local_oauth_enabled`) === false) return "not_set" as const;
+		if (authSource === "codex_chatgpt") return "codex_login" as const;
+		if (authSource === "claude_oauth") return "claude_oauth" as const;
+		const key = getField(config, `${prefix}.api_key`);
+		const env = getField(config, `${prefix}.api_key_env`);
+		if (authSource === "api_key") {
+			return typeof key === "string" && key.trim()
+				? ("configured" as const)
+				: ("not_set" as const);
+		}
+		return (typeof key === "string" && key.trim()) ||
+			(typeof env === "string" && env.trim() && readEnv(env.trim())?.trim())
+			? ("configured" as const)
+			: ("not_set" as const);
+	}
+
 	async function buildProviderCatalog(
 		config: Record<string, unknown>,
 		globalModelsRaw: unknown,
@@ -589,26 +609,17 @@ export async function createSettingsService(
 		for (const id of catalogIdentities.keys()) {
 			if (!configured.has(id)) forgetCatalog(id);
 		}
-		const providerStatus = (provider: string) => {
-			const prefix = `models.providers.${provider}`;
-			const authSource = getField(config, `${prefix}.auth_source`);
-			if (authSource === "codex_chatgpt") return "codex_login" as const;
-			if (authSource === "claude_oauth") return "claude_oauth" as const;
-			const key = getField(config, `${prefix}.api_key`);
-			const env = getField(config, `${prefix}.api_key_env`);
-			if (authSource === "api_key") {
-				return typeof key === "string" && key.trim()
-					? ("configured" as const)
-					: ("not_set" as const);
-			}
-			return (typeof key === "string" && key.trim()) ||
-				(typeof env === "string" && env.trim() && readEnv(env.trim())?.trim())
-				? ("configured" as const)
-				: ("not_set" as const);
-		};
+		const codexOff = getField(config, "models.providers.openai.local_oauth_enabled") === false;
+		const claudeAuth = getField(config, "models.providers.anthropic.auth_source");
+		const claudeOff = getField(config, "models.providers.anthropic.local_oauth_enabled") === false &&
+			(claudeAuth === "claude_oauth" || (claudeAuth === undefined && providerStatus(config, "anthropic") === "not_set"));
+		if (codexOff) forgetCatalog("openai");
+		if (claudeOff) forgetCatalog("anthropic");
 		const builtins = Promise.all([
-			fetchCodexModels(globalModelsRaw, forceRefresh),
-			fetchAnthropicModels(config, globalModelsRaw, forceRefresh),
+			codexOff
+				? { models: getField(config, "models.providers.openai.auth_source") === "codex_chatgpt" ? [] : [...OPENAI_MODEL_PRESETS], error: undefined }
+				: fetchCodexModels(globalModelsRaw, forceRefresh),
+			claudeOff ? { models: [], error: undefined } : fetchAnthropicModels(config, globalModelsRaw, forceRefresh),
 		]);
 		const gateway = async () => {
 			if (typeof gwBaseUrl === "string" && gwBaseUrl.trim()) {
@@ -676,7 +687,7 @@ export async function createSettingsService(
 			label: "OpenAI",
 			kind: "builtin",
 			protocol: "openai_responses",
-			auth_status: providerStatus("openai"),
+			auth_status: providerStatus(config, "openai"),
 			models: openaiFetched.models,
 			...(openaiFetched.error ? { error: openaiFetched.error } : {}),
 		};
@@ -685,7 +696,7 @@ export async function createSettingsService(
 			label: "Anthropic",
 			kind: "builtin",
 			protocol: "anthropic_messages",
-			auth_status: providerStatus("anthropic"),
+			auth_status: providerStatus(config, "anthropic"),
 			models: anthropicFetched.models,
 			...(anthropicFetched.error ? { error: anthropicFetched.error } : {}),
 		};
@@ -700,6 +711,19 @@ export async function createSettingsService(
 		const sweep = paths.workspaceIndexHome ? await readAttachmentSweepStatus(paths.workspaceIndexHome) : undefined;
 		const defaults = resolvedSettingsValues({});
 		const providerCatalog = await buildProviderCatalog(effective, layers.globalValue.models, forceRefresh);
+		const runtime = resolveProductModelRuntimeConfig(layers.value.models as AuthoredModelRuntimeConfig | undefined);
+		const modelNotices: string[] = [];
+		if (runtime.ok) {
+			const cfg = runtime.config;
+			const selected = new Set([cfg.defaultProviderId, ...Object.values(cfg.selections).map(s => s.providerId)]);
+			if (cfg.teammateDefault) selected.add(cfg.teammateDefault.providerId);
+			for (const id of selected) {
+				const provider = cfg.providers[id];
+				if (provider?.unavailableReason) modelNotices.push(provider.unavailableReason);
+				else if (provider?.authSource === "api_key" && !provider.apiKey)
+					modelNotices.push(`No API key is saved for ${id}. Configure a key or select another provider.`);
+			}
+		}
 		const dynamicProviderOptions = [
 			{ value: "openai", label: "OpenAI" },
 			{ value: "anthropic", label: "Anthropic" },
@@ -812,25 +836,7 @@ export async function createSettingsService(
 			}
 			if (field.key.endsWith("api_key_env") || field.type === "secret") {
 				const provider = field.key.split(".")[2];
-				const status = (config: Record<string, unknown>) => {
-					const prefix = `models.providers.${provider}`;
-					const authSource = getField(config, `${prefix}.auth_source`);
-					if (authSource === "codex_chatgpt")
-						return "codex_login" as const;
-					if (authSource === "claude_oauth")
-						return "claude_oauth" as const;
-					const key = getField(config, `${prefix}.api_key`);
-					const env = getField(config, `${prefix}.api_key_env`);
-					if (authSource === "api_key") {
-						return typeof key === "string" && key.trim()
-							? ("configured" as const)
-							: ("not_set" as const);
-					}
-					return (typeof key === "string" && key.trim()) ||
-						(typeof env === "string" && env.trim() && readEnv(env.trim())?.trim())
-						? ("configured" as const)
-						: ("not_set" as const);
-				};
+				const status = (config: Record<string, unknown>) => providerStatus(config, provider);
 				result.global_credential_status = status(globalEffective);
 				result.credential_status = status(effective);
 				result.project_inherited_credential_status = status(
@@ -877,6 +883,7 @@ export async function createSettingsService(
 				apply_supported: !!input.applyRuntime,
 			},
 			notices: [
+				...modelNotices,
 				...layers.diagnostics.map((d) => d.message),
 				...resolveMcpServers(layers.value.mcp, projectRoot).diagnostics.map((d) => d.message),
 				...(input.applyRuntime
@@ -1056,7 +1063,7 @@ export async function createSettingsService(
 				scope !== "global" &&
 				(field.key === "models.proxies" ||
 					field.key === "models.default_proxy_id" ||
-					field.key.endsWith(".proxy_id"))
+					(field.key.endsWith(".proxy_id") && !(change.reset && field.key === "models.providers.gateway.proxy_id")))
 			) {
 				throw new SettingsServiceError(400, "Model proxy settings can only be changed in Global settings.");
 			}
@@ -1203,6 +1210,7 @@ export async function createSettingsService(
 					})),
 				];
 				for (const item of checks) {
+					if (cfg.providers[item.providerId]?.authSource === "unavailable") continue;
 					const check = validateModelAndReasoningEffort({
 						providerId: item.providerId,
 						modelId: item.modelId,

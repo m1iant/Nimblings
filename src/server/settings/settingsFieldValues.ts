@@ -470,7 +470,7 @@ export function resolvedSettingsValues(
 		if (
 			getField(result, field.key) === undefined &&
 			field.default_value !== undefined &&
-			!field.key.startsWith("models.")
+			(!field.key.startsWith("models.") || field.key.endsWith(".local_oauth_enabled"))
 		)
 			setField(result, field.key, field.type === "mcp_servers" ? [] : field.default_value);
 	const resolved = resolveProductModelRuntimeConfig(
@@ -485,6 +485,10 @@ export function resolvedSettingsValues(
 		}
 		for (const [id, provider] of Object.entries(models.providers)) {
 			if (!provider) continue;
+			if (provider.authSource === "unavailable") {
+				if (id === "openai") setField(result, "models.providers.openai.auth_source", "codex_chatgpt");
+				continue;
+			}
 			for (const [key, entry] of Object.entries({
 				model_id: provider.modelId,
 				base_url: provider.baseUrl,

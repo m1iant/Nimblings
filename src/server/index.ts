@@ -1,3 +1,5 @@
+export type { ArchivedItems, ArchiveKind } from "../storage";
+export type { ArchiveChange } from "./sessions/archivedItems";
 export * from "./conversations/interruptCommandHandlers";
 export * from "./conversations/interruptRouteContracts";
 export * from "./conversations/steerCommandHandlers";
@@ -292,3 +294,4 @@ export {
 	type RemoteAuthGate,
 } from "./http/remoteAuth";
 export { createStaticWebRouteHandler } from "./http/staticWebRoutes";
+export { startNimblingsManageServer } from "./http/manageServer";

@@ -1,4 +1,5 @@
 import type {
+	ArchivedItems, ArchiveChange,
 	ElementPageRefDTO,
 	ElementTreeDTO,
 	ElementTreeNodeDTO,
@@ -39,6 +40,7 @@ type TreeItemKind =
 	| "show_more_processes";
 
 export type TreeItem = {
+	archiveAction?: ArchiveChange;
 	backgroundWork?: BackgroundWorkRowVM;
 	/** Exact caller Conversation for sidebar ownership, independent of the latest Turn. */
 	conversationId?: string;
@@ -106,9 +108,42 @@ export function buildSessionTree(
 	processes?: SessionProcessesDTO,
 	background?: SessionBackgroundViewModel,
 	activeSubgraph?: ActiveSubgraphContext | null,
+	archivedItems?: Omit<ArchivedItems, "version">,
 ): TreeItem[] {
 	if (!session || !tree || tree.status !== "ok") return [];
 	const nodes = flattenTreeNodes(tree.nodes);
+	const archived: Record<ArchiveChange["kind"], TreeItem[]> = { nimbling: [], conversation: [], graph: [] };
+	const activeConversations = new Set(tree.active_conversation_ids);
+	const membership = {
+		nimbling: new Set(archivedItems?.nimblings),
+		conversation: new Set(archivedItems?.conversations),
+		graph: new Set(archivedItems?.graphs),
+	};
+	const activeGraphs = new Set(session.active_flow_runs.filter(run => !isTerminalMarkerStatus(run.status)).map(run => run.graph_id));
+	const keepInSection = (item: TreeItem): boolean => {
+		let kind: ArchiveChange["kind"];
+		let id: string | undefined;
+		if (item.kind === "graph") {
+			kind = "graph";
+			id = item.graphId;
+			if (!id || activeGraphs.has(id) || (item.status !== "invalid" && isWorkingStatus(item.status))) return true;
+			if (item.children?.some(child => child.kind === "flow" && child.status && !isTerminalMarkerStatus(child.status))) return true;
+		} else if (item.backgroundAgent?.nimbling && item.backgroundWork?.history) {
+			kind = "nimbling";
+			const agent = item.backgroundAgent;
+			if (agent.canStop || activeConversations.has(agent.conversationId)) return true;
+			id = membership.nimbling.has(agent.conversationId) ? agent.conversationId : agent.agentSpawnId;
+		} else if (item.kind === "teammate" || item.kind === "nimbling") {
+			if (item.children?.length || isWorkingStatus(item.status)) return true;
+			kind = item.kind === "teammate" ? "conversation" : "nimbling";
+			id = item.conversationId;
+			if (!id || id === "conversation_captain" || activeConversations.has(id)) return true;
+		} else return true;
+		const hidden = membership[kind].has(id);
+		item.archiveAction = { kind, id, archived: !hidden };
+		if (hidden) archived[kind].push(item);
+		return !hidden;
+	};
 	const captainNode = nodes.find((node) => node.kind === "captain_agent");
 	const graphItems = session.graphs.map((graph) =>
 		graphItem(session, graph, nodes),
@@ -176,11 +211,11 @@ export function buildSessionTree(
 			};
 			const spawned = spawnedNimblingsForTeammate(node, item.conversationId, actorNodes);
 			return spawned.length > 0 ? { ...item, children: spawned } : item;
-		});
+		}).filter(keepInSection);
 	// Sidebar nimblings are leaf Agents the user talks to directly; they sit beside the Teammates.
 	const nimblingItems = nodes
 		.filter((node) => node.kind === "nimbling")
-		.map((node) => ({ ...agentItem(node), kind: "nimbling" as const, badge: undefined }));
+		.map((node) => ({ ...agentItem(node), kind: "nimbling" as const, badge: undefined })).filter(keepInSection);
 
 	// Teammates this Session has used come first; the rest fold into one small "+N more" line.
 	const usedTeammates = teammateItems.filter(teammateUsedInSession);
@@ -194,11 +229,19 @@ export function buildSessionTree(
 		...shown,
 		...(fold ? [{ ...group(TEAMMATES_MORE_GROUP_ID, moreLabel, unusedTeammates), more: true as const }] : []),
 	];
+	const graphs = graphItems.filter(keepInSection);
+	const backgroundGroups = backgroundTreeGroups(session, processes, background ?? buildSessionBackgroundViewModel(session, processes), keepInSection);
+	const archiveGroups = [
+		group("section:archived:nimblings", "Nimblings", archived.nimbling),
+		group("section:archived:conversations", "Conversations", archived.conversation),
+		group("section:archived:graphs", "Graphs", archived.graph),
+	].filter(section => section.children?.length);
 	return [
 		...(captainEntry ? [captainEntry] : []),
 		...(people.length > 0 ? [{ ...group(TEAMMATES_GROUP_ID, "Teammates", people), count: String(teammateItems.length + nimblingItems.length) }] : []),
-		...(graphItems.length > 0 ? [{ ...group("graphs", "Graphs", graphItems), count: String(graphItems.length) }] : []),
-		...backgroundTreeGroups(session, processes, background ?? buildSessionBackgroundViewModel(session, processes)),
+		...(graphs.length > 0 ? [{ ...group("graphs", "Graphs", graphs), count: String(graphs.length) }] : []),
+		...backgroundGroups,
+		...(archiveGroups.length ? [group("section:archived", "Archived", archiveGroups)] : []),
 	];
 }
 
@@ -590,7 +633,7 @@ function agentItem(node: ElementTreeNodeDTO): TreeItem {
 	};
 }
 
-function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcessesDTO | undefined, background: SessionBackgroundViewModel): TreeItem[] {
+function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcessesDTO | undefined, background: SessionBackgroundViewModel, keepInSection: (item: TreeItem) => boolean): TreeItem[] {
 	const toItem = (row: BackgroundWorkRowVM): TreeItem => {
 		if (row.process) return { ...processItem(row.process), backgroundWork: row };
 		if (row.agent) return { ...backgroundAgentItem(row.agent), label: row.label, backgroundWork: row };
@@ -599,7 +642,8 @@ function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcess
 	};
 	const active = background.rows.filter(row => !row.history || row.reminderCancelError);
 	const historyRows = background.rows.filter(row => row.history && !row.reminderCancelError);
-	const history = historyRows.map(toItem);
+	const history = historyRows.map(toItem).filter(keepInSection);
+	const endedShownCount = history.length;
 	const endedShown = (processes?.processes.length ?? 0) - (processes?.running_count ?? 0);
 	const remaining = Math.max(0, (processes?.ended_total ?? 0) - endedShown);
 	if (remaining > 0) {
@@ -611,7 +655,7 @@ function backgroundTreeGroups(session: SessionPageDTO, processes: SessionProcess
 		});
 	}
 	const activeCount = active.filter(row => !row.history).length;
-	const endedCount = historyRows.length + remaining;
+	const endedCount = endedShownCount + remaining;
 	return [
 		...(active.length ? [{ ...group("processes", "Background", active.map(toItem)), count: activeCount ? String(activeCount) : undefined }] : []),
 		...(history.length ? [{ ...group("processes:ended", "Ended background", history), count: String(endedCount) }] : []),
@@ -666,7 +710,7 @@ export const TEAMMATES_MORE_GROUP_ID = "section:teammates:more";
 /** Up to this many unused Teammates stay listed; more fold into "+N more". */
 const TEAMMATES_SHOWN_UNUSED = 3;
 
-const NON_WORKING_SPAWNED_STATUSES = new Set([
+const NON_WORKING_STATUSES = new Set([
 	"idle",
 	"ready",
 	"open",
@@ -675,10 +719,10 @@ const NON_WORKING_SPAWNED_STATUSES = new Set([
 	"retired",
 ]);
 
-function isActiveSpawnedNimblingStatus(status: string | undefined): boolean {
+function isWorkingStatus(status: string | undefined): boolean {
 	const normalized = (status ?? "").trim().toLowerCase();
 	if (!normalized || isTerminalMarkerStatus(normalized)) return false;
-	return !NON_WORKING_SPAWNED_STATUSES.has(normalized);
+	return !NON_WORKING_STATUSES.has(normalized);
 }
 
 function isSpawnedNimblingNode(node: ElementTreeNodeDTO): boolean {
@@ -702,7 +746,7 @@ function spawnedNimblingItems(nodes: readonly ElementTreeNodeDTO[]): TreeItem[] 
 		}))
 		.filter(
 			({ node, nested }) =>
-				isActiveSpawnedNimblingStatus(node.status) || nested.length > 0,
+				isWorkingStatus(node.status) || nested.length > 0,
 		);
 	const untitledCount = active.filter(
 		({ node }) => !hasCustomSpawnedNimblingTitle(node.label.trim()),

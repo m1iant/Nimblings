@@ -1,5 +1,5 @@
-import { GRAPH_TEMPLATE_LIST_SCHEMA, GRAPH_TEMPLATE_GET_SCHEMA, GRAPH_TEMPLATE_SAVE_SCHEMA } from "../graphTemplates";
-import { GRAPH_TEMPLATE_LIST_TOOL_DESCRIPTION, GRAPH_TEMPLATE_GET_TOOL_DESCRIPTION, GRAPH_TEMPLATE_SAVE_TOOL_DESCRIPTION } from "../prompts";
+import { GRAPH_TEMPLATE_LIST_SCHEMA, GRAPH_TEMPLATE_GET_SCHEMA, GRAPH_TEMPLATE_SAVE_SCHEMA, GRAPH_TEMPLATE_DELETE_SCHEMA } from "../graphTemplates";
+import { GRAPH_TEMPLATE_LIST_TOOL_DESCRIPTION, GRAPH_TEMPLATE_GET_TOOL_DESCRIPTION, GRAPH_TEMPLATE_SAVE_TOOL_DESCRIPTION, GRAPH_TEMPLATE_UPDATE_TOOL_DESCRIPTION, GRAPH_TEMPLATE_DELETE_TOOL_DESCRIPTION } from "../prompts";
 import { graphReadOptionProperties } from "../graph";
 import { GraphSourceCreateArgsJsonSchema, GraphSourceUpdateArgsJsonSchema } from "../graph";
 import {
@@ -21,6 +21,8 @@ import type {
 export const CAPTAIN_GRAPH_TEMPLATE_LIST_TOOL_ID = "tool:graph.template.list";
 export const CAPTAIN_GRAPH_TEMPLATE_GET_TOOL_ID = "tool:graph.template.get";
 export const CAPTAIN_GRAPH_TEMPLATE_SAVE_TOOL_ID = "tool:graph.template.save";
+export const CAPTAIN_GRAPH_TEMPLATE_UPDATE_TOOL_ID = "tool:graph.template.update";
+export const CAPTAIN_GRAPH_TEMPLATE_DELETE_TOOL_ID = "tool:graph.template.delete";
 export const CAPTAIN_GRAPH_LIST_TOOL_ID = "tool:graph.list";
 export const CAPTAIN_GRAPH_INSPECT_TOOL_ID = "tool:graph.inspect";
 export const CAPTAIN_GRAPH_CREATE_TOOL_ID = "tool:graph.create";
@@ -32,6 +34,8 @@ export type CaptainGraphAction =
 	| "template.list"
 	| "template.get"
 	| "template.save"
+	| "template.update"
+	| "template.delete"
 	| "list"
 	| "inspect"
 	| "create"
@@ -66,6 +70,10 @@ export const CAPTAIN_GRAPH_MODEL_TOOL_SPECS: readonly ModelToolSpec[] = [
 		input_schema: GRAPH_TEMPLATE_GET_SCHEMA, kind: "framework", mutating: false, source: { component: "framework", ref: "captain_agent" } },
 	{ id: CAPTAIN_GRAPH_TEMPLATE_SAVE_TOOL_ID, display_name: "Save Graph template", description: GRAPH_TEMPLATE_SAVE_TOOL_DESCRIPTION,
 		input_schema: GRAPH_TEMPLATE_SAVE_SCHEMA, kind: "framework", mutating: true, source: { component: "framework", ref: "captain_agent" } },
+	{ id: CAPTAIN_GRAPH_TEMPLATE_UPDATE_TOOL_ID, display_name: "Update Graph template", description: GRAPH_TEMPLATE_UPDATE_TOOL_DESCRIPTION,
+		input_schema: GRAPH_TEMPLATE_SAVE_SCHEMA, kind: "framework", mutating: true, source: { component: "framework", ref: "captain_agent" } },
+	{ id: CAPTAIN_GRAPH_TEMPLATE_DELETE_TOOL_ID, display_name: "Delete Graph template", description: GRAPH_TEMPLATE_DELETE_TOOL_DESCRIPTION,
+		input_schema: GRAPH_TEMPLATE_DELETE_SCHEMA, kind: "framework", mutating: true, source: { component: "framework", ref: "captain_agent" } },
   {
     id: CAPTAIN_FLOW_RUN_TOOL_ID,
     display_name: "Run Graph",
@@ -144,6 +152,8 @@ export function captainGraphAction(
 	if (toolId === CAPTAIN_GRAPH_TEMPLATE_LIST_TOOL_ID) return "template.list";
 	if (toolId === CAPTAIN_GRAPH_TEMPLATE_GET_TOOL_ID) return "template.get";
 	if (toolId === CAPTAIN_GRAPH_TEMPLATE_SAVE_TOOL_ID) return "template.save";
+	if (toolId === CAPTAIN_GRAPH_TEMPLATE_UPDATE_TOOL_ID) return "template.update";
+	if (toolId === CAPTAIN_GRAPH_TEMPLATE_DELETE_TOOL_ID) return "template.delete";
 	if (toolId === CAPTAIN_GRAPH_LIST_TOOL_ID) return "list";
 	if (toolId === CAPTAIN_GRAPH_INSPECT_TOOL_ID) return "inspect";
 	if (toolId === CAPTAIN_GRAPH_CREATE_TOOL_ID) return "create";

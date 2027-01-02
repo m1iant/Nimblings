@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { trashPaths } from "../trashPaths";
 import {
 	closeSync,
 	existsSync,
@@ -144,7 +143,7 @@ export function createDraftSessionAdmission(
 			if (!existsSync(session.db_path) && existsSync(candidate)) {
 				const accepted = readAcceptedCandidate(session, candidate);
 				if (accepted) publish(session, candidate);
-				else trashCandidate(session);
+				else removeDraftCandidate(session);
 			}
 			if (existsSync(session.db_path)) {
 				if (existsSync(candidate)) {
@@ -266,7 +265,7 @@ export function createDraftSessionAdmission(
 			privateDb.close();
 			// A post-commit hook failure still owns durable accepted input.
 			if (!readAcceptedCandidate(session, candidate))
-				trashCandidate(session);
+				removeDraftCandidate(session);
 			if (error instanceof RejectedPreparation)
 				return { result: error.result, published: false };
 			throw error;
@@ -516,15 +515,17 @@ function openPublished(
 		throw error;
 	}
 }
-function trashCandidate(session: SessionDbRef): void {
+function removeDraftCandidate(session: SessionDbRef, published = false): void {
 	const directory = dirname(candidatePath(session));
 	if (!existsSync(directory)) return;
+	if (!lstatSync(dirname(directory)).isDirectory() || !lstatSync(directory).isDirectory()) throw new Error("Unsafe draft candidate directory.");
 	const renamed = `${directory}-${randomUUID()}`;
 	renameSync(directory, renamed);
 	try {
-		trashPaths([renamed]);
+		if (published) removePublishedDraftDir(session, renamed);
+		else rmSync(renamed, { recursive: true, force: true });
 	} catch (error) {
-		// Preserve the known recovery path if Trash could not remove the alias.
+		// Preserve the known recovery path if removal failed.
 		try {
 			renameSync(renamed, directory);
 		} catch (restoreError) {
@@ -551,36 +552,16 @@ function removePublishedDraftDir(
 	}
 	rmSync(directory, { recursive: true, force: true });
 }
-function removePublishedCandidate(session: SessionDbRef): void {
-	const directory = dirname(candidatePath(session));
-	if (!existsSync(directory)) return;
-	const renamed = `${directory}-${randomUUID()}`;
-	renameSync(directory, renamed);
-	try {
-		removePublishedDraftDir(session, renamed);
-	} catch (error) {
-		// Preserve the known recovery path if removal could not clean the alias.
-		try {
-			renameSync(renamed, directory);
-		} catch (restoreError) {
-			throw new AggregateError(
-				[error, restoreError],
-				"Could not restore the draft candidate directory.",
-			);
-		}
-		throw error;
-	}
-}
 function cleanupPublishedCandidate(session: SessionDbRef): void {
 	try {
-		removePublishedCandidate(session);
+		removeDraftCandidate(session, true);
 	} catch {
 		console.error("[nimblings] Failed to clean published draft candidate");
 	}
 }
 function cleanupRenamedPublishedCandidates(session: SessionDbRef): void {
 	const directory = dirname(dirname(candidatePath(session)));
-	if (!existsSync(directory)) return;
+	if (!existsSync(directory) || !lstatSync(directory).isDirectory()) return;
 	try {
 		const published = statSync(session.db_path);
 		const prefix = `${session.session_id}-`;
@@ -701,7 +682,7 @@ function writeFence(
 	fsyncDirectory(dirname(dirname(path)));
 	fsyncDirectory(dirname(session.db_path));
 	try {
-		trashPaths([pending]);
+		rmSync(pending, { force: true });
 	} catch (error) {
 		console.error(
 			"[nimblings] Failed to clean published draft cancellation fence temporary file",

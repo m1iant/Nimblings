@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
-import { spawn } from "node:child_process";
+import { openProductBrowser } from "./browser";
+export { openProductBrowser, browserOpenCommand } from "./browser";
 import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -311,38 +312,6 @@ async function startSinglePortProduct(
 			return closePromise;
 		},
 	};
-}
-
-export async function openProductBrowser(url: string): Promise<void> {
-	const command = browserOpenCommand(url, process.platform);
-	await new Promise<void>((resolvePromise, rejectPromise) => {
-		const child = spawn(command.executable, command.args, {
-			detached: true,
-			stdio: "ignore",
-		});
-		child.once("error", rejectPromise);
-		child.once("spawn", () => {
-			child.unref();
-			resolvePromise();
-		});
-	});
-}
-
-export function browserOpenCommand(
-	url: string,
-	platform: NodeJS.Platform,
-): { executable: string; args: string[] } {
-	switch (platform) {
-		case "darwin":
-			return { executable: "/usr/bin/open", args: [url] };
-		case "win32":
-			return {
-				executable: "rundll32.exe",
-				args: ["url.dll,FileProtocolHandler", url],
-			};
-		default:
-			return { executable: "xdg-open", args: [url] };
-	}
 }
 
 function requireArgumentValue(

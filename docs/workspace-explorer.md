@@ -3,7 +3,7 @@
 This document describes the architecture, browsing and preview model, editing and file operations, resumable chunked upload system, known limits, and relationship to chat attachments for Nimblings' built-in standalone Workspace Explorer (`/ui?files=1`).
 
 Related documents:
-- Session attachment storage, TTL cleanup, and tool contracts: [Attachments design](attachments.md).
+- Session attachment storage, manual deletion, and tool contracts: [Attachments design](attachments.md).
 - Chat multimodal input and model capability boundaries: [Multimodal input design](multimodal-input-design.md).
 
 ---
@@ -12,8 +12,12 @@ Related documents:
 
 Workspace Explorer is a lightweight browser-based project file manager (a compact file sidebar, preview/editor pane, and upload panel) served at `/ui?files=1` (with direct file links at `/ui?files=1&file=<path>`). Users switch between Explorer and chat (`/ui?session=<sid>`) via the top navigation links.
 
+**Confirmed deletions are permanent and irreversible.** Nimblings has no Trash or Recycle Bin. This applies to Explorer files and folders, Sessions, chat attachments and other artifacts, Graph Templates, and Workspace data deleted with `nimblings manage`.
+
+Single and batch deletion accept an omitted or true `permanent` flag. A legacy request with `permanent: false` returns HTTP 400 (`trash_unsupported`). Successful deletions remove completed uploads for the deleted paths and their descendants.
+
 Core capabilities:
-- **Directory tree browsing**: Large-directory pagination, expand-and-reveal navigation, multi-select batch operations, and context menus (new file/folder, rename, copy, cut/paste, download, and move to Trash / delete).
+- **Directory tree browsing**: Large-directory pagination, expand-and-reveal navigation, multi-select batch operations, and context menus (new file/folder, rename, copy, cut/paste, download, and permanent deletion).
 - **Fast search**: Filename search (`search-files`) and full-text search (`search-text`) with case sensitivity, whole-word matching, RE2 regular expressions, include/exclude globs, `.gitignore`/`.ignore`/`.rgignore` filtering, and jump-to-line preview.
 - **Online preview and lightweight editing**: Syntax-highlighted text preview, image preview, UTF-8 text editing, and optimistic-concurrency conflict protection (overwrite save, save as copy, or recreate).
 - **Resumable chunked & folder ZIP uploads**: Single-file, multi-file, and directory (`webkitdirectory` / drag-and-drop) uploads, pause/resume, reload-safe prefix-digest resume, slow-network inactivity timeout & adaptive sub-chunking, collision handling (auto-rename or replace), and streaming ZIP archive downloads for folders or multi-select batches.
@@ -28,7 +32,7 @@ Core capabilities:
 |---|---|
 | `workspacePathPolicy.ts` | Core path security policy: `realpath` root anchoring, path traversal and control-character rejection, symlink blocking, blocking `$NIMBLINGS_HOME` and `<project>/.nimblings/tmp/file-uploads`, blocking active SQLite files (including `-wal`/`-shm`/`-journal`) and their hard-link aliases, per-directory write serialization (`serializeDirectories`), and optimistic version tokens (`fileVersion`: `dev:ino:size:mtimeMs:ctimeMs`). |
 | `workspaceExplorerRoutes.ts` | Explorer HTTP route dispatch and same-origin enforcement (`Host` allowlist, `Sec-Fetch-Site: same-origin`, `X-Nimblings-Explorer: 1`, and `Origin` validation for non-GET requests; downloads use 60-second single-use tickets). |
-| `workspaceExplorerOps.ts` | Move, copy, single delete (on macOS moves to `~/.Trash` by default, returning `409 trash_unavailable` to require permanent-delete confirmation when Trash is unavailable), and batch delete (`batch-delete`). |
+| `workspaceExplorerOps.ts` | Move, copy, single delete and batch delete (`batch-delete`). |
 | `workspaceExplorerEdit.ts` | Safe UTF-8 text saves (temp file + `fsync` + `rename` / `link`) with pre-write and post-write `expected_version` checks, returning current disk content on conflict for frontend diffing. |
 | `workspaceExplorerSearch.ts` | Filename and full-text search using `RE2JS` to prevent regex backtracking DoS, with automatic `AbortController` cancellation when clients disconnect. |
 | `workspaceUploadManager.ts` | Resumable chunked upload engine (init, `PATCH` offset append, `HEAD` status and prefix SHA-256 verification, `POST .../complete` atomic publish, `DELETE` cancel, and periodic cleanup). |
@@ -106,7 +110,9 @@ Project uploads use `/workspace/explorer/uploads` from the Files page. Session f
 |---|---|---|
 | **Primary goal** | Manage project assets directly | Show screenshots/files/folders to the AI in chat without cluttering the project |
 | **Storage location** | `<projectRoot>/...` | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` |
-| **Protocol and size policy** | 4 MiB chunks, resumable, up to 2 GiB quota | Direct small-image upload / streaming chunked upload for generic files and folders; large files (`size >= 50 MiB` and `now - mtime >= ttl`, 7 days default) cleaned on startup |
+| **Protocol and size policy** | 4 MiB chunks, resumable, up to 2 GiB quota | Direct small-image upload / streaming chunked upload for generic files and folders |
 | **Name collision handling** | Full interactive resolution (Auto-rename / Replace / version lock) | Every attachment gets a unique `artifact_id`; collisions never occur |
 | **How AI sees it** | User mentions the path; AI uses `file.read` / `search.grep` / `shell.exec` | Wire layer injects `[Attachment id=...]`; AI uses `attachment.*` / `image.read` / `file.read` |
 | **Interaction with queue editing** | Writes directly to project disk, independent of the message queue | Draft attachments enter the pending queue (`queue.item.edit` can retain, add, or remove parts) and stay hidden from running Turns until delivered |
+
+Nimblings keeps Session attachments until you delete them. Startup never removes published attachments. The Workspace start page shows a reminder when any artifact is older than 20 days or when `2 × total artifact size > free disk space`. Review and delete files in **Workspace Storage Manager**, **Files**, or `nimblings manage`.

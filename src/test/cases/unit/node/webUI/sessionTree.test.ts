@@ -1167,3 +1167,35 @@ describe("spawned Nimbling sidebar visibility and naming", () => {
 		expect(emptyTarget?.children?.filter((c) => c.kind === "graph_variable")).toEqual([]);
 	});
 });
+
+it("moves idle entries into a single browsable archive and restores their original sections", () => {
+	const graph = graphSummary({ graph_id: "g", name: "Plan", selected_graph_version_id: "v" });
+	const tree = elementTree([
+		node({ element_id: "teammate:t", kind: "teammate", label: "Reader", status: "completed",
+			related_refs: [{ kind: "conversation", session_id: "session_test", conversation_id: "c" }] }),
+		node({ element_id: "actor:n", kind: "nimbling", label: "Scout", status: "idle",
+			page_ref: { element_id: "conversation:n", page_kind: "conversation", target_ref: { kind: "conversation", session_id: "session_test", conversation_id: "n" } } }),
+	]);
+	const processes = { ...processesDTO([], 0, 0), agents: [agent("old", { state: "completed", can_stop: false })] };
+	const archived = { nimblings: ["n", "spawn_old"], conversations: ["c"], graphs: ["g"] };
+	const items = buildSessionTree(sessionPage([graph]), tree, processes, undefined, undefined, archived);
+	expect(items.map(item => item.id)).toEqual(["section:archived"]);
+	const groups = items[0]!.children!;
+	expect(groups.map(group => group.id)).toEqual(["section:archived:nimblings", "section:archived:conversations", "section:archived:graphs"]);
+	expect(groups.map(group => group.children!.map(item => item.id))).toEqual([["actor:n", "agent_spawn:spawn_old"], ["teammate:t"], ["graph:g"]]);
+	expect(groups.flatMap(group => group.children!).every(item => item.archiveAction?.archived === false)).toBe(true);
+	const opened: WebTab[] = [];
+	for (const group of [groups[0]!, groups[2]!]) openTreeItem(group.children![0]!, tab => opened.push(tab), () => {});
+	expect(opened).toMatchObject([{ conversationId: "n" }, { graphId: "g" }]);
+	const restored = buildSessionTree(sessionPage([graph]), tree, processes, undefined, undefined, { nimblings: [], conversations: [], graphs: [] });
+	expect(restored).toEqual(buildSessionTree(sessionPage([graph]), tree, processes));
+	expect(restored.map(item => item.id)).toEqual(["section:teammates", "graphs", "processes:ended"]);
+	const queued = buildSessionTree(sessionPage([]), { ...tree, active_conversation_ids: ["c"] }, undefined, undefined, undefined, archived);
+	expect(queued[0]?.children?.[0]?.id).toBe("teammate:t");
+	expect(queued[0]?.children?.[0]?.archiveAction).toBeUndefined();
+	expect(queued[1]?.children?.map(group => group.id)).toEqual(["section:archived:nimblings"]);
+	const active = sessionPage([graph], [{ graph_id: "g", graph_version_id: "v", flow_run_id: "f", status: "running" }]);
+	const running = buildSessionTree(active, elementTree([]), { ...processes, agents: [agent("old", {})] }, undefined, undefined, archived);
+	expect(running.map(item => item.id)).toEqual(["graphs", "processes"]);
+	expect(running.every(group => !group.children![0]!.archiveAction)).toBe(true);
+});

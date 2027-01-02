@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readSessionPage, createInMemoryServerPushBus, type AppServerContext } from "../../../../../server";
 import { checkCaptainReminders, disposeCaptainReminderWatch } from "../../../../../server/runtime/reminderWatch";
+import { postArchivedItemsRoute } from "../../../../../server/sessions/archivedItems";
 import { readSessionBackgroundAgents } from "../../../../../server/sessions/sessionBackgroundAgents";
 import { applyQueuedCommand, submitCommand, markFlowRunRunning, createFlowRun, createGraphWithSnapshot, spawnAgentChild, submitSessionStop, cancelAgentSpawnNotifyChild, readCaptainFlowRunWatchSync, startTurn } from "../../../../../storage";
 import { createGraphFixtureBuilder, graphSnapshotDocument } from "../../../../support";
@@ -69,6 +70,13 @@ describe("Session background read supplies shared page metadata", () => {
 		const agents = await readSessionBackgroundAgents(context);
 		expect(agents).toHaveLength(21);
 		expect(agents[0]).toMatchObject({ agent_spawn_id: oldest.agentSpawnId, can_stop: true, unsettled_process_refs: [shell.processRef] });
+		const change = { kind: "nimbling", id: oldest.agentSpawnId, archived: true } as const;
+		expect(postArchivedItemsRoute(context, context, change).http_status).toBe(409);
+		const settled = { ...context, shellProcessController: undefined };
+		expect(postArchivedItemsRoute(settled, settled, change).http_status).toBe(200);
+		expect(await readSessionBackgroundAgents(settled)).toContainEqual(expect.objectContaining({ agent_spawn_id: oldest.agentSpawnId, can_stop: false }));
+		expect(postArchivedItemsRoute(settled, settled, { ...change, archived: false }).http_status).toBe(200);
+		expect(await readSessionBackgroundAgents(settled)).toHaveLength(20);
 	});
 	it("labels a real failed-Flow restart separately from a user Run", async () => {
 		const world = await openIdleWorld();

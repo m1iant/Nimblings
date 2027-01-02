@@ -75,6 +75,13 @@ export class ConversationInputStore {
 			this.acceptedSessions.set((ids) => [...ids, job.sessionId]);
 		return true;
 	}
+	forgetSession(id: string) {
+		this.pendingSends.forgetSession(id);
+		this.acceptedSessions.set(ids => ids.filter(candidate => candidate !== id));
+		this.acceptedInputs.set(inputs => inputs.filter(input => input.job.sessionId !== id));
+		const prefix = "[" + JSON.stringify(id) + ",";
+		for (const key of this.cells.keys()) if (key.startsWith(prefix)) this.cells.delete(key);
+	}
 	private cells = new Map<string, object>();
 	cell<T>(key: string, initial: () => T): ConversationInputCell<T> {
 		let cell = this.cells.get(key) as ConversationInputCell<T> | undefined;

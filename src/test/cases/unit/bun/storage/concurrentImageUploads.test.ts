@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import zlib from "node:zlib";
-import { stageInputImageUpload } from "../../../../../storage/commands/inputUploadStaging";
+import { discardUnpinnedImage, stageInputImageUpload } from "../../../../../storage/commands/inputUploadStaging";
 import type { SessionDbRef } from "../../../../../storage/types";
 
 function makePng(width: number, height: number): Uint8Array {
@@ -53,6 +53,18 @@ afterEach(() => {
 });
 
 describe("Concurrent image upload capacity", () => {
+	it("cancels a POST while the request body is still arriving", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "nimblings-upload-"));
+		dirs.push(dir);
+		const db = { session_id: "draft", project_root: dir, db_path: join(dir, "draft.sqlite") };
+		async function* body() {
+			yield makePng(2, 2);
+			expect(discardUnpinnedImage(db, "before_publish")).toBe(true);
+		}
+		await expect(stageInputImageUpload(db, body(), { cancelToken: "before_publish" }))
+			.rejects.toMatchObject({ code: "upload_cancelled" });
+	});
+
 	it("admits 6 concurrent small PNG uploads (~2.4 MiB total) without false INPUT_UPLOAD_CAPACITY", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "nimblings-upload-"));
 		dirs.push(dir);

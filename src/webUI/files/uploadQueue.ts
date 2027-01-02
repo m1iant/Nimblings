@@ -354,8 +354,9 @@ export function createUploadQueue(
 			update(task, "cancelling");
 			void pump();
 		},
-		clearCompleted() {
-			const next = tasks.filter(item => item.state !== "completed");
+		clearCompleted(paths?: string[]) {
+			const next = tasks.filter(item => item.state !== "completed" ||
+				(paths && !paths.some(path => item.result?.path === path || item.result?.path.startsWith(path + "/"))));
 			if (next.length === tasks.length) return;
 			tasks = next;
 			persist();

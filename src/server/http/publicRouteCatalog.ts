@@ -32,6 +32,7 @@ export const APP_SERVER_HTTP_READ_ROUTE_CATALOG = [
 	readRoute("queue_page", ["sessions", param("sessionId"), "queue"], `${sampleSession()}/queue?queue_scope=conversation:conversation_captain`),
 	readRoute("queue_edit", ["sessions", param("sessionId"), "queue", "items", param("commandId"), "edit"], `${sampleSession()}/queue/items/command_1/edit?queue_scope=conversation:conversation_captain&expected_snapshot_event_seq=4`),
 	readRoute("session_list", ["sessions"], "/sessions"),
+	readRoute("archived_items", ["sessions", param("sessionId"), "archived-items"], `${sampleSession()}/archived-items`),
 	readRoute("session_page", ["sessions", param("sessionId")], sampleSession()),
 	readRoute(
 		"element_tree",
@@ -268,6 +269,12 @@ export const APP_SERVER_HTTP_BINARY_ROUTE_CATALOG = [
 		samplePath: `${sampleSession()}/input-images`,
 	} as const,
 	{
+		surface: "binary", route: "input_image_discard", methods: ["DELETE"],
+		methodError: { kind: "scoped", scope: "mutation" }, maxBodyBytes: 0,
+		pattern: ["sessions", param("sessionId"), "input-images", param("uploadToken")],
+		samplePath: sampleSession() + "/input-images/upload_1",
+	} as const,
+	{
 		surface: "binary", route: "input_upload_init", methods: ["POST"],
 		methodError: { kind: "scoped", scope: "mutation" }, maxBodyBytes: 4096,
 		pattern: ["sessions", param("sessionId"), "input-uploads"],
@@ -375,6 +382,7 @@ export const APP_SERVER_HTTP_SESSION_MUTATION_ROUTE_CATALOG = mutationDomain("se
 	mutationRoute("reopen_handback", "POST", ["sessions", param("sessionId"), "reopen-reports", "hand-back"], `${sampleSession()}/reopen-reports/hand-back`),
 	mutationRoute("reopen_handback_retry", "POST", ["sessions", param("sessionId"), "reopen-reports", "hand-back", param("actionId"), "retry"], `${sampleSession()}/reopen-reports/hand-back/action_1/retry`),
 	mutationRoute("session_create", "POST", ["sessions"], "/sessions"),
+	mutationRoute("set_archived_item", "POST", ["sessions", param("sessionId"), "archived-items"], `${sampleSession()}/archived-items`),
 	mutationRoute("session_pause", "POST", ["sessions", param("sessionId"), "pause"], `${sampleSession()}/pause`),
 	mutationRoute("session_continue", "POST", ["sessions", param("sessionId"), "continue"], `${sampleSession()}/continue`),
 	mutationRoute("session_stop", "POST", ["sessions", param("sessionId"), "stop"], `${sampleSession()}/stop`),
@@ -643,6 +651,10 @@ export const APP_SERVER_HTTP_WORKSPACE_ROUTE_CATALOG: readonly AppServerHttpRout
 	mutationRoute("workspace_teammate_update", "PATCH", ["workspace", "teammates", param("teammateId", { except: ["refresh"] })], "/workspace/teammates/teammate_1"),
 	mutationRoute("workspace_teammate_delete", "DELETE", ["workspace", "teammates", param("teammateId", { except: ["refresh"] })], "/workspace/teammates/teammate_1"),
 	mutationRoute("workspace_teammates_refresh", "POST", ["workspace", "teammates", "refresh"], "/workspace/teammates/refresh"),
+	readRoute("workspace_storage", ["workspace", "storage"], "/workspace/storage"),
+	mutationRoute("workspace_storage_delete", "POST", ["workspace", "storage", "delete"], "/workspace/storage/delete"),
+	mutationRoute("artifact_delete", "DELETE", ["sessions", param("sessionId"), "artifacts", param("artifactId")], `${sampleSession()}/artifacts/artifact_1`),
+	mutationRoute("session_delete", "DELETE", ["sessions", param("sessionId")], sampleSession()),
 	mutationRoute("session_rename", "POST", ["sessions", param("sessionId"), "rename"], `${sampleSession()}/rename`),
 ] satisfies readonly AppServerHttpRouteDescriptor[];
 

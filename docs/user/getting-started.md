@@ -2,7 +2,7 @@
 
 You need a project folder, access to a model provider, and a native build of
 [Bun](https://bun.sh) 1.3.5 or later. Install ripgrep (`rg`) on your PATH so
-agents can search files. On Linux, install `trash-cli` for Session and upload cleanup.
+agents can search files.
 
 ## Install and start
 

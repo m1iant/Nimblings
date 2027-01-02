@@ -17,7 +17,7 @@ For **Session attachments**, physical storage is strictly divided into 3 stages:
 | Stage | Trigger | Physical storage path | Stored format | Lifecycle and cleanup |
 |---|---|---|---|---|
 | **1. Draft Staging** | File selected, dragged, or pasted **before clicking Send** | `~/.nimblings/workspaces/<ws_id>/input-uploads/<session_scope>/upload_<hex>.stage` (and `.stage.json`) | **Raw binary bytes** (never base64-encoded) | **Temporary**: deleted immediately after clicking Send and atomic promotion; unsent drafts expire automatically (default TTL 2 hours, bounded by per-Session staging quotas) |
-| **2. Session Artifact** | User clicks Send; message is accepted and persisted by the server | `~/.nimblings/workspaces/<ws_id>/artifacts/<session_id>/<shard>/<artifact_id>.artifact` | **Raw binary bytes** (`storage_kind = "file"` enforced; never stored as a SQLite blob) | Small files persist with the Session (reclaimed when the Session is deleted); **large files (default >= 50 MiB) expire automatically after a configurable TTL (default 7 days)** |
+| **2. Session Artifact** | User clicks Send; message is accepted and persisted by the server | `~/.nimblings/workspaces/<ws_id>/artifacts/<session_id>/<shard>/<artifact_id>.artifact` | **Raw binary bytes** (`storage_kind = "file"` enforced; never stored as a SQLite blob) | Kept until manually deleted or the Session is deleted |
 | **3. Execution Scratch Copy** | AI needs to process an attachment with `shell.exec` / `search.grep` / Python / `ffmpeg` and exports it to `@scratch/` | Dedicated temporary directory for the current Turn or NodeRun (`$NIMBLINGS_SCRATCH_DIR`) | Independent verbatim copy with its real file extension | **Temporary**: automatically deleted by `ScratchDirectoryManager` after the Turn or NodeRun finishes (and background processes exit) |
 
 ### Why Store Files This Way?
@@ -29,50 +29,41 @@ For **Session attachments**, physical storage is strictly divided into 3 stages:
 
 ### Session Upload and Download Protocol
 
-All paths below are relative to `/sessions/:sessionId`. Draft and open Sessions share the same upload protocol, and upload tokens are valid only for submitting conversation input.
+All paths below are relative to `/sessions/:sessionId`. Draft and open Sessions share the same upload protocol, and cancellation tokens cannot be used to submit conversation input.
 
 | Method | Path | Behavior |
 |---|---|---|
 | POST | `/input-images` | Uploads PNG, JPEG, or WebP. Optional URI-encoded `X-Input-Filename` preserves the original filename; invalid encoding returns `400` |
+| DELETE | `/input-images/:token` | Cancel by client token or release an unpinned image by its upload token |
 | POST | `/input-uploads` | Idempotently initializes an upload with `client_upload_id`, `filename`, `size_bytes`, and optional `mime`; returns `upload_id`, `offset`, and `chunk_bytes` |
 | HEAD / GET | `/input-uploads/:uploadId` | Returns `Upload-Offset`, `Upload-Length`, and `Upload-State`; with `?digest=1`, returns the chunk-chained prefix SHA-256 (`Upload-Digest`) shared with Explorer for cross-reload resume verification |
 | PATCH | `/input-uploads/:uploadId` | Appends up to 4 MiB at `Upload-Offset`; offset mismatch returns `409` and can be resynchronized via `HEAD` |
 | POST | `/input-uploads/:uploadId/complete` | Verifies length and computes SHA-256, promotes `.part` to `.stage`, and returns the submission receipt; safe to retry idempotently |
 | DELETE | `/input-uploads/:uploadId` | Cancels an incomplete upload or releases an unconsumed generic file stage; returns `409` while held by an in-flight submission |
 | GET / HEAD | `/artifacts/:artifactId/content` | Supports `Range`. `HEAD` probes metadata and file presence only; full `GET` verifies SHA-256 asynchronously in chunks outside short SQLite transactions before streaming (up to 4 concurrent verifications). Published artifacts with missing bytes return `410`; attachments and images use `private, no-store` |
-| GET | `/messages/:itemId/attachments.zip` | Streams all linked files and images on a message as a single STORE ZIP archive (O(1) open file descriptors; returns `404`/`410` for missing/expired artifacts and `500` on content mismatch) |
+| GET | `/messages/:itemId/attachments.zip` | Streams all linked files and images on a message as a single STORE ZIP archive (O(1) open file descriptors; returns `404`/`410` for missing or deleted artifacts and `500` on content mismatch) |
 
-For generic files (including folders streamed client-side as `<folder>.zip` archives), the server allows up to 8 concurrent uploads per Session, while the browser schedules up to 3 concurrent uploads per scope and 4 concurrent uploads across all pools in a single tab (sharing transient-error retry, inactivity timeout, and adaptive sub-chunking with Explorer), with a combined cap of 64 items and 2 GiB across in-progress and staged files. Direct user attachment submission is allowed in Captain and Teammate conversations and rejected in Nimbling conversations (`nimbling_attachments_unsupported`), while Nimblings can still inspect published Session attachments via allowed tools. Both `.part` and `.stage` files are cleaned up automatically by a shared directory-level TTL timer. Cross-reload resume uses a random `client_upload_id`, a head/middle/tail 64 KiB fast-fingerprint candidate match, and parallel client/server verification of chunk-chained prefix digests, sharing the underlying transfer and digest modules with Explorer. Clicking to download a historical file card performs a lightweight `HEAD` probe first and degrades the card in place if the file has expired (`404`/`410`). Images are budgeted separately at up to 20 staged images and 100 MiB.
+For generic files (including folders streamed client-side as `<folder>.zip` archives), the server allows up to 8 concurrent uploads per Session, while the browser schedules up to 3 concurrent uploads per scope and 4 concurrent uploads across all pools in a single tab (sharing transient-error retry, inactivity timeout, and adaptive sub-chunking with Explorer), with a combined cap of 64 items and 2 GiB across in-progress and staged files. Direct user attachment submission is allowed in Captain and Teammate conversations and rejected in Nimbling conversations (`nimbling_attachments_unsupported`), while Nimblings can still inspect published Session attachments via allowed tools. Both `.part` and `.stage` files are cleaned up automatically by a shared directory-level TTL timer. Cross-reload resume uses a random `client_upload_id`, a head/middle/tail 64 KiB fast-fingerprint candidate match, and parallel client/server verification of chunk-chained prefix digests, sharing the underlying transfer and digest modules with Explorer. Clicking to download a historical file card performs a lightweight `HEAD` probe first and degrades the card in place if the file is unavailable (`404`/`410`). Images are budgeted separately at up to 20 staged images and 100 MiB.
 
 ---
 
-## 2. Disk Space Governance and Large-File Automatic Cleanup
+## 2. Storage reminders and manual deletion
 
-To prevent large files (videos, large PDFs, archives, binaries, etc.) from filling the user's disk over time, Nimblings combines **no duplicate copies for direct project uploads** with **configurable expiration for large Session attachments**:
+Nimblings keeps Session attachments until you delete them. Startup never removes published attachments. The Workspace start page shows a reminder when any artifact is older than 20 days or when `2 × total artifact size > free disk space`. Review and delete files in **Workspace Storage Manager**, **Files**, or `nimblings manage`.
 
-### 2.1 Global Settings (`Settings -> Attachments`)
+**Confirmed deletions are permanent and irreversible.** Nimblings has no Trash or Recycle Bin. This applies to Explorer files and folders, Sessions, chat attachments and other artifacts, Graph Templates, and Workspace data deleted with `nimblings manage`.
 
-- `attachments.large_file_threshold_mb`: integer in `1-10240`, unit MiB, default `50`.
-- `attachments.large_file_retention_days`: integer in `1-365`, unit days, default `7`.
-- Tests can override the byte threshold and retention duration with positive-integer environment variables `NIMBLINGS_LARGE_ATTACHMENT_THRESHOLD_BYTES` and `NIMBLINGS_LARGE_ATTACHMENT_RETENTION_SECONDS` (for example, 70 seconds). `GET /settings` returns the effective values. Invalid configuration or unknown keys cause cleanup to be skipped with diagnostics recorded.
+Settings → Attachments opens Workspace Storage Manager. Existing `attachments.large_file_threshold_mb` and `attachments.large_file_retention_days` values remain readable for compatibility. Neither schedules startup deletion.
 
-### 2.2 Automatic Cleanup Trigger
+The server checks for queued commands, unstarted Turns and active FlowRuns before deleting files. A batch records deletions once per Session in the database’s `.deleted-artifacts.json` sidecar. Files and Chat show **Deleted** for missing content with a deletion record. Chat shows **Expired or unavailable** for other missing content. The original message and attachment metadata remain readable.
 
-After Launcher or AppServer starts, an asynchronous sweep scans `$NIMBLINGS_HOME/workspaces/<ws_id>/artifacts/` under the cross-process directory lock `locks/attachment-sweep.lock`. A summary is written to `attachment-sweep-status.json`; an empty sweep preserves the previous non-empty summary.
-
-A file is eligible only when both `size >= threshold` (default `>= 50 MiB`) and `now - mtime >= ttl` hold, where `mtime` is measured from publication. The sweeper inspects each Session SQLite database read-only to verify the publication event, path, and size, and reclaims only user attachments, generated images, MCP images, and image-read snapshots. Files referenced by queued commands, unstarted Turns, or unapplied Steers are preserved. Symlinks, staging directories, internal recovery artifacts, and project files are never deleted, and conversation history and metadata remain intact.
-
-### 2.3 UI Notices
-- **Before sending**: When an attached Session file meets or exceeds the threshold, the composer shows an explicit notice (for example: `Attachments of 50 MiB or more are cleaned up on startup after 7 days. Upload via Files to keep them long term.`).
-- **In conversation history**:
-  - Available generic attachments show filename, MIME type, size, and a download link;
-  - Cleaned-up or missing attachments render in a muted degraded state (`Expired or unavailable`), disabling download without throwing frontend errors.
+Draft image uploads carry an opaque `X-Input-Cancel-Token`. Removing a pending image aborts the request and sends `DELETE /sessions/:sid/input-images/:token`. A cancellation received before publication prevents staging and returns `409 upload_cancelled` on the POST. After publication either token can release the unpinned image.
 
 ---
 
 ## 3. Resilience by Design: Missing Files Are Normal and Must Never Crash the System
 
-In real-world use, `.artifact` files may disappear from disk at any time due to **large-file TTL cleanup**, **manual disk cleanup**, or **partial backup/migration**, while SQLite still holds the conversation record. Nimblings treats this as a **normal boundary condition**, never a fatal error:
+In real-world use, `.artifact` files may disappear from disk at any time due to **user deletion**, **manual disk cleanup**, or **partial backup/migration**, while SQLite still holds the conversation record. Nimblings treats this as a **normal boundary condition**, never a fatal error:
 
 | Flow | Expected behavior when backing bytes are missing |
 |---|---|
@@ -129,6 +120,6 @@ Nimblings offers two complementary upload channels tailored to different user in
 | **User intent** | "Show or send this to the AI for analysis or temporary processing without cluttering my project" | "Put files or folders into the project directory for long-term editing and Git tracking" |
 | **Physical location** | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` | `<projectRoot>/<targetDir>/<name>` |
 | **Staging location** | `~/.nimblings/workspaces/<ws>/input-uploads/` (same filesystem as artifacts) | `<projectRoot>/.nimblings/tmp/file-uploads/` (same filesystem as project) |
-| **Lifecycle** | Small files persist with the Session; large files (>= 50 MiB) expire after 7 days by default | Permanent project files managed by the user and Git |
+| **Lifecycle** | Kept until manually deleted or the Session is deleted | Permanent project files managed by the user and Git |
 | **How AI accesses it** | By `artifact_id` via attachment tools (or exported to `@scratch/`) | Directly via project-relative path using file, search, and shell tools |
 | **Cross-device / external drives** | `attachment.export` streams a copy into the target directory and publishes atomically, supporting cross-device targets | Explorer currently relies on same-filesystem `link()`; cross-mount subdirectories are not supported |

@@ -74,3 +74,9 @@ it("renders person rows with left-aligned two-row avatar, right-side expand care
  // Child Nimbling renders indented beneath the parent.
  expect(withChildrenHtml).toContain("Nimbling 1");
 });
+
+it.each([true, false])("labels the archive action independently of opening the row (%s)", archived => {
+	const item: TreeItem = { kind: "graph", id: "graph:g", label: "Planner", archiveAction: { kind: "graph", id: "g", archived } };
+	const html = renderToStaticMarkup(<TreeRow item={item} depth={1} sessionId="session_x" expanded={new Set()} onToggle={() => {}} onOpen={() => {}} onArchive={() => {}} onEditDefinition={() => {}} />);
+	expect(html).toContain(`aria-label="${archived ? "Archive" : "Restore"} Planner"`);
+});

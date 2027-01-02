@@ -1,6 +1,8 @@
 import type { SessionAttachmentListDTO, SessionAttachmentListReadDTO } from "../../server";
 import { notifyAuthRequiredIfUnauthorized } from "./explorerClient";
 
+export { deleteSessionArtifact } from "../navigation/workspaceClient";
+
 export type ActiveAttachmentTarget = {
 	sessionId: string;
 	artifactId: string;
@@ -78,4 +80,21 @@ export async function fetchSessionAttachments(
 		throw new Error(message);
 	}
 	return data;
+}
+
+// Files and Workspace Home run in separate tabs with independent caches.
+const channelName = "nimblings-storage";
+const source = Math.random().toString(36);
+export function notifyStorageChange() {
+	if (typeof BroadcastChannel === "undefined") return;
+	const channel = new BroadcastChannel(channelName);
+	channel.postMessage(source);
+	channel.close();
+}
+
+export function observeStorageChanges(refresh: () => void) {
+	if (typeof BroadcastChannel === "undefined") return;
+	const channel = new BroadcastChannel(channelName);
+	channel.onmessage = event => { if (event.data !== source) refresh(); };
+	return () => channel.close();
 }

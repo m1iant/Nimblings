@@ -530,3 +530,19 @@ function fsyncDirectoryBestEffort(dir: string): void {
 		// Directory fsync is unsupported on some platforms/filesystems.
 	}
 }
+
+/** Run storage removal after reading a valid index and before publishing its replacement. */
+export function removeWorkspaceIndexEntry(nimblingsHome: string, workspaceId: string, removeData: () => void) {
+	assertValidWorkspaceId(workspaceId);
+	assertWorkspacesBoundary(nimblingsHome);
+	const path = workspaceIndexFilePath(nimblingsHome);
+	return withIndexLock(dirname(path), DEFAULT_LOCK_TIMEOUT_MS, () => {
+		const index = readWorkspaceIndex(nimblingsHome);
+		const root = Object.keys(index.workspaces).find(key => index.workspaces[key] === workspaceId);
+		removeData();
+		if (root === undefined) return false;
+		delete index.workspaces[root];
+		writeIndexAtomically(path, index);
+		return true;
+	});
+}

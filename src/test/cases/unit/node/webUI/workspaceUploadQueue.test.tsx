@@ -83,6 +83,12 @@ it("serializes files, locks the parent, sends raw slices, skips empty PATCH and 
 	expect(refresh.mock.calls).toEqual([["docs"], ["other"]]);
 	expect(panel()).toContain("Copy path");
 	expect(panel()).toContain("Open");
+	queue.clearCompleted(["doc"]);
+	expect(queue.snapshot()).toHaveLength(2);
+	queue.clearCompleted(["docs"]);
+	expect(queue.snapshot().map(t => t.result?.path)).toEqual(["other/empty"]);
+	queue.clearCompleted(["other/empty"]);
+	expect(panel()).not.toContain("Open");
 	for (const [, req] of send.mock.calls) expect(req.headers).toMatchObject({ "X-Nimblings-Explorer": "1" });
 });
 

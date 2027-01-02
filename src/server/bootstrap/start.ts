@@ -1,4 +1,5 @@
-import { prepareSessionRuntimeStartup, sweepAttachmentsAtStartup } from "../../storage";
+import { cleanupDeadScratchNamespaces } from "../../tools";
+import { prepareSessionRuntimeStartup } from "../../storage";
 import { sampleSessionReopenReportSync, collectReopenKillResultsSync, collectReopenRecoveryResults,
 	collectReopenReminderResultsSync, collectReopenDetachedResultSync, sealSessionReopenReport, type ReopenReportSample } from "../../storage";
 import { createWorkspaceMcpRuntime, detachWorkspaceMcpContext } from "../runtime/workspaceMcpRuntime";
@@ -92,7 +93,7 @@ import {
 import { createProjectContextFileReader } from "../captain/captainGraphProjectContext";
 import { createProductHostFlowRunScheduler } from "../runtime/runtimeKick";
 import { createDraftSessionAdmission } from "../../storage";
-import { createWorkspaceSessionCatalog } from "../../storage";
+import { cleanupOrphanDraftHelpers, createWorkspaceSessionCatalog, deletePersistedSession } from "../../storage";
 import { createWorkspaceRouteHandler } from "../http/workspaceRoutes";
 import { createWorkspaceFileRouteHandler } from "../http/workspaceFileRoutes";
 import { createWorkspaceExplorerRouteHandler } from "../http/workspaceExplorerRoutes";
@@ -178,7 +179,6 @@ export type StartNimblingsServerInput = {
 	globalConfigPath?: string;
 	/** Embedding/test home for default skill folders; normal startup uses the user home. */
 	skillUserHome?: string;
-	trashDir?: string | null;
 	liveProviderCalls?: boolean;
 	/** Name a Session from its first input with one Captain-model request; defaults to on with live provider calls. */
 	generateSessionTitles?: boolean;
@@ -419,6 +419,7 @@ export function startNimblingsWorkspaceServer(input: StartNimblingsServerInput =
 }
 
 async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolean): Promise<StartedNimblingsWorkspaceServer> {
+	cleanupDeadScratchNamespaces({ baseDir: input.scratchBaseDir });
 	if (input.testCheckpointTakeover && input.liveProviderCalls !== false)
 		throw new Error("Checkpoint takeover requires an explicitly configured offline test host.");
 	if (!input.replayWaitForQuiescence) warnIfRipgrepMissing();
@@ -535,12 +536,53 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const graphLayoutEngine = createDotLayoutEngine();
 	const sessions = new Map<string, ProductSessionRuntime>();
 	const openingSessions = new Map<string, Promise<ProductSessionRuntime>>();
+	const deletingSessions = new Set<string>();
+	const requests = new Map<string, Set<{ ready: Promise<void>; close?: () => void }>>();
+
+	// Drain requests that already own this Session, including upload admission.
+	// Live streams signal readiness at headers and can then be closed individually.
+	function beginSessionRequest(id: string) {
+		if (deletingSessions.has(id)) throw new SettingsServiceError(409, "This session is being deleted.");
+		const active = requests.get(id) ?? new Set();
+		requests.set(id, active);
+		let ready!: () => void;
+		const request = { ready: new Promise<void>(resolve => { ready = resolve; }), close: undefined as (() => void) | undefined };
+		active.add(request);
+		return {
+			live(close: () => void) { request.close = close; ready(); },
+			end() {
+				ready();
+				active.delete(request);
+				if (!active.size) requests.delete(id);
+			},
+		};
+	}
+
+	async function deleteSession(id: string) {
+		if (deletingSessions.has(id)) return { status: "session_in_use" as const, session_id: id };
+		deletingSessions.add(id);
+		try {
+			const active = [...(requests.get(id) ?? [])];
+			await Promise.all(active.map(request => request.ready));
+			for (const request of active) request.close?.();
+			await openingSessions.get(id)?.catch(() => undefined);
+			titleRequests.get(id)?.abort();
+			const runtime = sessions.get(id);
+			if (runtime) await closeProductSessionRuntime(runtime, { sessionId: id, sessions });
+			const accepted = admission.takeSessionDb(id);
+			if (accepted) await closeSessionDb(accepted);
+			return deletePersistedSession({ project_root: workspaceRoot, session_id: id });
+		} finally {
+			deletingSessions.delete(id);
+		}
+	}
 	if (!input.modelAdapters && input.liveProviderCalls !== false) {
 		await settingsService.warmupProviderCatalog?.();
 	}
 	// Transfer accepted storage ownership before asynchronous context construction.
 	const openingDbs = new Map<string, SessionDbHandle>();
 	const getOpenDb = (id: string) => sessions.get(id)?.db ?? openingDbs.get(id);
+	cleanupOrphanDraftHelpers(workspaceRoot);
 	const catalog = createWorkspaceSessionCatalog({ project_root: workspaceRoot, getOpenDb });
 	const admission = createDraftSessionAdmission({ project_root: workspaceRoot, getOpenDb });
 	function workspaceModelSelections() {
@@ -575,6 +617,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		title?: string,
 	): Promise<ProductSessionRuntime> {
 		requireProductSessionId(sessionId);
+		if (deletingSessions.has(sessionId)) throw new SettingsServiceError(409, "This session is being deleted.");
 		const existing = sessions.get(sessionId);
 		if (existing) return existing;
 		const pending = openingSessions.get(sessionId);
@@ -843,14 +886,17 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 
 	// Real providers only: scripted test adapters answer the Captain, not a naming request.
 	const generateSessionTitles = input.generateSessionTitles ?? input.liveProviderCalls !== false;
-	const sessionTitles = new AbortController();
+	const titleRequests = new Map<string, AbortController>();
 	async function nameSession(id: string, title: { input: string; initial: string }): Promise<void> {
 		const target = sessions.get(id)?.context.sessionTitleModel;
-		if (!target || sessionTitles.signal.aborted) return;
-		const name = await generateSessionTitle({ ...target, sessionId: id, firstInput: title.input, signal: sessionTitles.signal });
+		if (!target || settingsRuntimeGate.isClosing() || deletingSessions.has(id)) return;
+		const controller = new AbortController();
+		titleRequests.set(id, controller);
+		const name = await generateSessionTitle({ ...target, sessionId: id, firstInput: title.input, signal: controller.signal })
+			.finally(() => { if (titleRequests.get(id) === controller) titleRequests.delete(id); });
 		// Settings Apply may have replaced the runtime meanwhile; write through the current one.
 		const runtime = sessions.get(id);
-		if (!name || !runtime || sessionTitles.signal.aborted) return;
+		if (!name || !runtime || controller.signal.aborted) return;
 		if (!updateConversationTitle(runtime.db, "conversation_captain", name, input.now?.(), title.initial)) return;
 		publishConversationTargetUpdated(runtime.context, {
 			conversationId: "conversation_captain", serverMessageId: newStorageId("server_push"),
@@ -903,16 +949,19 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		trustedHosts,
 		allowAnyHost: remoteAuth.enabled && !parsedPublicUrl,
 		authSessionId: remoteAuth.enabled ? remoteAuth.sessionIdFor : undefined,
-		trashDir: input.trashDir,
 	});
 	let listener: AppServerNodeHttpListener | undefined;
 	try {
+		await explorer.restoreUploads().catch(() => console.warn("[nimblings] Explorer upload cleanup failed"));
 		listener = await listenAppServerNodeHttpServer(initial?.context, {
 			...listenerInput(input, replayCancellationSignal), settingsService, settingsRuntimeGate,
 			remoteAuth,
 			staticWebRoute,
 			workspaceFileRoute: async (request, response) => await files(request, response) || explorer(request, response),
+			beginSessionRequest,
 			workspaceRoute: createWorkspaceRouteHandler({
+				getOpenDb,
+				deleteSession,
 				projectRoot: workspaceRoot,
 				allowDrafts: lazy, initialDraftSessionId: lazy && !initial ? sessionId : undefined,
 				catalog, admission, teammates: workspaceTeammates, now: input.now,
@@ -946,7 +995,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			async resolveContext({ segments }) {
 				const requestedSessionId = sessionIdFromSegments(segments);
 				if (!requestedSessionId) return sessionId ? sessions.get(sessionId)?.context : undefined;
-				if (!isProductSessionId(requestedSessionId)) return undefined;
+				if (deletingSessions.has(requestedSessionId) || !isProductSessionId(requestedSessionId)) return undefined;
 				const current = sessions.get(requestedSessionId);
 				if (current) return current.context;
 				if (!persistedSessionExists(workspaceRoot, requestedSessionId)) return undefined;
@@ -1013,7 +1062,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			});
 		let closing: Promise<void> | undefined;
 		const close = () => closing ??= (async () => {
-			sessionTitles.abort();
+			for (const controller of titleRequests.values()) controller.abort();
 			remoteAuth.revokeAll();
 			// Close is also a synchronous admission boundary for named Captain work.
 			// A completed provider response must not start a tool while listener
@@ -1026,11 +1075,6 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			await closePhase("workspace MCP", () => workspaceMcp.close());
 			await closePhase("model proxy bridge", () => proxyBridgeLease.release());
 		})().catch((error) => { closing = undefined; throw error; });
-		// Both eager and lazy hosts reach this point after the listener is ready.
-		setImmediate(() => {
-			void sweepAttachmentsAtStartup({ projectRoot: workspaceRoot, globalConfigPath: input.globalConfigPath,
-				userHome: input.skillUserHome }).catch(() => console.warn("[nimblings] Attachment cleanup could not finish."));
-		});
 		proxyLeaseTransferred = true;
 		return {
 			workspaceRoot,
@@ -1074,6 +1118,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 			close,
 		};
 	} catch (error) {
+		await explorer.close().catch(() => undefined);
 		if (input.replayWaitForQuiescence === true) {
 			await settleReplayListenerStartupFailure({
 				startupError: error,

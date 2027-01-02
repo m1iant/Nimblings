@@ -252,4 +252,6 @@ export const INTROSPECTION_DESCRIPTIONS = {
 
 export const GRAPH_TEMPLATE_LIST_TOOL_DESCRIPTION = "Find optional reusable Graph fragments. query matches id/title/tags, then summary/use_when; omit to list. Returns brief metadata and content versions, no bodies.";
 export const GRAPH_TEMPLATE_GET_TOOL_DESCRIPTION = "Read a template's guide and parameters by id or id@version. include_source adds fragment YAML. Use templates: {alias: {from: id}} with uses to instantiate it; the server expands and freezes it. Guidance-only entries cannot be instantiated.";
+export const GRAPH_TEMPLATE_UPDATE_TOOL_DESCRIPTION = "Replace an existing project Graph template by id. Supply the complete parameterized fragment and metadata as for graph.template.save. Built-in templates are read-only.";
+export const GRAPH_TEMPLATE_DELETE_TOOL_DESCRIPTION = "Delete an existing project Graph template by id when requested. Built-in templates are read-only. Saved Graph snapshots retain their frozen templates.";
 export const GRAPH_TEMPLATE_SAVE_TOOL_DESCRIPTION = "Save a reusable fragment to this project's .nimblings/graphTemplates. Supply parameterized variables/nodes/edges, declared params and applicability metadata; no StartNode/EndNode. Existing ids are never overwritten. origin records provenance only; it does not extract or parameterize nodes.";

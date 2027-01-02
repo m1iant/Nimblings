@@ -194,6 +194,7 @@ export async function openHttpRouteCharacterizationHost() {
 			read: async (teammateId: string) => ({ status: "not_found", teammate_id: teammateId }),
 			mutate: unexpectedWrite,
 		},
+		deleteSession: async (session_id: string) => ({ status: "not_found", session_id }),
 		admission: {}, startSession: unexpectedWrite,
 	} as unknown as Parameters<typeof createWorkspaceRouteHandler>[0]);
 	const context = { sessionId: "session_app_server", projectRoot: db.session.project_root, db } as AppServerContext;

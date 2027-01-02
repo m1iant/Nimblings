@@ -9,10 +9,14 @@ export const GRAPH_TEMPLATE_GET_SCHEMA: JsonValue = {
 	type: "object", additionalProperties: false, required: ["id"],
 	properties: { id: { type: "string", description: "Template id or id@version." }, include_source: { type: "boolean" } },
 };
+const templateId = { type: "string", pattern: "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$" };
+export const GRAPH_TEMPLATE_DELETE_SCHEMA: JsonValue = {
+	type: "object", additionalProperties: false, required: ["id"], properties: { id: templateId },
+};
 export const GRAPH_TEMPLATE_SAVE_SCHEMA: JsonValue = {
 	type: "object", additionalProperties: false, required: ["id", "title", "summary", "use_when", "avoid_when"],
 	properties: {
-		id: { type: "string", pattern: "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$" },
+		id: templateId,
 		title: text, summary: text, use_when: text, avoid_when: text, cost: text, guide: text,
 		pros: { anyOf: [text, { type: "array", items: text }] }, cons: { anyOf: [text, { type: "array", items: text }] },
 		tags: { type: "array", items: text },

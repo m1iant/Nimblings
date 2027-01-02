@@ -1,3 +1,4 @@
+import { DeleteAttachmentButton } from "../files/deleteAttachmentButton";
 import type { SessionAttachmentItemDTO } from "../../server";
 import { WorkspaceImageViewer } from "./workspaceImageViewer";
 import { useWorkspaceEdit, type EditProps } from "../files/useWorkspaceEdit";
@@ -75,6 +76,8 @@ type ViewerProps = WorkspaceFileViewerTarget & EditProps & {
 	onExitInitialFullscreen?: () => void;
 	accessMode?: "reference" | "explorer" | "attachment";
 	attachment?: SessionAttachmentItemDTO;
+	attachmentSessionId?: string;
+	onAttachmentDeleted?: (id: string) => void;
 	onAttachmentUnavailable?: (artifactId: string) => void;
 	treeToggle?: ReactNode;
 	chatLink?: ReactNode;
@@ -112,6 +115,8 @@ function WorkspaceFileViewer({
 	line,
 	accessMode,
 	attachment,
+	attachmentSessionId,
+	onAttachmentDeleted,
 	onAttachmentUnavailable,
 	initialState,
 	initialFullscreen,
@@ -320,10 +325,15 @@ function WorkspaceFileViewer({
 	const attachmentSizeBytes = attachment?.size_bytes;
 	const attachmentContentUrl = attachment?.content_url;
 	const attachmentAvailable = attachment?.available;
+	const deleted = attachment?.unavailable_reason === "deleted";
 
 	useEffect(() => { document.title = `${filename} · ${workspaceName || "Nimblings"}`; }, [filename, workspaceName]);
 	useEffect(() => {
 		if (!valid || initialState) return;
+		if (deleted) {
+			setState({ status: "error", title: "Deleted", message: "This attachment was permanently deleted." });
+			return;
+		}
 		const controller = new AbortController();
 		let ownedPreview: Preview | undefined;
 		mediaRefreshController.current?.abort();
@@ -377,6 +387,7 @@ function WorkspaceFileViewer({
 		attachmentSizeBytes,
 		attachmentContentUrl,
 		attachmentAvailable,
+		deleted,
 	]);
 
 	async function action(kind: "copy" | "download") {
@@ -505,7 +516,7 @@ function WorkspaceFileViewer({
 							<strong className="workspace-file-filename">{filename}</strong>
 						</> : isAttachment ? <strong className="workspace-file-filename">{filename}</strong> : displayPath || "(empty path)"}
 					</span>
-					{isAttachment && <span className="workspace-file-pill workspace-file-pill-attachment">Chat attachment</span>}
+					{isAttachment && <span className="workspace-file-pill workspace-file-pill-attachment">{deleted ? "Deleted" : "Chat attachment"}</span>}
 					{!isAttachment && line && <span className="workspace-file-pill">L{line}</span>}
 					{"sizeBytes" in state && Number.isFinite(state.sizeBytes) && state.sizeBytes >= 0 && (
 						<span className="workspace-file-pill workspace-file-pill-size">{formatByteSize(state.sizeBytes)}</span>
@@ -541,6 +552,8 @@ function WorkspaceFileViewer({
 						{!isAttachment && !fullscreen && <button type="button" className="workspace-file-action" title="Copy workspace path" onClick={() => void action("copy")}>
 							{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? "Copied" : "Copy path"}</span>
 						</button>}
+						{isAttachment && attachment?.available && attachmentSessionId &&
+							<DeleteAttachmentButton item={attachment} sessionId={attachmentSessionId} onDeleted={onAttachmentDeleted} />}
 						{isAttachment ? (
 							attachment?.available && state.status !== "error" ? (
 								<button type="button" className={`workspace-file-action${state.status === "binary" && !state.isImage ? " workspace-file-action-primary" : ""}`}

@@ -1,3 +1,4 @@
+import { getArchivedItemsRoute } from "../sessions/archivedItems";
 import { getConversationSteersRoute, steerRouteError } from "../conversations/steerPages";
 import { getSessionReopenReportsRoute } from "../sessions/reopenReportPages";
 import { getReopenHandBackPreviewRoute } from "../sessions/reopenHandbackCommands";
@@ -65,6 +66,7 @@ const defaultReadRouteFacades = {
 	getConversationSteersRoute,
 	getQueuePageRoute, getQueueEditRoute,
 	getSessionListRoute,
+	getArchivedItemsRoute,
 	getSessionPageRoute,
 	getElementTreeRoute,
 	getElementPageRoute,
@@ -157,6 +159,7 @@ export const readHandlers = {
 	session_list: (context, params, request) => {
 		return request.facades.getSessionListRoute(context, params);
 	},
+	archived_items: (context, params, request) => request.facades.getArchivedItemsRoute(context, params),
 	session_page: (context, params, request) => {
 		return request.facades.getSessionPageRoute(context, params);
 	},

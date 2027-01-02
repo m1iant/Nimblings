@@ -84,7 +84,7 @@ export async function sweepLargeAttachments(home: string, policy: AttachmentRete
 								if (!stat.isFile() || stat.nlink !== 1 || !isLargeAttachment(stat.size, policy) || now - stat.mtimeMs < ttl) continue;
 								if (!db) {
 									const source = lstatSync(dbPath);
-									// Draft session admission publishes the DB via linkSync + trashPaths, so nlink may be > 1.
+									// Draft session admission publishes the DB via linkSync, so nlink may be > 1.
 									if (!source.isFile() || ["-wal","-shm","-journal"].some(suffix =>
 										lstatSync(dbPath + suffix, { throwIfNoEntry: false })?.isSymbolicLink())) continue;
 									db = openReadonlySqliteDatabase(dbPath);

@@ -77,6 +77,14 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		"Global model proxy",
 		"Saved proxy used by all model providers unless a provider overrides it or selects Direct.",
 	),
+	...(["openai", "anthropic"] as const).map((provider) =>
+		models(
+			`providers.${provider}.local_oauth_enabled`,
+			provider === "openai" ? "OpenAI local OAuth" : "Anthropic local OAuth",
+			"Allow Nimblings to use the local login for model discovery and requests.",
+			{ type: "boolean", default_value: true },
+		),
+	),
 	models(
 		"providers.openai.proxy_id",
 		"OpenAI proxy",

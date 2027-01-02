@@ -32,7 +32,9 @@ if (!root) {
 }
 
 const params = new URLSearchParams(window.location.search);
-const Page = params.has("file") || params.get("files") === "1"
+const Page = params.get("manage") === "1"
+	? lazy(() => import("./manage/managePage"))
+	: params.has("file") || params.get("files") === "1"
 	? lazy(() => import("./files/workspaceFilesPage"))
 	: lazy(() => import("./chatRoot"));
 

@@ -1,5 +1,6 @@
 import type {
-	WorkspaceReadDTO,
+	ArchivedItems, ArchiveChange,
+	WorkspaceReadDTO, WorkspaceStorage, ArtifactTarget,
 	SessionRenameDTO,
 	WorkspaceTeammateListDTO,
 	WorkspaceTeammateMutationDTO,
@@ -24,7 +25,27 @@ export class WorkspaceMutationError extends Error {
 	}
 }
 
+export function fetchWorkspaceStorage() {
+	return readJson<WorkspaceStorage>("/workspace/storage");
+}
+
+export function deleteWorkspaceArtifacts(items: ArtifactTarget[]) {
+	return mutateWorkspace<{ status: "ok"; deleted: ArtifactTarget[]; failed: (ArtifactTarget & { message?: string })[]; freed_bytes: number }>(
+		"/workspace/storage/delete", "POST", { items },
+	);
+}
+
+export function deleteSessionArtifact(sessionId: string, artifactId: string) {
+	return mutateWorkspace<ArtifactTarget & { status: "ok"; freed_bytes: number }>(
+		`/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(artifactId)}`, "DELETE", {},
+	);
+}
+
 export const workspaceClient = {
+	archivedItems: (sessionId: string) => readJson<ArchivedItems>(`/sessions/${encodeURIComponent(sessionId)}/archived-items`),
+	setArchivedItem: (sessionId: string, change: ArchiveChange) =>
+		mutateWorkspace<ArchivedItems>(`/sessions/${encodeURIComponent(sessionId)}/archived-items`, "POST", change),
+	fetchWorkspaceStorage, deleteWorkspaceArtifacts, deleteSessionArtifact,
 	bootstrap: (options?: { timeoutMs?: number }) => readJson<WorkspaceReadDTO>("/workspace", options),
 	teammates: (options?: { timeoutMs?: number }) =>
 		readJson<WorkspaceTeammateListDTO>("/workspace/teammates", options),
@@ -60,6 +81,11 @@ export const workspaceClient = {
 		if (result.status !== "completed")
 			throw new WorkspaceMutationError(result.error.message, true);
 		return result;
+	},
+	deleteSession(sessionId: string) {
+		return mutateWorkspace<{ status: "ok"; session_id: string; freed_bytes: number }>(
+			`/sessions/${encodeURIComponent(sessionId)}`, "DELETE", {},
+		);
 	},
 	async renameSession(sessionId: string, title: string) {
 		const result = await mutateWorkspace<SessionRenameDTO>(

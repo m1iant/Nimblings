@@ -5,6 +5,8 @@ import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	linkSync,
+	symlinkSync,
+	utimesSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -21,7 +23,7 @@ import {
 	type DraftSessionAdmissionOptions,
 } from "../../../../../storage/sessions/draftSessionAdmission";
 import { createWorkspaceSessionCatalog } from "../../../../../storage/sessions/workspaceSessionCatalog";
-import { recoverSessionStartup } from "../../../../../storage/sessions/startupRecovery";
+import { cleanupOrphanDraftHelpers, recoverSessionStartup } from "../../../../../storage/sessions/startupRecovery";
 import {
 	openSessionDbSync,
 	resolveSessionDbRef,
@@ -30,7 +32,7 @@ import {
 import { readAcceptedInputContentSync } from "../../../../../storage/commands/acceptedInputContent";
 import { submitConversationInputCommand } from "../../../../../storage/conversations/conversationInputAdmission";
 import {
-	pinStagedInputUpload,
+	pinStagedInputUpload, discardUnpinnedImage,
 	stageInputImageUpload,
 	INPUT_UPLOAD_LIMITS,
 	cleanupStagedInputUploads,
@@ -42,12 +44,12 @@ import type { SessionDbHandle } from "../../../../../storage/types";
 import { ORDERED_INPUT_PNG } from "../../../../support/fixtures/orderedInput.support";
 import { testTime } from "../../../../support/common/testTime";
 
-const trashFailure = vi.hoisted(() => ({ match: undefined as RegExp | undefined }));
+const cleanupFailure = vi.hoisted(() => ({ match: undefined as RegExp | undefined }));
 vi.mock("node:child_process", async original => {
 	const childProcess = await original<typeof import("node:child_process")>();
 	return { ...childProcess, execFileSync: (...args: Parameters<typeof childProcess.execFileSync>) => {
-		if (args[0] === "/usr/bin/trash" && Array.isArray(args[1]) && args[1].some(path => trashFailure.match?.test(path)))
-			throw new Error("Injected cleanup trash failure (exit 5)");
+		if (args[0] === "/usr/bin/trash")
+			throw new Error("Unexpected system Trash");
 		return childProcess.execFileSync(...args);
 	} };
 });
@@ -55,8 +57,8 @@ vi.mock("node:fs", async original => {
 	const fs = await original<typeof import("node:fs")>();
 	return { ...fs, rmSync: (...args: Parameters<typeof fs.rmSync>) => {
 		const target = String(args[0]);
-		if (target.includes("/.draft-admission/") && trashFailure.match?.test(target))
-			throw new Error("Injected cleanup trash failure (exit 5)");
+		if (cleanupFailure.match?.test(target))
+			throw new Error("Injected cleanup removal failure");
 		return fs.rmSync(...args);
 	} };
 });
@@ -67,7 +69,7 @@ const handles: SessionDbHandle[] = [];
 let sequence = 0;
 console.info(`Owned workspace lifecycle fixture: ${root}`);
 afterEach(() => {
-	trashFailure.match = undefined;
+	cleanupFailure.match = undefined;
 	for (const service of services.splice(0)) service.dispose();
 	for (const db of handles.splice(0)) db.close();
 	vi.restoreAllMocks();
@@ -155,7 +157,7 @@ function counts(db: SessionDbHandle) {
 describe("Workspace draft admission and Session history", {
 	timeout: testTime(30000),
 }, () => {
-	it.each([false, true])("cleans only renamed candidates linked to the published Session (trash failure: %s)", (failCleanup) => {
+	it.each([false, true])("cleans only renamed candidates linked to the published Session (removal failure: %s)", (failCleanup) => {
 		const projectRoot = workspace(), drafts = service(projectRoot);
 		const accepted = drafts.submit({ session_id: "draft", request: request(), content: message() });
 		expect(accepted.result.kind).toBe("accepted");
@@ -174,7 +176,7 @@ describe("Workspace draft admission and Session history", {
 			else linkSync(path(projectRoot), candidate);
 		}
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-		if (failCleanup) trashFailure.match = new RegExp(suffix);
+		if (failCleanup) cleanupFailure.match = new RegExp(suffix);
 		const reopened = service(projectRoot);
 		expect(reopened.submit({ session_id: "draft", request: request(), content: message() }).result.kind).toBe("idempotent");
 		expect(existsSync(matching)).toBe(failCleanup);
@@ -182,10 +184,10 @@ describe("Workspace draft admission and Session history", {
 			expect(errors).toHaveBeenCalledWith(
 				"[nimblings] Failed to clean renamed published draft candidate",
 				matching,
-				expect.objectContaining({ message: expect.stringContaining("Injected cleanup trash failure") }),
+				expect.objectContaining({ message: expect.stringContaining("Injected cleanup removal failure") }),
 			);
 			reopened.dispose();
-			trashFailure.match = undefined;
+			cleanupFailure.match = undefined;
 			expect(service(projectRoot).submit({ session_id: "draft", request: request(), content: message() }).result.kind).toBe("idempotent");
 			expect(existsSync(matching)).toBe(false);
 		}
@@ -196,9 +198,21 @@ describe("Workspace draft admission and Session history", {
 	it("keeps a durable draft cancellation when fence temporary cleanup fails", () => {
 		const drafts = service(workspace());
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		trashFailure.match = /\.tmp$/;
+		cleanupFailure.match = /\.tmp$/;
 		expect(drafts.delivery("draft", "conversation_captain", "cancel-first", { cancel: true }).state.status).toBe("cancelled");
 		expect(drafts.delivery("draft", "conversation_captain", "cancel-first").state.status).toBe("cancelled");
+	});
+
+	it("discards both private image files after a restart", async () => {
+		const projectRoot = workspace(), drafts = service(projectRoot);
+		const upload = await drafts.stageImage("draft", bytes());
+		drafts.dispose();
+		const root = ensureWorkspaceStoragePaths(projectRoot).inputUploadsDir;
+		const scope = join(root, readdirSync(root)[0]);
+		const owner = service(projectRoot).uploadOwner("draft");
+		expect(readdirSync(scope)).toHaveLength(2);
+		expect(discardUnpinnedImage(owner, upload.upload_token)).toBe(true);
+		expect(readdirSync(scope)).toEqual([]);
 	});
 
 	it("rejects changes to staged bytes before publication", async () => {
@@ -221,14 +235,15 @@ describe("Workspace draft admission and Session history", {
 		const drafts = service(workspace());
 		const staged = await drafts.stageImage("draft", bytes());
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		trashFailure.match = /\/input-uploads\//;
+		cleanupFailure.match = /\/input-uploads\//;
 		const accepted = drafts.submit({ session_id: "draft", request: request(), content: { parts: [image(staged)] } });
 		expect(accepted.result.kind).toBe("accepted");
 		if (!accepted.db) throw new Error("Missing accepted Session");
 		expect(counts(accepted.db).commands).toBe(1);
+		expect(discardUnpinnedImage(accepted.db, staged.upload_token)).toBe(false);
 		expect(() => pinStagedInputUpload(accepted.db!, staged.artifact_id, staged.upload_token)).toThrow(/expired/);
 		expect(drafts.submit({ session_id: "draft", request: request(), content: { parts: [image(staged)] } }).result.kind).toBe("idempotent");
-		trashFailure.match = undefined;
+		cleanupFailure.match = undefined;
 		pruneStagedInputUploads(accepted.db);
 	});
 
@@ -237,18 +252,18 @@ describe("Workspace draft admission and Session history", {
 		await drafts.stageImage("draft", bytes());
 		drafts.dispose();
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		trashFailure.match = /\/input-uploads\//;
+		cleanupFailure.match = /\/input-uploads\//;
 		const later = Date.now() + INPUT_UPLOAD_LIMITS.ttlMs + 1000;
 		expect(pruneWorkspaceStagedInputUploads(projectRoot, later)).toEqual([]);
-		trashFailure.match = undefined;
+		cleanupFailure.match = undefined;
 		expect(pruneWorkspaceStagedInputUploads(projectRoot, later)).toHaveLength(2);
 	});
 
-	it("keeps explicit upload discard strict when trash fails", async () => {
+	it("keeps explicit upload discard strict when removal fails", async () => {
 		const projectRoot = workspace(), drafts = service(projectRoot);
 		await drafts.stageImage("draft", bytes());
-		trashFailure.match = /\/input-uploads\//;
-		expect(() => cleanupStagedInputUploads(resolveSessionDbRef({ project_root: projectRoot, session_id: "draft" }))).toThrow("Injected cleanup trash failure");
+		cleanupFailure.match = /\/input-uploads\//;
+		expect(() => cleanupStagedInputUploads(resolveSessionDbRef({ project_root: projectRoot, session_id: "draft" }))).toThrow("Injected cleanup removal failure");
 	});
 
 	it("keeps committed startup recovery when orphan artifact cleanup fails and retries it", () => {
@@ -260,10 +275,10 @@ describe("Workspace draft admission and Session history", {
 		const orphan = join(directory, `fixture.artifact.1.${randomUUID()}.tmp`);
 		writeFileSync(orphan, "unreferenced temporary bytes");
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		trashFailure.match = /\.artifact\..*\.tmp$/;
+		cleanupFailure.match = /\.artifact\..*\.tmp$/;
 		expect(recoverSessionStartup({ db: accepted.db }).removedArtifactStagingPaths).toEqual([]);
 		expect(existsSync(orphan)).toBe(true);
-		trashFailure.match = undefined;
+		cleanupFailure.match = undefined;
 		expect(recoverSessionStartup({ db: accepted.db }).removedArtifactStagingPaths).toEqual([orphan]);
 		expect(existsSync(orphan)).toBe(false);
 	});
@@ -768,4 +783,47 @@ it("keeps unregistered history reads side-effect free and isolates same-name wor
 	} finally {
 		vi.unstubAllEnvs();
 	}
+});
+
+it("cleans only unowned single-link sidecars and expired delivery records", () => {
+	const project = workspace();
+	const dir = ensureWorkspaceStoragePaths(project).sessionsDir;
+	const delivery = join(dir, ".draft-delivery");
+	const mixed = join(delivery, "mixed");
+	mkdirSync(mixed, { recursive: true });
+	const now = Date.UTC(2026, 11, 1);
+	const cutoff = new Date(now - 86_400_000);
+	const old = new Date(cutoff.getTime() - 1000);
+	const suffixes = ["model-selection", "deleted-artifacts", "archived-items"];
+	for (const id of ["orphan", "live", "locked"]) {
+		for (const suffix of suffixes) writeFileSync(join(dir, id + ".sqlite." + suffix + ".json"), "");
+	}
+	writeFileSync(join(dir, "live.sqlite"), "");
+	writeFileSync(join(dir, "locked.sqlite.lock"), "");
+	linkSync(join(dir, "live.sqlite"), join(dir, "hard.sqlite.model-selection.json"));
+	symlinkSync("live.sqlite", join(dir, "linked.sqlite.archived-items.json"));
+	for (const [name, date] of [["old", old], ["boundary", cutoff], ["fresh", new Date(now)]] as const) {
+		const path = join(mixed, name + ".json");
+		writeFileSync(path, "");
+		utimesSync(path, date, date);
+	}
+	utimesSync(mixed, old, old);
+	const outside = join(project, "outside");
+	mkdirSync(outside);
+	writeFileSync(join(outside, "keep"), "");
+	utimesSync(join(outside, "keep"), old, old);
+	symlinkSync(outside, join(delivery, "linked"));
+	mkdirSync(join(delivery, "empty"));
+	utimesSync(join(delivery, "empty"), old, old);
+	expect(cleanupOrphanDraftHelpers(project, now)).toEqual({ sidecars: 3, deliveryFiles: 1, deliveryDirectories: 1 });
+	for (const suffix of suffixes) {
+		for (const id of ["orphan", "live", "locked"]) {
+			expect(existsSync(join(dir, id + ".sqlite." + suffix + ".json"))).toBe(id !== "orphan");
+		}
+	}
+	expect(existsSync(join(dir, "hard.sqlite.model-selection.json"))).toBe(true);
+	expect(lstatSync(join(dir, "linked.sqlite.archived-items.json")).isSymbolicLink()).toBe(true);
+	expect(readdirSync(mixed).sort()).toEqual(["boundary.json", "fresh.json"]);
+	expect(existsSync(join(outside, "keep"))).toBe(true);
+	expect(cleanupOrphanDraftHelpers(project, now)).toEqual({ sidecars: 0, deliveryFiles: 0, deliveryDirectories: 0 });
 });

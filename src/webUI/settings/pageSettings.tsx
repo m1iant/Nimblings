@@ -1,3 +1,6 @@
+import { WorkspaceStorageModal } from "../sessions/workspaceStorageModal";
+import { workspaceClient } from "../navigation/workspaceClient";
+import { qk } from "../data/queryKeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	ArrowLeft,
@@ -22,6 +25,8 @@ import {
 	readSettings,
 	applySettings,
 	reconnectMcpServer,
+	stopSessionMcpRuntime,
+	refreshSessionSkillCatalog,
 	refreshProviders,
 	type SettingsScope,
 	saveSettings,
@@ -60,12 +65,22 @@ export function McpRuntimeStatus(props: {
 	runtime: SettingsReadDTO["mcp_runtime"];
 	disabled?: boolean;
 	pendingServerId?: string;
+	onStop?: () => void;
+	stopBusy?: boolean;
 	onReconnect?: (serverId: string) => void;
 }) {
 	const servers = props.runtime?.servers;
 	return (
 		<section className="mcp-runtime" aria-label="MCP connection status">
 			<h3>Connections in this project</h3>
+			{props.onStop && (
+				<button type="button" className="text-button" onClick={props.onStop}
+					title="Stop MCP servers shared by sessions in this project"
+					disabled={props.stopBusy || !servers?.some(server =>
+						["ready", "connected", "connecting", "discovering", "starting", "running"].includes(server.state))}>
+					Stop MCP
+				</button>
+			)}
 			{!servers ? (
 				<p className="muted">Connection status is not available yet.</p>
 			) : !servers.length ? (
@@ -206,7 +221,7 @@ export function SettingsGroup(props: {
 
 const emptyDraft = (): SettingsDraft => ({ fields: {} });
 
-export function SettingsPage(props: { onClose: () => void }) {
+export function SettingsPage(props: { sessionId?: string; onClose: () => void }) {
 	const client = useQueryClient();
 	const query = useQuery({
 		queryKey: settingsQueryKey,
@@ -344,7 +359,22 @@ export function SettingsPage(props: { onClose: () => void }) {
 			setNotice("");
 		},
 	});
+	const sessionMutation = useMutation({
+		mutationFn: ({ action, sessionId }: { action: "stop" | "refresh"; sessionId: string }) =>
+			action === "stop" ? stopSessionMcpRuntime(sessionId) : refreshSessionSkillCatalog(sessionId),
+		onMutate: () => { setError(""); setNotice(""); },
+		onSuccess: async (_, { action, sessionId }) => {
+			await Promise.all([
+				client.invalidateQueries({ queryKey: settingsQueryKey }),
+				client.invalidateQueries({ queryKey: ["read", sessionId] }),
+			]);
+			setNotice(action === "stop" ? "Stopped active MCP servers." : "Skill catalog refreshed.");
+		},
+		onError: reason => setError(reason.message),
+	});
+	const { sessionId } = props;
 	const busy =
+		sessionMutation.isPending ||
 		mutation.isPending ||
 		applyMutation.isPending ||
 		reconnectMutation.isPending ||
@@ -552,6 +582,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 								}
 								onClick={() => {
 									setSection(item.id);
+									if (notice === "Skill catalog refreshed.") setNotice("");
 									if (item.id === "attachments") {
 										setScope("global");
 										setModelsTab("global");
@@ -715,6 +746,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 									data?.fields.filter(
 										(field) => field.section === item.id && match(field),
 									) ?? [];
+								if (item.id === "attachments") return !normalizedSearch || fields.length ? <AttachmentPolicyNote key={item.id} /> : null;
 								if (!fields.length) return null;
 								return (
 									<div className="settings-section" key={item.id}>
@@ -723,11 +755,14 @@ export function SettingsPage(props: { onClose: () => void }) {
 												<item.icon size={16} /> {item.title}
 											</h3>
 										) : null}
-										{item.id === "attachments" && data ? <AttachmentPolicyNote data={data} scope={scope} /> : null}
+										{!sessionId && (item.id === "skills" || item.id === "mcp") &&
+											<p className="settings-bottom-note">{item.id === "skills" ? "Refresh Skills" : "Stop MCP"} is available when a Session is open.</p>}
 										{item.id === "images" ? <ImageProtocolNote /> : null}
 										{item.id === "mcp" ? (
 											<McpRuntimeStatus
 												runtime={data?.mcp_runtime}
+												stopBusy={busy}
+												onStop={sessionId ? () => sessionMutation.mutate({ action: "stop", sessionId }) : undefined}
 												disabled={
 													busy ||
 													Boolean(dirty) ||
@@ -748,6 +783,12 @@ export function SettingsPage(props: { onClose: () => void }) {
 										{item.id === "skills" && data?.skill_paths ? (
 											<div className="settings-skill-paths">
 												<strong>Default skill folders</strong>
+												{sessionId && (
+													<button type="button" className="text-button" disabled={busy}
+														onClick={() => sessionMutation.mutate({ action: "refresh", sessionId })}>
+														Refresh Skills
+													</button>
+												)}
 												<p>
 													Global <code>{data.skill_paths.global}</code>
 												</p>
@@ -774,14 +815,14 @@ export function SettingsPage(props: { onClose: () => void }) {
 												isProviderOrProxyField(f.key),
 											);
 											const hasProjectModelMatch = fields.some(
-												(f) => !isProviderOrProxyField(f.key),
+												(f) => !isProviderOrProxyField(f.key) || f.key.startsWith("models.providers."),
 											);
 											if (normalizedSearch && scope === "project" && hasProviderOrProxyMatch) {
 												return (
 													<div className="mw-stack">
 														<div className="settings-note" role="note">
 															<span>
-																Providers &amp; Network Proxies are Global-only settings. Switch to Global scope to view or edit them.
+																Custom providers and network proxies are managed in Global settings.
 															</span>
 															<button
 																type="button"
@@ -847,8 +888,7 @@ export function SettingsPage(props: { onClose: () => void }) {
 														disabled={
 															busy ||
 															(scope !== "global" &&
-																(field.section === "attachments" ||
-																	field.key === "models.proxies" ||
+																(field.key === "models.proxies" ||
 																	field.key === "models.default_proxy_id" ||
 																	field.key.endsWith(".proxy_id")))
 														}
@@ -918,17 +958,16 @@ export function SettingsPage(props: { onClose: () => void }) {
 	);
 }
 
-export function AttachmentPolicyNote({ data, scope }: { data: SettingsReadDTO; scope: SettingsScope }) {
-	const policy = data.attachment_retention;
-	if (!policy) return null;
-	const bytes = policy.large_file_threshold_bytes;
-	const ms = policy.large_file_ttl_ms;
-	const size = bytes % 1048576 ? bytes.toLocaleString() + " bytes" : bytes / 1048576 + " MiB";
-	const age = ms % 86400000 ? ms / 1000 + " seconds" : ms / 86400000 + (ms === 86400000 ? " day" : " days");
-	return <p className="settings-bottom-note">
-		On startup, Nimblings deletes session attachments of {size} or more after {age}. Chat history stays available.
-		{policy.threshold_overridden && " An environment variable overrides the file size threshold."}
-		{policy.retention_overridden && " An environment variable overrides the retention period."}
-		{scope === "project" && " Switch to Global to edit these settings."}
-	</p>;
+export function AttachmentPolicyNote() {
+	const [open, setOpen] = useState(false);
+	const storage = useQuery({ queryKey: qk.workspaceStorage, queryFn: workspaceClient.fetchWorkspaceStorage, enabled: open, retry: false });
+	return <>
+		<p className="settings-bottom-note">
+			Session attachments are kept until you delete them. The Workspace start page reminds you when a file is over 20 days old
+			or when twice the total artifact size exceeds free disk space. Deletion is permanent. There is no Trash.
+		</p>
+		<button type="button" className="text-button" onClick={() => setOpen(true)}>Open Workspace Storage Manager</button>
+		{open && <WorkspaceStorageModal data={storage.data} error={storage.isError}
+			retry={() => void storage.refetch()} close={() => setOpen(false)} />}
+	</>;
 }

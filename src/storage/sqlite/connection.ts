@@ -23,9 +23,20 @@ export function openSqliteDatabase(
 	return withStatementCache(sqlite);
 }
 
-/** Catalog reads never create files, take the writer lifetime lock or change journaling. */
-export function openReadonlySqliteDatabase(dbPath: string): SqliteDatabase {
-	const sqlite = new Database(dbPath, { strict: true, readonly: true });
+/** Ordinary catalog reads use a read-only handle. Management can opt into WAL sidecar creation. */
+export function openReadonlySqliteDatabase(dbPath: string, allowWalSidecars = false): SqliteDatabase {
+	let sqlite = new Database(dbPath, { strict: true, readonly: true });
+	if (allowWalSidecars) {
+		// macOS SQLite can require a writable handle to recreate absent WAL/SHM
+		// files after a clean close. Never create a database or allow SQL writes.
+		try {
+			sqlite.exec("SELECT 1 FROM sqlite_master LIMIT 1");
+		} catch (error) {
+			sqlite.close();
+			if ((error as { code?: string }).code !== "SQLITE_CANTOPEN") throw error;
+			sqlite = new Database(dbPath, { strict: true, readwrite: true, create: false });
+		}
+	}
 	sqlite.exec("PRAGMA query_only = ON");
 	sqlite.exec("PRAGMA busy_timeout = 5000");
 	return withStatementCache(sqlite);

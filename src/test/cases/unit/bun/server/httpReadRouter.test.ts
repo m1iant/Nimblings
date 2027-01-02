@@ -402,6 +402,7 @@ function createThrowingFacades(): AppServerReadRouteFacades {
 		getQueueEditRoute: route,
 		getSessionReopenReportsRoute: route,
 		getSessionListRoute: route,
+		getArchivedItemsRoute: route,
 		getSessionPageRoute: route,
 		getSessionAttachmentListRoute: route,
 		getElementTreeRoute: route,

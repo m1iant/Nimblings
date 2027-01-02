@@ -288,8 +288,8 @@ export function AgentMessageComposer(props: {
 					externalUploads
 					acceptPageDrop
 					onSubmit={send}
-					uploadImage={(image) =>
-						uploadConversationImage({ sessionId: props.sessionId, image })
+					uploadImage={(image, signal, cancelToken) =>
+						uploadConversationImage({ sessionId: props.sessionId, image, signal, cancelToken })
 					}
 					placeholder={props.placeholder}
 					ariaLabel="Message this Agent"

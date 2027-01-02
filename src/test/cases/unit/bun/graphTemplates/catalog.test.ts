@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { symlink, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { stringify } from "yaml";
@@ -189,4 +189,40 @@ it("prefers frozen, local, team and bundled versions in order and protects local
 	await expect(catalog.save(template("mine"))).rejects.toThrow(/already exists/);
 	await catalog.save(template("shared"));
 	expect(await readFile(join(project, ".nimblings/.gitignore"), "utf8")).toContain("!/graphTemplates/");
+});
+
+it("updates a validated project fragment atomically and deletes only its project file", async () => {
+	const catalog = createGraphTemplateCatalog(project, builtin);
+	const first = await catalog.save(template("custom"));
+	const path = join(project, ".nimblings", "graphTemplates", "custom.yaml");
+	await expect(catalog.update({ ...template("custom"), nodes: { start: { kind: "StartNode" } } })).rejects.toThrow(/StartNode/);
+	expect((await catalog.get("custom")).snapshot.version).toBe(first.version);
+	const updated = await catalog.update(template("custom", "Changed"));
+	expect(updated.version).not.toBe(first.version);
+	expect(updated).toEqual({ id: "custom", version: updated.version, reference: "custom@" + updated.version, source: "project", path });
+	expect((await catalog.get(updated.reference)).template.summary).toBe("Changed");
+	expect(await catalog.delete("custom")).toEqual({ id: "custom", deleted: true, path });
+	await expect(readFile(path)).rejects.toMatchObject({ code: "ENOENT" });
+	await expect(catalog.get("custom")).rejects.toThrow(/not found/);
+});
+
+it("orders writes and deletion across catalogs for the same project", async () => {
+	const first = createGraphTemplateCatalog(project, builtin);
+	const second = createGraphTemplateCatalog(project, builtin);
+	await Promise.all([first.save(template("custom")), second.update(template("custom", "Changed")), first.delete("custom")]);
+	await expect(second.get("custom")).rejects.toThrow(/not found/);
+});
+
+it("rejects unknown, built-in, unsafe and symlinked template targets", async () => {
+	const catalog = createGraphTemplateCatalog(project, builtin);
+	for (const id of ["missing", "step", "../step"]) {
+		await expect(catalog.update(template(id))).rejects.toMatchObject({ name: "GraphTemplateError" });
+		await expect(catalog.delete(id)).rejects.toMatchObject({ name: "GraphTemplateError" });
+	}
+	const dir = join(project, ".nimblings", "graphTemplates");
+	await mkdir(dir, { recursive: true });
+	await symlink(join(builtin, "step.yaml"), join(dir, "link.yaml"));
+	await expect(catalog.update(template("link"))).rejects.toThrow(/Unsafe/);
+	await expect(catalog.delete("link")).rejects.toThrow(/Unsafe/);
+	expect((await catalog.get("step")).source).toBe("builtin");
 });

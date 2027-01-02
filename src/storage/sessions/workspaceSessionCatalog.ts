@@ -15,6 +15,7 @@ import type { SessionDbHandle, StorageTransaction, StorageReader } from "../type
 export type WorkspaceSessionStorageOptions = {
 	project_root: string;
 	state_dir?: string;
+	allowWalSidecars?: boolean;
 	getOpenDb?: (sessionId: string) => SessionDbHandle | undefined;
 };
 export type WorkspaceSessionSummary = {
@@ -52,7 +53,7 @@ export function createWorkspaceSessionCatalog(
 		const stat = lstatSync(session.db_path);
 		if (!stat.isFile() || stat.isSymbolicLink())
 			throw new Error("Session catalog requires a normalized regular file.");
-		const sqlite = openReadonlySqliteDatabase(session.db_path);
+		const sqlite = openReadonlySqliteDatabase(session.db_path, options.allowWalSidecars);
 		const db = createSessionDbHandle(sqlite, session);
 		try {
 			return db.transaction(tx => {
@@ -141,7 +142,7 @@ function unopenableSummary(sessionId: string, path: string, reason: string): Wor
 	};
 }
 
-function readWorkspaceSessionSummarySync(
+export function readWorkspaceSessionSummarySync(
 	tx: StorageReader,
 	alreadyLoaded: boolean,
 ): WorkspaceSessionSummary {

@@ -199,7 +199,7 @@ class AttachmentE2eProviderAdapter implements ModelProviderAdapter {
 	}
 }
 
-test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project upload, tool export/@scratch/shell/grep, real 70s TTL startup deletion & UI degradation", async ({ page }) => {
+test("preserves uploaded attachments across restart and handles explicit deletion", async ({ page }) => {
 	test.setTimeout(testTime(180_000));
 
 	const prevThreshold = process.env.NIMBLINGS_LARGE_ATTACHMENT_THRESHOLD_BYTES;
@@ -212,7 +212,6 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 	const fixtureDir = await mkdtemp(join(tmpdir(), "nimblings-att-e2e-fix-"));
 	const globalConfigPath = join(nimblingsHome, "config.json");
 	const skillUserHome = join(fixtureDir, "home");
-	const trashDir = join(fixtureDir, "Trash");
 	const viteCacheDir = join(await realpath(fixtureDir), "vite-cache");
 	const adapter = new AttachmentE2eProviderAdapter();
 
@@ -224,7 +223,6 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 			workspaceRoot,
 			globalConfigPath,
 			skillUserHome,
-			trashDir,
 			host: "127.0.0.1",
 			port: 0,
 			liveProviderCalls: false,
@@ -299,10 +297,10 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		await composer.fill("Inspect all attachments and verify uploads/specs/project-spec.txt");
 		await page.getByTestId("session-file-input").setInputFiles([pngPath, logPath, pdfPath, largePath]);
 
-		// Large-file retention warning must show 50 MiB and 70 seconds
+		// Large-file retention warning must show the size threshold and manual deletion policy
 		await expect(page.getByTestId("attachment-retention")).toBeVisible({ timeout: testTime(15_000) });
 		await expect(page.getByTestId("attachment-retention")).toContainText("50 MiB");
-		await expect(page.getByTestId("attachment-retention")).toContainText("70 seconds");
+		await expect(page.getByTestId("attachment-retention")).toContainText("Kept until you delete it");
 
 		// Wait until all 3 generic files finish chunked uploading (no active progress bars) and Send is enabled
 		await expect(page.locator("progress[aria-label='File upload']")).toHaveCount(0, { timeout: testTime(60_000) });
@@ -357,59 +355,41 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		expect(largeHref).toBeTruthy();
 		const conversationUrl = page.url();
 
-		// 3. Check Settings page shows effective retention policy (50 MiB, 70s override)
+		// 3. Check Settings page shows manual retention policy (startup does NOT silently delete files)
 		await page.getByRole("button", { name: "Settings" }).click();
 		await page.getByRole("button", { name: "Attachments" }).click();
-		await expect(page.getByText(/On startup, Nimblings deletes session attachments of 50 MiB or more after 70 seconds\./)).toBeVisible({ timeout: testTime(15_000) });
-		await expect(page.getByRole("spinbutton", { name: "Large file threshold (MiB)" })).toHaveValue("50");
-		await expect(page.getByRole("spinbutton", { name: "Large file retention (days)" })).toHaveValue("7");
+		await expect(page.getByRole("button", { name: "Open Workspace Storage Manager" })).toBeVisible();
+		await expect(page.getByRole("spinbutton", { name: "Large file threshold (MiB)" })).toHaveCount(0);
+		await expect(page.getByRole("spinbutton", { name: "Large file retention (days)" })).toHaveCount(0);
 
-		// 4. Wait REAL 70+ seconds wall-clock for TTL expiration, then restart real Nimblings server!
+
+		// 4. Restart server and verify startup does NOT silently delete the 52 MiB attachment
 		await page.goto("about:blank");
-		const waitMs = Math.max(0, publishedAtMs + (TTL_SECONDS + 2) * 1000 - Date.now());
-		await new Promise(resolve => setTimeout(resolve, waitMs));
-
 		await stopStack();
 		baseUrl = await startStack();
 
-		// Poll until startup sweep completes and writes attachment-sweep-status.json
-		const sweepStatusPath = join(nimblingsHome, "attachment-sweep-status.json");
-		let sweepStatus: { deleted_count: number; freed_bytes: number } | undefined;
-		const deadline = Date.now() + testTime(20_000);
-		while (Date.now() < deadline) {
-			if (existsSync(sweepStatusPath)) {
-				const parsed = JSON.parse(await readFile(sweepStatusPath, "utf8")) as { deleted_count: number; freed_bytes: number };
-				if (parsed.deleted_count >= 1) {
-					sweepStatus = parsed;
-					break;
-				}
-			}
-			await new Promise(resolve => setTimeout(resolve, 250));
-		}
-		expect(sweepStatus).toBeDefined();
-		expect(sweepStatus!.deleted_count).toBe(1);
-		expect(sweepStatus!.freed_bytes).toBe(LARGE_FILE_BYTES);
-
-		// Verify ON DISK: 52 MiB expired artifact is DELETED; small artifacts & direct project file SURVIVE
-		expect(existsSync(largeArtifactPath)).toBe(false);
+		expect(existsSync(largeArtifactPath)).toBe(true);
 		expect(existsSync(pngArtifactPath)).toBe(true);
 		expect(existsSync(logArtifactPath)).toBe(true);
 		expect(existsSync(pdfArtifactPath)).toBe(true);
 		expect(existsSync(directDiskPath)).toBe(true);
 
-		// 5. Open restarted app in Chromium: verify cleanup banner, HTTP 410 Gone, and missing placeholder
+		// 5. Explicitly delete the 52 MiB attachment via the user-initiated DELETE API, then verify HTTP 410 & Deleted placeholder
+		const largeArtifactMatch = /\/sessions\/([^/]+)\/artifacts\/([^/?#]+)/.exec(largeHref!);
+		expect(largeArtifactMatch).toBeTruthy();
+		const deleteResp = await page.request.delete(`${baseUrl}/sessions/${largeArtifactMatch![1]}/artifacts/${largeArtifactMatch![2]}`);
+		expect(deleteResp.status()).toBe(200);
+		expect(existsSync(largeArtifactPath)).toBe(false);
+
 		const restartedConversationUrl = conversationUrl.replace(/^http:\/\/127\.0\.0\.1:\d+/, baseUrl);
 		await page.goto(restartedConversationUrl);
-		await expect(page.getByTestId("attachment-sweep-banner")).toBeVisible({ timeout: testTime(15_000) });
-		await expect(page.getByTestId("attachment-sweep-banner")).toContainText("Removed 1 expired attachment");
-		await expect(page.getByTestId("attachment-sweep-banner")).toContainText("52 MiB freed");
 
-		// Expired 52 MiB file renders as muted missing-attachment placeholder
+		// User-deleted 52 MiB file renders as muted missing-attachment placeholder
 		await expect(page.getByTestId("missing-attachment")).toHaveCount(1, { timeout: testTime(15_000) });
 		await expect(page.getByTestId("missing-attachment").first()).toContainText("dataset-large.bin");
-		await expect(page.getByTestId("missing-attachment").first()).toContainText("Expired or unavailable");
+		await expect(page.getByTestId("missing-attachment").first()).toContainText("Deleted");
 
-		// Direct HTTP fetch for expired large artifact returns 410 Gone
+		// Direct HTTP fetch for deleted large artifact returns 410 Gone
 		const goneResp = await page.request.get(`${baseUrl}${largeHref}`);
 		expect(goneResp.status()).toBe(410);
 
@@ -425,13 +405,6 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		await page.getByRole("button", { name: "Send", exact: true }).click();
 		await expect(page.getByText(/RECOVERED_AFTER_MISSING: missing=[12]/)).toBeVisible({ timeout: testTime(20_000) });
 		expect(adapter.observedMissingIds.length).toBeGreaterThanOrEqual(2);
-
-		// Dismiss cleanup banner and verify dismissal persists across reload
-		await page.getByRole("button", { name: "Dismiss cleanup notification" }).click();
-		await expect(page.getByTestId("attachment-sweep-banner")).toHaveCount(0);
-		await page.reload();
-		await expect(page.getByText("ATTACHMENTS_VERIFIED: shell=true grep=true")).toBeVisible({ timeout: testTime(15_000) });
-		await expect(page.getByTestId("attachment-sweep-banner")).toHaveCount(0);
 
 		expect(errors).toEqual([]);
 	} finally {

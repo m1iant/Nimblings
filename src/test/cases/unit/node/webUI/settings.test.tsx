@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingsReadDTO, SettingsFieldDTO } from "../../../../../server/settings/settingsContracts";
 import { AttachmentPolicyNote, AppearanceSettings, McpRuntimeStatus, SettingsPage } from "../../../../../webUI/settings/pageSettings";
+import { refreshSessionSkillCatalog } from "../../../../../webUI/settings/settingsClient";
 import { SettingsField } from "../../../../../webUI/settings/settingsFields";
 import { McpSettingsField } from "../../../../../webUI/settings/settingsMcp";
 import { fieldInput, inheritedDisplayValue, prepareSettingsChanges, type SettingDraft } from "../../../../../webUI/settings/settingsDraft";
@@ -17,6 +18,9 @@ const scene = vi.hoisted(() => ({
 		{ fields: Record<string, { input: string }> }
 	>,
 	queryError: null as Error | null,
+	section: "models",
+	feedback: vi.fn(),
+	invalidate: vi.fn(),
 }));
 vi.mock("@tanstack/react-query", () => ({
 	useQuery: () => ({
@@ -28,24 +32,33 @@ vi.mock("@tanstack/react-query", () => ({
 	useQueryClient: () => ({
 		cancelQueries: vi.fn(),
 		setQueryData: vi.fn(),
-		invalidateQueries: vi.fn(),
+		invalidateQueries: scene.invalidate,
 	}),
-	useMutation: () => ({ isPending: false, mutate: vi.fn() }),
+	useMutation: (options: {
+		mutationFn(input: unknown): Promise<unknown>;
+		onSuccess(result: unknown, input: unknown): void;
+		onError(error: unknown): void;
+	}) => ({
+		isPending: false,
+		mutate: (input: unknown) => options.mutationFn(input).then(result => options.onSuccess(result, input), options.onError),
+	}),
 }));
 vi.mock("react", async () => {
 	const { createRequire } = await import("node:module");
 	const react: typeof import("react") = createRequire(import.meta.url)("react");
 	return {
 		...react,
-		useState: (initial: unknown) =>
-			react.useState(
+		useState: (initial: unknown) => {
+			const state = react.useState(
 				initial &&
 					typeof initial === "object" &&
 					"global" in initial &&
 					"project" in initial
 					? scene.drafts
-					: initial,
-			),
+					: initial === "models" ? scene.section : initial,
+			);
+			return initial === "" && scene.section !== "models" ? [state[0], scene.feedback] : state;
+		},
 	};
 });
 const cleanSettings: SettingsReadDTO = {
@@ -71,6 +84,9 @@ const action = (html: string, text: string) =>
 		new RegExp(`<button\\b[^>]*>(?:(?!</button>)[\\s\\S])*?${text}</button>`),
 	)?.[0];
 beforeEach(() => {
+	scene.section = "models";
+	scene.feedback.mockClear();
+	scene.invalidate.mockClear();
 	scene.data = cleanSettings;
 	scene.scope = "global";
 	scene.queryError = null;
@@ -706,12 +722,58 @@ describe("McpSettingsField local override isolation", () => {
 	});
 });
 
-it("shows the effective short TTL separately from global configuration", () => {
-	const html = renderToStaticMarkup(createElement(AttachmentPolicyNote, { scope: "global", data: {
-		...cleanSettings, attachment_retention: { large_file_threshold_bytes: 1048576, large_file_ttl_ms: 70000,
-			retention_overridden: true, threshold_overridden: false },
-	} }));
-	expect(html).toContain("1 MiB");
-	expect(html).toContain("70 seconds");
-	expect(html).toContain("environment variable overrides the retention period");
+it("explains manual deletion and links to workspace storage", () => {
+	const html = renderToStaticMarkup(createElement(AttachmentPolicyNote));
+	expect(html).toContain("20 days");
+	expect(html).toContain("Open Workspace Storage Manager");
+	expect(html).toContain("no Trash");
+});
+
+it.each([
+	["mcp", "Stop MCP", "mcp-runtime/stop", "Stopped active MCP servers."],
+	["skills", "Refresh Skills", "skill-catalog/refresh", "Skill catalog refreshed."],
+] as const)("runs the %s action for the open Session", async (section, label, route, notice) => {
+	scene.section = section;
+	scene.data = {
+		...cleanSettings,
+		fields: [{ ...limit, section }],
+		skill_paths: { global: "/global", project: "/project", projectLocal: "/local" },
+		mcp_runtime: { servers: [{ server_id: "docs", state: "ready", tool_count: 1, transport_kind: "stdio" }] },
+	};
+	expect(pageHtml()).toContain(label + " is available when a Session is open.");
+	expect(pageHtml()).not.toContain(">" + label + "</button>");
+	const fetcher = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ status: "completed" }));
+	vi.stubGlobal("fetch", fetcher);
+	let click!: () => void;
+	function Capture() {
+		const page = SettingsPage({ sessionId: "session_test", onClose: () => undefined });
+		const status = findElement(page, element => element.type === McpRuntimeStatus);
+		const sectionView = status ? McpRuntimeStatus(status.props as Parameters<typeof McpRuntimeStatus>[0]) : page;
+		const button = findElement(sectionView, element => element.type === "button" && element.props.children === label);
+		expect(button?.props.disabled).toBe(false);
+		click = button!.props.onClick as () => void;
+		return page;
+	}
+	expect(renderToStaticMarkup(createElement(Capture))).toContain(label);
+	await click();
+	const [path, init] = fetcher.mock.calls[0];
+	expect(path).toBe("/sessions/session_test/" + route);
+	expect(init.method).toBe("POST");
+	expect(JSON.parse(String(init.body))).toEqual({ client_command_id: expect.any(String), payload: {} });
+	expect(scene.invalidate).toHaveBeenCalledWith({ queryKey: ["settings"] });
+	expect(scene.invalidate).toHaveBeenCalledWith({ queryKey: ["read", "session_test"] });
+	expect(scene.feedback).toHaveBeenCalledWith(notice);
+});
+
+it("reports a rejected refresh even when the HTTP request succeeded", async () => {
+	vi.stubGlobal("fetch", async () => Response.json({ status: "failed", error: { message: "Active FlowRuns" } }));
+	await expect(refreshSessionSkillCatalog("session_test")).rejects.toThrow("Active FlowRuns");
+});
+
+it.each([["stopped", false], ["ready", true]] as const)("disables Stop MCP for state %s with busy=%s", (state, busy) => {
+	const html = renderToStaticMarkup(createElement(McpRuntimeStatus, {
+		runtime: { servers: [{ server_id: "docs", state, tool_count: 0, transport_kind: "stdio" }] },
+		onStop: vi.fn(), stopBusy: busy,
+	}));
+	expect(action(html, "Stop MCP")).toContain("disabled");
 });

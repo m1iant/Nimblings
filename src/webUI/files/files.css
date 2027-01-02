@@ -1069,3 +1069,7 @@ hr.files-resizer { border: 0; margin: 0; }
 	.files-selection button { width: 38px; height: 38px; }
 	.files-entry input[type="checkbox"] { width: 18px; height: 18px; margin: 6px 5px 6px 8px; }
 }
+
+.files-attachments-list > li { display: flex; align-items: center; }
+.files-attachments-list .files-attachment-row { flex: 1; }
+.files-attachments-list button.danger { flex: none; padding: 5px; }

@@ -503,13 +503,120 @@ export function ModelsWorkbench(props: {
 		return catalog[providerId]?.models ?? [];
 	};
 
-	if (props.tab === "providers") {
-		const openaiInfo = catalog.openai;
-		const anthropicInfo = catalog.anthropic;
-		const openaiProxyId = readVal("models.providers.openai.proxy_id", "global").trim();
-		const anthropicProxyId = readVal("models.providers.anthropic.proxy_id", "global").trim();
-		const gatewayProxyId = readVal("models.providers.gateway.proxy_id", "global").trim();
+	const scope: SettingsScope = props.tab === "project" ? "project" : "global";
+	const isProject = scope === "project";
+	const activeDrafts = isProject ? props.projectDrafts : props.globalDrafts;
 
+	const isReset = (key: string) => {
+		const draft = activeDrafts[key];
+		return draft && "reset" in draft;
+	};
+	const gatewayFields = props.data.fields.filter((field) =>
+		field.key.startsWith("models.providers.gateway.") &&
+		(field.type === "secret"
+			? (isProject ? field.project_secret_set : field.global_secret_set)
+			: (isProject ? field.project_value : field.global_value) != null || !!activeDrafts[field.key]),
+	);
+	const keyStatus = (id: string) => {
+		const key = `models.providers.${id}.api_key`;
+		const field = fieldMap.get(key);
+		if (!(isProject ? field?.project_secret_set : field?.global_secret_set)) {
+			return isProject && field?.global_secret_set
+				? <div className="mw-field-note">API key saved in Global</div> : null;
+		}
+		return (
+			<div className="mw-row-head">
+				<span className="mw-field-note">
+					{isReset(key) ? (isProject ? "Will inherit on save" : "Key will be cleared on save") : "API key saved"}
+				</span>
+				<button type="button" className="mw-btn mw-btn-sm" disabled={props.busy || isReset(key)}
+					onClick={() => props.onChangeField(scope, key, { reset: true })}>
+					{isProject ? "Inherit" : "Clear API key"}
+				</button>
+			</div>
+		);
+	};
+	const builtinProxy = (id: "openai" | "anthropic" | "gateway", label: string) => {
+		if (isProject) return null;
+		const proxyId = readVal(`models.providers.${id}.proxy_id`, "global").trim();
+		return (
+			<label className="mw-field mw-oauth-proxy">
+				<span>Proxy</span>
+				<select aria-label={`${label} proxy`} value={proxyId} disabled={props.busy}
+					onChange={(e) => setBuiltinProviderProxy(id, e.target.value)}>
+					<option value="">Inherit Global ({globalProxySummary})</option>
+					<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
+					{missingProxyOption(proxyId)}
+					{savedProxyOptions.map((opt) => (
+						<option key={opt.value} value={opt.value}>{opt.label}</option>
+					))}
+				</select>
+			</label>
+		);
+	};
+	const builtinProviders = (
+		<section className="mw-group" aria-label="Local OAuth Modes">
+			<header className="mw-group-header">
+				<div className="mw-group-header-copy">
+					<h3>Local OAuth Modes (Built-in)</h3>
+					<span>Disabling a login stops Nimblings from using it. Files in <code>~/.codex</code> and <code>~/.claude</code> stay unchanged.</span>
+				</div>
+			</header>
+			<div className="mw-oauth-grid">
+				{([
+					["openai", "OpenAI", "Codex", "codex_login"],
+					["anthropic", "Anthropic", "Claude", "claude_oauth"],
+				] as const).map(([id, label, login, status]) => {
+					const key = `models.providers.${id}.local_oauth_enabled`;
+					const enabled = readVal(key, scope) !== "false";
+					const ready = enabled && catalog[id]?.auth_status === status;
+					return (
+						<div className="mw-oauth-cell" key={id}>
+							<div className="mw-row-head">
+								<span className="mw-row-title">{label} (Local OAuth - {login})</span>
+								<label className={`mw-badge${ready ? " is-ok" : ""}`}>
+									<input type="checkbox" aria-label={`${label} local OAuth`} checked={enabled}
+										disabled={props.busy}
+										onChange={(e) => props.onChangeField(scope, key, { input: e.target.checked })} />
+									{enabled ? "Enabled" : "Disabled"}
+								</label>
+							</div>
+							{ready && <div className="mw-field-note">Ready · {catalog[id]?.models.length ?? 0} models</div>}
+							{isProject && fieldMap.get(key)?.project_value != null && (
+								<button type="button" className="mw-btn mw-btn-sm" disabled={props.busy || isReset(key)}
+									onClick={() => props.onChangeField(scope, key, { reset: true })}>Inherit Global OAuth setting</button>
+							)}
+							{keyStatus(id)}
+							{builtinProxy(id, label)}
+						</div>
+					);
+				})}
+			</div>
+			{(catalog.gateway || gatewayFields.length > 0) && (
+				<div className="mw-row mw-gateway-proxy-row">
+					<div className="mw-row-head">
+						<div>
+							<span className="mw-row-title">Custom Gateway (Built-in)</span>
+							<div className="mw-row-sub">{catalog.gateway?.models.length ?? 0} models configured</div>
+						</div>
+						{gatewayFields.length > 0 && (
+							<button type="button" className="mw-btn mw-btn-sm"
+								disabled={props.busy || gatewayFields.every(f => isReset(f.key))}
+								onClick={() => {
+									for (const field of gatewayFields) props.onChangeField(scope, field.key, { reset: true });
+								}}>
+								{gatewayFields.every(f => isReset(f.key)) ? "Gateway will reset on save" : "Remove / Reset Gateway"}
+							</button>
+						)}
+					</div>
+					{keyStatus("gateway")}
+					{builtinProxy("gateway", "Custom Gateway")}
+				</div>
+			)}
+		</section>
+	);
+
+	if (props.tab === "providers") {
 		return (
 			<div className="mw-stack">
 				<section className="mw-group" aria-label="Network Proxies">
@@ -851,102 +958,7 @@ export function ModelsWorkbench(props: {
 					})}
 				</section>
 
-				<section className="mw-group" aria-label="Local OAuth Modes">
-					<header className="mw-group-header">
-						<div className="mw-group-header-copy">
-							<h3>Local OAuth Modes (Built-in)</h3>
-							<span>Always available side-by-side via your local machine logins. Override the proxy per provider if needed.</span>
-						</div>
-					</header>
-
-					<div className="mw-oauth-grid">
-						<div className="mw-oauth-cell">
-							<div className="mw-row-head">
-								<span className="mw-row-title">OpenAI (Local OAuth - Codex)</span>
-								<span className={`mw-badge${openaiInfo?.auth_status === "codex_login" ? " is-ok" : ""}`}>
-									{openaiInfo?.auth_status === "codex_login" ? "Ready" : "Local Codex"}
-								</span>
-							</div>
-							<div className="mw-field-note">
-								Uses <code>~/.codex/auth.json</code> · {openaiInfo?.models.length ?? 0} models
-							</div>
-							<label className="mw-field mw-oauth-proxy">
-								<span>Proxy</span>
-								<select
-									aria-label="OpenAI proxy"
-									value={openaiProxyId}
-									disabled={props.busy}
-									onChange={(e) => setBuiltinProviderProxy("openai", e.target.value)}
-								>
-									<option value="">Inherit Global ({globalProxySummary})</option>
-									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
-									{missingProxyOption(openaiProxyId)}
-									{savedProxyOptions.map((opt) => (
-										<option key={opt.value} value={opt.value}>
-											{opt.label}
-										</option>
-									))}
-								</select>
-							</label>
-						</div>
-
-						<div className="mw-oauth-cell">
-							<div className="mw-row-head">
-								<span className="mw-row-title">Anthropic (Local OAuth - Claude)</span>
-								<span className={`mw-badge${anthropicInfo?.auth_status === "claude_oauth" ? " is-ok" : ""}`}>
-									{anthropicInfo?.auth_status === "claude_oauth" ? "Ready" : "Local Claude"}
-								</span>
-							</div>
-							<div className="mw-field-note">
-								Uses <code>~/.claude/.credentials.json</code> · {anthropicInfo?.models.length ?? 0} models
-							</div>
-							<label className="mw-field mw-oauth-proxy">
-								<span>Proxy</span>
-								<select
-									aria-label="Anthropic proxy"
-									value={anthropicProxyId}
-									disabled={props.busy}
-									onChange={(e) => setBuiltinProviderProxy("anthropic", e.target.value)}
-								>
-									<option value="">Inherit Global ({globalProxySummary})</option>
-									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
-									{missingProxyOption(anthropicProxyId)}
-									{savedProxyOptions.map((opt) => (
-										<option key={opt.value} value={opt.value}>
-											{opt.label}
-										</option>
-									))}
-								</select>
-							</label>
-						</div>
-					</div>
-					{catalog.gateway ? (
-						<div className="mw-row mw-gateway-proxy-row">
-							<div className="mw-row-head">
-								<div>
-									<span className="mw-row-title">Custom Gateway (Built-in)</span>
-									<div className="mw-row-sub">{catalog.gateway.models.length} models configured</div>
-								</div>
-								<select
-									className="mw-mode-select"
-									aria-label="Custom Gateway proxy"
-									value={gatewayProxyId}
-									disabled={props.busy}
-									onChange={(e) => setBuiltinProviderProxy("gateway", e.target.value)}
-								>
-									<option value="">Inherit Global ({globalProxySummary})</option>
-									<option value={PROXY_DIRECT_VALUE}>Direct (Bypass proxy)</option>
-									{missingProxyOption(gatewayProxyId)}
-									{savedProxyOptions.map((opt) => (
-										<option key={opt.value} value={opt.value}>
-											{opt.label}
-										</option>
-									))}
-								</select>
-							</div>
-						</div>
-					) : null}
-				</section>
+				{builtinProviders}
 
 				<section className="mw-group" aria-label="API Key and Gateway Providers">
 					<header className="mw-group-header">
@@ -1090,7 +1102,9 @@ export function ModelsWorkbench(props: {
 											value={cp.auth_source}
 											disabled={props.busy}
 											onChange={(e) =>
-												update({ auth_source: e.target.value as "api_key" | "api_key_env" })
+												update(e.target.value === "api_key_env"
+													? { auth_source: "api_key_env", api_key: "", clear_api_key: !!cp.api_key_set }
+													: { auth_source: "api_key" })
 											}
 										>
 											<option value="api_key_env">Environment Variable</option>
@@ -1100,14 +1114,22 @@ export function ModelsWorkbench(props: {
 									{cp.auth_source === "api_key" ? (
 										<label className="mw-field">
 											<span>API Key</span>
-											<input
-												type="password"
-												aria-label={`Provider ${index + 1} API key`}
-												value={cp.api_key ?? ""}
-												placeholder={cp.api_key_set ? "Key saved · enter to replace" : "sk-..."}
-												disabled={props.busy}
-												onChange={(e) => update({ api_key: e.target.value, clear_api_key: false })}
-											/>
+											<div className="mw-proxy-password-row">
+												<input
+													type="password"
+													aria-label={`Provider ${index + 1} API key`}
+													value={cp.api_key ?? ""}
+													placeholder={cp.clear_api_key ? "Key will be cleared on save" : cp.api_key_set ? "Key saved · enter to replace" : "sk-..."}
+													disabled={props.busy}
+													onChange={(e) => update({ api_key: e.target.value, clear_api_key: false })}
+												/>
+												{cp.api_key_set && (
+													<button type="button" className="mw-btn mw-btn-sm" disabled={props.busy}
+														onClick={() => update({ api_key: "", clear_api_key: !cp.clear_api_key })}>
+														{cp.clear_api_key ? "Restore" : "Clear"}
+													</button>
+												)}
+											</div>
 										</label>
 									) : (
 										<label className="mw-field">
@@ -1120,6 +1142,7 @@ export function ModelsWorkbench(props: {
 												disabled={props.busy}
 												onChange={(e) => update({ api_key_env: e.target.value })}
 											/>
+											{cp.clear_api_key && <span className="mw-field-note">Key will be cleared on save</span>}
 										</label>
 									)}
 									<label className="mw-field">
@@ -1258,10 +1281,6 @@ export function ModelsWorkbench(props: {
 		);
 	}
 
-	const scope: SettingsScope = props.tab === "project" ? "project" : "global";
-	const isProject = scope === "project";
-	const activeDrafts = isProject ? props.projectDrafts : props.globalDrafts;
-
 	const roleEntries = [
 		...(isProject
 			? []
@@ -1330,6 +1349,7 @@ export function ModelsWorkbench(props: {
 
 	return (
 		<div className="mw-stack">
+			{isProject && builtinProviders}
 			<section className="mw-group" aria-label="Model Assignments">
 				<header className="mw-group-header">
 					<div className="mw-group-header-copy">

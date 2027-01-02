@@ -73,6 +73,11 @@ describe("server public HTTP route inventory", () => {
 				APP_SERVER_HTTP_WORKSPACE_ROUTE_CATALOG,
 				segments,
 			);
+			if (workspaceMethods && ["/sessions/session_app_server", "/sessions/session_app_server/artifacts/artifact_1"].includes(route.path)) {
+				expect(workspaceMethods).toEqual(["DELETE"]);
+				expect(isAppServerHttpReadPath(segments)).toBe(true);
+				continue;
+			}
 			if (workspaceMethods) {
 				expect(workspaceMethods).toEqual(route.allowedMethods);
 				expect(isAppServerHttpReadPath(segments)).toBe(false);

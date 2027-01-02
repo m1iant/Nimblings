@@ -187,13 +187,13 @@ export function copyExplorerPath(input: Transfer) {
 	return request<Entry & { from: string; entries_copied: number; skipped_symlinks: number }>("/copy", undefined, input);
 }
 
-export function deleteExplorerPath(path: string, permanent = false) {
-	return request<{ path: string; trashed: boolean }>("/delete", undefined, { path, permanent });
+export function deleteExplorerPath(path: string) {
+	return request<{ path: string }>("/delete", undefined, { path });
 }
 
 export type DeleteFailure = { path: string; code: string; message: string };
 
-export function batchDeleteExplorerPaths(paths: string[], permanent = false) {
-	return request<{ deleted: { path: string; trashed: boolean }[]; failed: DeleteFailure[] }>(
-		"/batch-delete", undefined, { paths, permanent });
+export function batchDeleteExplorerPaths(paths: string[]) {
+	return request<{ deleted: { path: string }[]; failed: DeleteFailure[] }>(
+		"/batch-delete", undefined, { paths });
 }

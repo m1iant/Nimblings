@@ -26,6 +26,7 @@ function toDto(
 		size_bytes: record.size_bytes,
 		created_at: record.created_at,
 		available: record.available,
+		unavailable_reason: record.unavailable_reason,
 		content_url: artifactContentPath(sessionId, record.artifact_id),
 	};
 }

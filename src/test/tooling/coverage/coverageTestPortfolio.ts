@@ -322,6 +322,7 @@ export const E2E_GENERAL_FILES = [
 	"src/test/cases/e2e/webUI/uiStabilization.e2e.ts",
 	"src/test/cases/e2e/webUI/uiStatusDelegation.e2e.ts",
 	"src/test/cases/e2e/webUI/webui.e2e.ts",
+	"src/test/cases/e2e/webUI/lifecycleManagement.e2e.ts",
 	"src/test/cases/e2e/webUI/workspaceFiles.e2e.ts",
 ] as const;
 

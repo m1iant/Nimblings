@@ -34,6 +34,7 @@ export type HttpBinaryRouteVariant = {
 };
 
 export type HttpMutationCommandBehavior =
+	| "archive_membership"
 	| "configuration_cas"
 	| "command_idempotent_with_conflict"
 	| "command_idempotent"
@@ -62,6 +63,7 @@ export type HttpMutationRouteCall = {
 
 export const CURRENT_HTTP_READ_ROUTE_VARIANTS = [
 	{ path: "/sessions/session_app_server/reopen-reports/hand-back-preview", allowedMethods: ["GET"], expectedRoute: "reopen_handback_preview", expectedParams: {sessionId: "session_app_server", query: new URLSearchParams()} },
+	{ path: "/sessions/session_app_server/archived-items", allowedMethods: ["GET", "POST"], expectedRoute: "archived_items", expectedParams: { sessionId: "session_app_server" } },
 	{path:"/sessions/session_app_server/conversations/conversation_captain/model-selection",allowedMethods:["GET", "PATCH"],expectedRoute:"conversation_model_selection",expectedParams:{sessionId:"session_app_server",conversationId:"conversation_captain"}},
 	{path:"/sessions/session_app_server/commands/by-client/client_1?conversation_id=conversation_captain",allowedMethods:["GET"],expectedRoute:"input_delivery_receipt",expectedParams:{sessionId:"session_app_server",clientCommandId:"client_1",conversationId:"conversation_captain"}},
 	{
@@ -368,6 +370,7 @@ export const CURRENT_HTTP_BINARY_ROUTE_VARIANTS = [
 		allowedMethods: ["POST"],
 		expectedRoute: "input_image_upload",
 	},
+	{ method: "DELETE", path: "/sessions/session_app_server/input-images/upload_1", allowedMethods: ["DELETE"], expectedRoute: "input_image_discard" },
 	{ method: "POST", path: "/sessions/session_app_server/input-uploads", allowedMethods: ["POST"], expectedRoute: "input_upload_init" },
 	...(["HEAD", "GET", "PATCH", "DELETE"] as const).map(method => ({
 		method, path: "/sessions/session_app_server/input-uploads/upload_1", allowedMethods: ["HEAD", "GET", "PATCH", "DELETE"], expectedRoute: "input_upload_part",
@@ -438,6 +441,7 @@ export const CURRENT_HTTP_MUTATION_ROUTE_VARIANTS = [
 	{method: "POST" as const, path: "/sessions/session_app_server/reopen-reports/hand-back/action_1/retry", allowedMethods: ["POST"], expectedRoute: "reopen_handback_retry", expectedParams: {sessionId:"session_app_server",actionId:"action_1"}, payload:{requested_by:{actor_id:"actor_captain"}}},
 	{ method: "POST", path: "/sessions/session_app_server/flow-runs/flow_run_1/restart", allowedMethods: ["POST"], expectedRoute: "flow_restart", expectedParams: { sessionId: "session_app_server", flowRunId: "flow_run_1" }, payload: { initial_variables: { seed: "fresh" }, requested_by: { actor_id: "actor_1" } } },
 	{ method: "POST", path: "/sessions/session_app_server/conversations/conversation_1/pause", allowedMethods: ["POST"], expectedRoute: "conversation_pause", expectedParams: { sessionId: "session_app_server", conversationId: "conversation_1" }, payload: { expected_turn_id: "turn_1", requested_by: { actor_id: "actor_1" } } },
+	{ method: "POST", path: "/sessions/session_app_server/archived-items", allowedMethods: ["GET", "POST"], expectedRoute: "set_archived_item", expectedParams: { sessionId: "session_app_server" }, payload: { kind: "graph", id: "graph_1", archived: true } },
 	{method:"PATCH",path:"/sessions/session_app_server/conversations/conversation_captain/model-selection",allowedMethods:["GET", "PATCH"],expectedRoute:"conversation_model_selection",expectedParams:{sessionId:"session_app_server",conversationId:"conversation_captain"},payload:{expected_revision:0,model_id:null,reasoning_effort:null}},
 	{method:"POST",path:"/sessions/session_app_server/commands/by-client/client_1/cancel",allowedMethods:["POST"],expectedRoute:"input_delivery_cancel",expectedParams:{sessionId:"session_app_server",clientCommandId:"client_1",conversationId:"conversation_captain"},payload:{conversation_id:"conversation_captain"}},
 	{method:"POST",path:"/sessions/session_app_server/conversations/conversation_captain/turns/turn_1/retry-connection",allowedMethods:["POST"],expectedRoute:"model_retry_wake",expectedParams:{sessionId:"session_app_server",conversationId:"conversation_captain",turnId:"turn_1"},payload:{reason:"manual"}},
@@ -883,6 +887,7 @@ export const CURRENT_HTTP_SSE_ROUTE_VARIANTS = [
 ] satisfies readonly HttpSseRouteVariant[];
 
 export const CURRENT_HTTP_MUTATION_COMMAND_BEHAVIOR = {
+	set_archived_item: "archive_membership",
 	conversation_model_selection: "configuration_cas",
 	input_delivery_cancel: "input_delivery_fence",
 	model_retry_wake: "retry_wake_hint",
@@ -952,6 +957,10 @@ export const CURRENT_HTTP_WORKSPACE_ROUTE_VARIANTS = [
 	{ surface: "mutation", method: "PATCH", path: "/workspace/teammates/teammate_1", route: "workspace_teammate_update", allowedMethods: ["GET", "PATCH", "DELETE"] },
 	{ surface: "mutation", method: "DELETE", path: "/workspace/teammates/teammate_1", route: "workspace_teammate_delete", allowedMethods: ["GET", "PATCH", "DELETE"] },
 	{ surface: "mutation", method: "POST", path: "/workspace/teammates/refresh", route: "workspace_teammates_refresh", allowedMethods: ["POST"] },
+	{ surface: "read", method: "GET", path: "/workspace/storage", route: "workspace_storage", allowedMethods: ["GET"] },
+	{ surface: "mutation", method: "POST", path: "/workspace/storage/delete", route: "workspace_storage_delete", allowedMethods: ["POST"] },
+	{ surface: "mutation", method: "DELETE", path: "/sessions/session_app_server/artifacts/artifact_1", route: "artifact_delete", allowedMethods: ["GET", "DELETE"] },
+	{ surface: "mutation", method: "DELETE", path: "/sessions/session_app_server", route: "session_delete", allowedMethods: ["GET", "DELETE"] },
 	{ surface: "mutation", method: "POST", path: "/sessions/session_app_server/rename", route: "session_rename", allowedMethods: ["POST"] },
 ] as const satisfies readonly PublicHttpRouteInventoryEntry[];
 
@@ -1026,6 +1035,7 @@ export function createRecordingReadFacades(
 		getQueueEditRoute: recordReadRoute(calls, "queue_edit"),
 		getSessionReopenReportsRoute: recordReadRoute(calls, "session_reopen_reports"),
 		getSessionListRoute: recordReadRoute(calls, "session_list"),
+		getArchivedItemsRoute: recordReadRoute(calls, "archived_items"),
 		getSessionPageRoute: recordReadRoute(calls, "session_page"),
 		getElementTreeRoute: recordReadRoute(calls, "element_tree"),
 		getElementPageRoute: recordReadRoute(calls, "element_page"),
@@ -1092,6 +1102,7 @@ export function createMissingReadFacades(
 		getQueueEditRoute: recordMissingReadRoute(calls, "queue_edit"),
 		getSessionReopenReportsRoute: recordMissingReadRoute(calls, "session_reopen_reports"),
 		getSessionListRoute: recordMissingReadRoute(calls, "session_list"),
+		getArchivedItemsRoute: recordMissingReadRoute(calls, "archived_items"),
 		getSessionPageRoute: recordMissingReadRoute(calls, "session_page"),
 		getElementTreeRoute: recordMissingReadRoute(calls, "element_tree"),
 		getElementPageRoute: recordMissingReadRoute(calls, "element_page"),
@@ -1189,6 +1200,7 @@ function createMutationFacades(
 			postReopenHandBackRetryRoute: record("reopen_handback_retry"),
 			postSessionExecutionControlRoute: (context, params, body) =>
 				record(`session_${params.action}`)(context, params, body),
+			postArchivedItemsRoute: record("set_archived_item"),
 			postSessionCreateRoute: record("session_create"),
 			postSessionStopRoute: (context, params, body) =>
 				record(`session_${params.action}`)(context, params, body),
@@ -1251,7 +1263,7 @@ export function httpMutationBody(
 	route: HttpMutationRouteVariant,
 	payload = route.payload,
 ): string {
-	return ["configuration_cas","existing_command_cleanup_retry","input_delivery_fence","retry_wake_hint"].includes(CURRENT_HTTP_MUTATION_COMMAND_BEHAVIOR[
+	return ["archive_membership","configuration_cas","existing_command_cleanup_retry","input_delivery_fence","retry_wake_hint"].includes(CURRENT_HTTP_MUTATION_COMMAND_BEHAVIOR[
 		route.expectedRoute as keyof typeof CURRENT_HTTP_MUTATION_COMMAND_BEHAVIOR
 	])
 		? JSON.stringify(payload)
@@ -1272,6 +1284,7 @@ export function createThrowingReadFacades(
 		getReopenHandBackPreviewRoute: failFacade(calls, "reopen_handback_preview"),
 		getSessionReopenReportsRoute: failFacade(calls, "session_reopen_reports"),
 		getSessionListRoute: failFacade(calls, "session_list"),
+		getArchivedItemsRoute: failFacade(calls, "archived_items"),
 		getSessionPageRoute: failFacade(calls, "session_page"),
 		getElementTreeRoute: failFacade(calls, "element_tree"),
 		getElementPageRoute: failFacade(calls, "element_page"),

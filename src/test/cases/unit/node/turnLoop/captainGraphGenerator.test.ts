@@ -71,9 +71,11 @@ describe("Captain Agent project context", () => {
 			"tool:graph.create",
 			"tool:graph.restore",
 			"tool:graph.run",
+			"tool:graph.template.delete",
 			"tool:graph.template.get",
 			"tool:graph.template.list",
 			"tool:graph.template.save",
+			"tool:graph.template.update",
 			"tool:graph.update",
 		]);
 	});

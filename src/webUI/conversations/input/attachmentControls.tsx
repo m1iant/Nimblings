@@ -11,8 +11,8 @@ function size(bytes: number) {
 	return Number((bytes / 1024 ** unit).toFixed(2)) + " " + ["B","KiB","MiB"][unit];
 }
 
-export function FileCard({ name, mime, bytes, missing, href, openInFilesHref, onDownload, children }: {
-	name: string; mime: string; bytes?: number; missing?: boolean; href?: string; openInFilesHref?: string; onDownload?: React.MouseEventHandler<HTMLAnchorElement>; children?: React.ReactNode;
+export function FileCard({ name, mime, bytes, missing, deleted, href, openInFilesHref, onDownload, children }: {
+	name: string; mime: string; bytes?: number; missing?: boolean; deleted?: boolean; href?: string; openInFilesHref?: string; onDownload?: React.MouseEventHandler<HTMLAnchorElement>; children?: React.ReactNode;
 }) {
 	const primaryLink = !missing && openInFilesHref
 		? <a className="attachment-card-open" href={openInFilesHref} title={`Open ${name} in Files`}>{name}</a>
@@ -22,7 +22,7 @@ export function FileCard({ name, mime, bytes, missing, href, openInFilesHref, on
 	return <span className="attachment-card" data-testid={missing ? "missing-attachment" : "file-card"} aria-disabled={missing}>
 		<FileText size={16} aria-hidden />
 		<span>{primaryLink}
-			<small>{mime}{bytes !== undefined && " · " + size(bytes)}{missing && " · Expired or unavailable"}</small>
+			<small>{mime}{bytes !== undefined && " · " + size(bytes)}{missing && (deleted ? " · Deleted" : " · Expired or unavailable")}</small>
 		</span>
 		{!missing && openInFilesHref && href && (
 			<a
@@ -76,8 +76,6 @@ export function AttachmentNotices({ draft, policy = DEFAULT_ATTACHMENT_RETENTION
 	const [closed, setClosed] = useState(dismissedSweep);
 	const large = draft.parts.some(p => (p.type === "file" || p.type === "image") && p.source !== "retained"
 		&& isLargeAttachment(p.source === "upload" ? p.file.size : p.uploaded.size_bytes, policy));
-	const seconds = policy.large_file_ttl_ms / 1000;
-	const duration = seconds % 86400 ? seconds + " seconds" : seconds / 86400 + (seconds === 86400 ? " day" : " days");
 	return <>
 		{sweep && sweep.deleted_count > 0 && closed !== sweep.swept_at &&
 			<div className="attachment-note" role="status" data-testid="attachment-sweep-banner">
@@ -86,8 +84,7 @@ export function AttachmentNotices({ draft, policy = DEFAULT_ATTACHMENT_RETENTION
 					onClick={() => { dismissSweep(sweep.swept_at); setClosed(sweep.swept_at); }}><X size={14}/></button>
 			</div>}
 		{large && <div className="attachment-note" role="status" data-testid="attachment-retention">
-			Attachments of {size(policy.large_file_threshold_bytes)} or more are cleaned up on startup after {duration}.
-			Upload via Files to keep them long term.
+			Large attachment ({size(policy.large_file_threshold_bytes)} or more). Kept until you delete it.
 		</div>}
 	</>;
 }

@@ -27,7 +27,7 @@ Select **Files** in the sidebar header to browse and edit project files in a
 new tab. Use **Pause Session** in the sidebar to hold new work across the
 Session. **Background** appears while commands, delegated tasks or timers are
 active. Open **Settings** at the bottom to configure model access and
-attachment retention. [Background work and controls](docs/user/background-work.md)
+manage attachment storage. [Background work and controls](docs/user/background-work.md)
 
 - **Captain agent** is where you give a project-level request, review a proposed
   workflow or ask for changes.
@@ -68,15 +68,14 @@ Paste screenshots, drag files onto the message box or use the paperclip button
 to attach images, logs, PDFs, archives or binaries to a conversation. Images
 display inline for vision-capable models; other files appear as downloadable
 cards that agents can read directly, export into your project or stage into
-temporary turn scratch space for shell commands and grep. When a file belongs
-in the project itself, use **Upload to project** to write it straight to the
-workspace folder without keeping a duplicate Session copy. Large Session
-attachments (50 MiB or more by default) expire automatically after 7 days,
-configurable in **Settings**.
+temporary turn scratch space for shell commands and grep. To add a file to the project itself, upload it through **Files**.
 
-[![A conversation highlights Open Files tab, an inline image alongside a downloadable file card, Read file and Attachment Export tool calls, and the Upload to project panel.](docs/images/chat-attachments.png)](docs/images/chat-attachments.png)
+Session attachments stay available until you delete them or their Session.
+Review disk usage under **Settings → Attachments**. Deleting a Session, file,
+or attachment is permanent. Run `nimblings manage` to review stored data
+across workspaces on this machine.
 
-[Share files and manage attachment retention](docs/user/files-and-attachments.md#share-images-and-files-in-chat)
+[Share files and manage attachments](docs/user/files-and-attachments.md#share-images-and-files-in-chat)
 
 ## Run the converter Graph
 

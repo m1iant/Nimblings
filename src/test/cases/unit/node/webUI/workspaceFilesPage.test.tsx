@@ -90,7 +90,7 @@ it("recognizes empty responses cleanly for text, image and binary files via boun
 	expect(fetcher).toHaveBeenCalledWith("/workspace/explorer/files/a%23%3F.txt", {
 		headers: { "X-Nimblings-Explorer": "1", "X-Nimblings-Preview-Limit": "2097152" }, signal,
 	});
-	vi.stubGlobal("fetch", async () => new Response(null, { status: 200, headers: { "content-type": "image/png", "x-file-size": "0" } }));
+	vi.stubGlobal("fetch", async () => Response.json({ size_bytes: 0 }, { status: 415 }));
 	expect(await loadPreview("empty.png", true, signal)).toMatchObject({ status: "binary", isImage: false, sizeBytes: 0 });
 	vi.stubGlobal("fetch", async () => new Response(null, { status: 416, headers: { "content-type": "application/pdf", "content-range": "bytes */0" } }));
 	expect(await loadPreview("empty.pdf", false, signal)).toMatchObject({ status: "binary", isImage: false, sizeBytes: 0 });
@@ -105,13 +105,12 @@ it("uses total size, bounds ignored ranges and treats bun.lockb as binary", asyn
 	expect(await loadPreview("bun.lockb", true, new AbortController().signal)).toMatchObject({ status: "binary" });
 });
 
-it("previews only bounded raster images as blobs and treats SVG as source", async () => {
+it("previews only bounded raster images with media tickets and treats SVG as source", async () => {
 	const signal = new AbortController().signal;
-	vi.stubGlobal("fetch", async () => new Response("image", { headers: { "content-type": "image/png" } }));
-	const image = await loadPreview("a.png", true, signal);
-	expect(image).toMatchObject({ isImage: true, imageUrl: expect.stringMatching(/^blob:/) });
-	if (image.status === "binary" && image.imageUrl) URL.revokeObjectURL(image.imageUrl);
-	vi.stubGlobal("fetch", async () => new Response("image", { headers: { "content-type": "image/png", "x-file-size": "10485761" } }));
+	const url = "/workspace/explorer/files/a.png?preview=1&token=test";
+	vi.stubGlobal("fetch", async () => Response.json({ kind: "image", mime: "image/png", size_bytes: 5, url }));
+	expect(await loadPreview("a.png", true, signal)).toMatchObject({ isImage: true, imageUrl: url });
+	vi.stubGlobal("fetch", async () => Response.json({ size_bytes: 52428801 }, { status: 413 }));
 	expect(await loadPreview("big.png", true, signal)).toMatchObject({ isImage: false });
 	vi.stubGlobal("fetch", async () => new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }));
 	expect(await loadPreview("a.svg", true, signal)).toMatchObject({ status: "text", content: "<svg/>" });
@@ -497,11 +496,10 @@ it("updates the active URL on ancestor rename and clears it only on confirmed pe
 	vi.stubGlobal("location", { search: "?files=1&file=src%2Fa.ts&line=2" });
 	const fetcher = vi.fn()
 		.mockResolvedValueOnce(Response.json({ path: "lib", moved: true }))
-		.mockResolvedValueOnce(Response.json({ code: "trash_unavailable" }, { status: 409 }))
-		.mockResolvedValueOnce(Response.json({ trashed: false }));
+		.mockResolvedValueOnce(Response.json({ path: "src" }));
 	vi.stubGlobal("fetch", fetcher);
 	function capture(action: string) {
-		let submit!: (name: string, permanent: boolean) => Promise<void>;
+		let submit!: (name: string) => Promise<void>;
 		function Capture() {
 			const page = WorkspaceFilesPage();
 			const tree = page.props.children[1].props.children[0].props;
@@ -510,17 +508,16 @@ it("updates the active URL on ancestor rename and clears it only on confirmed pe
 			else submit = dialog.props.submit;
 			return page;
 		}
-		expect(renderToStaticMarkup(<Capture />)).toContain(action === "Rename" ? "New name" : "Move to Trash");
+		expect(renderToStaticMarkup(<Capture />)).toContain(action === "Rename" ? "New name" : "Permanently delete <code>src</code>? This cannot be undone.");
 		return submit;
 	}
-	await capture("Rename")("lib", false);
+	await capture("Rename")("lib");
 	expect(replaceState).toHaveBeenCalledWith(null, "", "/ui?files=1&file=lib%2Fa.ts&line=2");
 	const remove = capture("Delete");
-	await expect(remove("", false)).rejects.toMatchObject({ code: "trash_unavailable" });
 	expect(replaceState).toHaveBeenCalledTimes(1);
-	await remove("", true);
+	await remove("");
 	expect(replaceState).toHaveBeenLastCalledWith(null, "", "/ui?files=1");
-	expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ path: "src", permanent: true });
+	expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ path: "src" });
 });
 
 it("preserves structured transfer and deletion errors", async () => {
@@ -528,8 +525,8 @@ it("preserves structured transfer and deletion errors", async () => {
 	for (const transfer of [copyExplorerPath, moveExplorerPath]) {
 		await expect(transfer({ from: "a.ts", new_name: "b.ts", mode: "create" })).rejects.toMatchObject({ code: "target_exists", path: "b.ts" });
 	}
-	vi.stubGlobal("fetch", async () => Response.json({ code: "trash_unavailable" }, { status: 409 }));
-	await expect(deleteExplorerPath("a.ts")).rejects.toMatchObject({ code: "trash_unavailable" });
+	vi.stubGlobal("fetch", async () => Response.json({ code: "forbidden" }, { status: 403 }));
+	await expect(deleteExplorerPath("a.ts")).rejects.toMatchObject({ code: "forbidden" });
 });
 
 it("recognizes each mixed EOL combination and saves LF", async () => {
@@ -623,7 +620,7 @@ it.each([false, true])("releases freshness preview blobs even when aborted=%s", 
 	const cleanup = runEffects();
 	await vi.advanceTimersByTimeAsync(12000);
 	if (aborted) cleanup();
-	pending.resolve(new Response("data", { headers: { "content-type": "image/png" } }));
+	pending.resolve(Response.json({ kind: "image", mime: "image/png", size_bytes: 4, url: "blob:preview" }));
 	await vi.advanceTimersByTimeAsync(1);
 	expect(revoked).toHaveBeenCalledWith(expect.stringMatching(/^blob:/));
 	if (!aborted) cleanup();
@@ -760,4 +757,12 @@ it("offers an independent directory picker in Explorer", () => {
 	const html = renderToStaticMarkup(<WorkspaceFilesPage />);
 	expect(html).toContain('aria-label="Upload folder"');
 	expect(html).toContain("webkitdirectory");
+});
+
+it("confirms permanent batch deletion before submitting", () => {
+	const html = renderToStaticMarkup(<WorkspaceActionDialog dialog={{ action: "Batch delete", paths: ["a", "b"] }}
+		close={vi.fn()} submit={vi.fn()} />);
+	expect(html).toContain("Delete permanently?");
+	expect(html).toContain("Permanently delete 2 items? This cannot be undone.");
+	expect(html).toContain(">Delete permanently</button>");
 });

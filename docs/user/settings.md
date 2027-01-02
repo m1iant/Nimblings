@@ -36,6 +36,14 @@ Use one of these options before sending your first message:
 | Which skills agents can load | **Skills**. Enable global or project skill folders, or add a folder. |
 | Tools supplied by another application | **MCP servers**. Add the command or URL, save and apply, then check the connection state and tool count. |
 | How generated images are produced | **Image generation**. To send an existing image or file, paste, drag or attach it in a conversation (see [Files and attachments](files-and-attachments.md)). |
-| Automatic cleanup of large chat attachments | **Attachments** (Global). Set the size threshold (default 50 MiB) and retention days (default 7 days) for startup cleanup. |
+| Space used by chat attachments | **Attachments → Open Workspace Storage Manager**. Review files and choose what to delete. |
 | Execution limits and model request behaviour | **Runtime**. |
 | How the page looks | **Appearance → Theme**. Classic and Notebook take effect immediately in this browser. |
+
+**Refresh Skills** and **Stop MCP** are available when a Session is open.
+
+## Storage reminders
+
+Nimblings keeps Session attachments until you delete them. Startup never removes published attachments. The Workspace start page shows a reminder when any artifact is older than 20 days or when `2 × total artifact size > free disk space`. Review and delete files in **Workspace Storage Manager**, **Files**, or `nimblings manage`.
+
+**Confirmed deletions are permanent and irreversible.** Nimblings has no Trash or Recycle Bin. This applies to Explorer files and folders, Sessions, chat attachments and other artifacts, Graph Templates, and Workspace data deleted with `nimblings manage`.

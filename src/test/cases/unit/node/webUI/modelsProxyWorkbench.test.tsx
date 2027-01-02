@@ -576,3 +576,98 @@ describe("ModelsWorkbench Network Proxies & per-provider proxy UI", () => {
 		expect(retargeted[0]?.password).toBeUndefined();
 	});
 });
+
+describe("Provider credential controls", () => {
+	function renderControls(data: SettingsReadDTO, tab: "providers" | "project" = "providers") {
+		const drafts: Record<string, SettingDraft> = {};
+		const onChangeField = vi.fn((_scope: SettingsScope, key: string, draft: SettingDraft) => {
+			drafts[key] = draft;
+		});
+		function render() {
+			let controls: ReactElement[] = [];
+			function Capture() {
+				const tree = ModelsWorkbench({
+					data, tab, busy: false, refreshingProviders: false,
+					globalDrafts: tab === "providers" ? drafts : {},
+					projectDrafts: tab === "project" ? drafts : {},
+					onChangeField, onRefreshProviders: vi.fn(),
+				});
+				controls = collectElements(tree);
+				return tree;
+			}
+			const html = renderToStaticMarkup(createElement(Capture));
+			const buttons = (name: string) => controls.filter(el => el.type === "button" &&
+				(el.props as { children: string }).children === name)
+				.map(el => el.props as { onClick: () => void });
+			const input = (name: string) => controls.find(el =>
+				(el.props as Record<string, unknown>)["aria-label"] === name)?.props as {
+					checked?: boolean;
+					onChange: (event: { target: { checked?: boolean; value?: string } }) => void;
+				};
+			return { html, buttons, input };
+		}
+		return { render, drafts, onChangeField };
+	}
+
+	it("clears, restores and replaces a saved key and clears it on switching to an environment variable", () => {
+		const data = makeSettingsData({ customProviders: [{
+			id: "example", base_url: "https://example.invalid", auth_source: "api_key", api_key_set: true,
+		}] });
+		const { render, drafts } = renderControls(data);
+		const provider = () => JSON.parse((drafts["models.custom_providers"] as { input: string }).input)[0];
+		render().buttons("Clear")[0]!.onClick();
+		expect(provider()).toMatchObject({ api_key: "", clear_api_key: true });
+		expect(render().html).toContain("Key will be cleared on save");
+		render().buttons("Restore")[0]!.onClick();
+		expect(provider().clear_api_key).toBe(false);
+		render().buttons("Clear")[0]!.onClick();
+		render().input("Provider 1 API key").onChange({ target: { value: "replacement" } });
+		expect(provider()).toMatchObject({ api_key: "replacement", clear_api_key: false });
+		render().input("Provider 1 key source").onChange({ target: { value: "api_key_env" } });
+		expect(provider()).toMatchObject({ api_key: "", clear_api_key: true, auth_source: "api_key_env" });
+		expect(render().html).toContain("Key will be cleared on save");
+	});
+
+	it("resets only saved fields in the active scope, including a gateway missing from the catalog", () => {
+		const data = makeSettingsData();
+		for (const id of ["openai", "anthropic", "gateway"]) {
+			data.fields.push({ ...makeField(`models.providers.${id}.api_key`, "secret"),
+				global_secret_set: true, project_secret_set: id === "openai" });
+		}
+		data.fields.push(makeField("models.providers.gateway.model_id", "string", "legacy"));
+		const { render, onChangeField } = renderControls(data);
+		const clears = render().buttons("Clear API key");
+		expect(clears).toHaveLength(3);
+		for (const button of clears) button.onClick();
+		for (const id of ["openai", "anthropic", "gateway"]) {
+			expect(onChangeField).toHaveBeenCalledWith("global", `models.providers.${id}.api_key`, { reset: true });
+		}
+		expect(render().html).toContain("Key will be cleared on save");
+		onChangeField.mockClear();
+		render().buttons("Remove / Reset Gateway")[0]!.onClick();
+		expect(onChangeField).toHaveBeenCalledTimes(2);
+		expect(onChangeField).toHaveBeenCalledWith("global", "models.providers.gateway.model_id", { reset: true });
+		expect(render().html).toContain("Gateway will reset on save");
+		const project = renderControls(data, "project");
+		project.render().buttons("Inherit")[0]!.onClick();
+		expect(project.onChangeField).toHaveBeenCalledWith("project", "models.providers.openai.api_key", { reset: true });
+		expect(project.render().buttons("Remove / Reset Gateway")).toHaveLength(0);
+	});
+
+	it("updates each OAuth toggle immediately", () => {
+		const data = makeSettingsData();
+		const { render, onChangeField } = renderControls(data);
+		for (const label of ["OpenAI", "Anthropic"]) {
+			const key = `models.providers.${label.toLowerCase()}.local_oauth_enabled`;
+			data.fields.push({ ...makeField(key, "boolean"), global_effective_value: true, global_value: true });
+			const name = label + " local OAuth";
+			expect(render().input(name).checked).toBe(true);
+			render().input(name).onChange({ target: { checked: false } });
+			expect(onChangeField).toHaveBeenCalledWith("global", key, { input: false });
+			expect(render().input(name).checked).toBe(false);
+			expect(render().html).toContain("Disabled");
+			render().input(name).onChange({ target: { checked: true } });
+			expect(render().input(name).checked).toBe(true);
+		}
+	});
+});

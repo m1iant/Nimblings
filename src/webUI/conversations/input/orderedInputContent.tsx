@@ -62,6 +62,7 @@ function HistoryAttachment({
 				href={part.content_url}
 				openInFilesHref={openInFilesHref}
 				missing={missing}
+				deleted={part.unavailable_reason === "deleted"}
 				onDownload={(event) => downloadHistoryFile(event, part, probing, setBroken, setRetry)}
 			>
 				{retry && <small role="status">Download unavailable. Click to retry.</small>}

@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronRight, FileText, Image as ImageIcon, Paperclip } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionAttachmentItemDTO } from "../../server";
-import { attachmentHref, fetchSessionAttachments } from "./sessionAttachmentClient";
+import { DeleteAttachmentButton } from "./deleteAttachmentButton";
+import { attachmentHref, fetchSessionAttachments, observeStorageChanges } from "./sessionAttachmentClient";
 
 function formatAttachmentSize(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
@@ -237,24 +238,25 @@ export function useSessionAttachments(
 		});
 	}, [sessionId, matchesSession, state.nextCursor, state.loadingMore]);
 
-	const markUnavailable = useCallback((artifactId: string) => {
+	const markUnavailable = useCallback((artifactId: string, reason?: "deleted") => {
 		setState((current) => {
-			if (!current.sessionId) return current;
+			if (!current.sessionId || current.sessionId !== sessionId) return current;
 			const nextItems = current.items.map((item) =>
-				item.artifact_id === artifactId && item.available ? { ...item, available: false } : item,
+				item.artifact_id === artifactId && (item.available || reason) ? { ...item, available: false, unavailable_reason: reason } : item,
 			);
 			const nextSelected =
-				current.selected && current.selected.artifact_id === artifactId && current.selected.available
-					? { ...current.selected, available: false }
+				current.selected && current.selected.artifact_id === artifactId && (current.selected.available || reason)
+					? { ...current.selected, available: false, unavailable_reason: reason }
 					: current.selected;
 			return { ...current, items: nextItems, selected: nextSelected };
 		});
-	}, []);
+	}, [sessionId]);
 
 	const retry = useCallback(() => {
 		setReloadTick((value) => value + 1);
 	}, []);
 
+	useEffect(() => observeStorageChanges(retry), [retry]);
 	const retryTarget = useCallback(() => {
 		setTargetRetryTick((value) => value + 1);
 	}, []);
@@ -274,6 +276,7 @@ export function useSessionAttachments(
 		loadMoreError: matchesSession ? state.loadMoreError : "",
 		loadMore,
 		markUnavailable,
+		markDeleted: (id: string) => markUnavailable(id, "deleted"),
 		retry,
 		retryTarget,
 	};
@@ -289,6 +292,7 @@ export function SessionAttachmentsSection({
 	loadMoreError,
 	activeAttachmentId,
 	onSelect,
+	onDeleted,
 	onLoadMore,
 	onRetry,
 }: {
@@ -301,6 +305,7 @@ export function SessionAttachmentsSection({
 	loadMoreError?: string;
 	activeAttachmentId?: string;
 	onSelect(item: SessionAttachmentItemDTO): void;
+	onDeleted?(id: string): void;
 	onLoadMore(): void;
 	onRetry(): void;
 }) {
@@ -382,9 +387,10 @@ export function SessionAttachmentsSection({
 											<Icon size={14} aria-hidden="true" />
 											<span className="files-attachment-name">{item.filename}</span>
 											<span className="files-attachment-meta">
-												{item.available ? formatAttachmentSize(item.size_bytes) : "Expired"}
+												{item.available ? formatAttachmentSize(item.size_bytes) : item.unavailable_reason === "deleted" ? "Deleted" : "Expired"}
 											</span>
 										</a>
+										{item.available && <DeleteAttachmentButton sessionId={sessionId} item={item} onDeleted={onDeleted} />}
 									</li>
 								);
 							})}

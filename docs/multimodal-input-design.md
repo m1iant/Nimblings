@@ -27,10 +27,10 @@ Nimblings intentionally **does not** build an inline workspace `@` file-mention 
 
 ## 2. WebUI Display Boundaries: What Renders Inline and What Does Not
 
-| Content type | Composer (before sending) | Conversation history (after sending) | Error / expired / missing state |
+| Content type | Composer (before sending) | Conversation history (after sending) | Deleted or missing content |
 |---|---|---|---|
-| **Natively supported images** (PNG / JPEG / WebP) | Inline thumbnail previews in insertion order with filename, remove/retry controls, and retention notice if large | Inline image display with click-to-zoom full preview and original download | When disk bytes are swept or missing, renders a muted placeholder card preserving filename and `"Expired or unavailable"` notice, **never crashing or blocking the Session** |
-| **Non-native file attachments** (PDF / TXT / LOG / CSV / ZIP / video / binary, etc.) | Compact file card (filename, MIME, size) plus effective retention notice when at or above threshold | Read-only file card (filename, MIME, size, download link; messages with multiple attachments offer `Download all (.zip)`) | When expired or missing on disk, card greys out with `"Expired or unavailable"` while text history stays intact |
+| **Natively supported images** (PNG / JPEG / WebP) | Inline thumbnail previews in insertion order with filename, remove/retry controls, and retention notice if large | Inline image display with click-to-zoom full preview and original download | User deletion shows **Deleted**. Otherwise missing content shows **Expired or unavailable**. |
+| **Non-native file attachments** (PDF / TXT / LOG / CSV / ZIP / video / binary, etc.) | Compact file card (filename, MIME, size) plus manual deletion notice when at or above threshold | Read-only file card (filename, MIME, size, download link; messages with multiple attachments offer `Download all (.zip)`) | The card keeps the filename and shows **Deleted** or **Expired or unavailable**. |
 | **Tool-produced images** (`image.read` / `image.generate` / MCP screenshots) | N/A | Attached under the corresponding tool row as a thumbnail with full-size preview | Uses the same degraded placeholder without blocking history inspection |
 | **Future native video / audio** | Same as images: inline player thumbnail card embedded in the ordered text stream | Inline `<video>` / `<audio>` player with playback and fullscreen support | Same degraded placeholder card as images |
 
@@ -62,7 +62,11 @@ Nimblings determines vision-input support uniformly via `resolveModelLimits(sele
   - **Important distinction**: For **non-native file attachments** (PDFs, logs, CSVs, archives) and **export/script workflows**, because the wire layer sends plain-text `[Attachment ...]` labels, **text-only models can still use `attachment.list`, `attachment.export`, `file.read({ artifact_id })`, and `shell.exec` on all attachments (including exporting image attachments into the project or processing them with Python/OCR scripts)**.
 - **Per-message input validation limits** (`src/core/contracts/conversationInput.ts`):
   - Native images: <= 20 MiB per image, up to 5 images and <= 50 MiB total per message, max dimension <= 8192 px, total pixels <= 32,000,000;
-  - Generic files use the separate `/sessions/:sessionId/input-uploads` chunked protocol. Session attachments meeting `size >= 50 MiB` and `now - mtime >= ttl` (7 days default) are cleaned up on startup; see [Attachments design](attachments.md) for settings and test-time second-level overrides.
+  - Generic files use the separate `/sessions/:sessionId/input-uploads` chunked protocol.
+
+Nimblings keeps Session attachments until you delete them. Startup never removes published attachments. The Workspace start page shows a reminder when any artifact is older than 20 days or when `2 × total artifact size > free disk space`. Review and delete files in **Workspace Storage Manager**, **Files**, or `nimblings manage`.
+
+**Confirmed deletions are permanent and irreversible.** Nimblings has no Trash or Recycle Bin. This applies to Explorer files and folders, Sessions, chat attachments and other artifacts, Graph Templates, and Workspace data deleted with `nimblings manage`.
 
 ### 3.3 Multimodal Capabilities Across Agent and Execution Modes
 
@@ -114,4 +118,4 @@ When models and providers natively support video or audio inputs, this design ex
 1. **Promote modality parts in `conversationInput.ts`**: Elevate `video/*` or `audio/*` from `file` to native `video` / `audio` parts (retaining `artifact_id`, `filename`, `mime`, `size_bytes`, and duration/resolution metadata).
 2. **WebUI rendering**: Support inline `<video>` / `<audio>` playback and expand controls in `orderedInputContent.tsx` and `orderedInputEditor.tsx`, just like images.
 3. **Capability gating**: Add `video_input?: boolean` / `audio_input?: boolean` flags in `modelLimits.ts` so native media blocks are sent only to supporting models, while other models fall back automatically to plain-text `[Attachment ...]` labels and can still process files via `attachment.export` to `@scratch/` + `ffmpeg`.
-4. **Zero changes to storage, cleanup, or tools**: The Session Artifact Store, large-file TTL cleanup, `attachment.export`, and `attachment.list` require no changes.
+4. **Zero changes to storage, cleanup, or tools**: The Session Artifact Store, manual attachment deletion, `attachment.export`, and `attachment.list` require no changes.

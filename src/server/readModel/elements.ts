@@ -164,7 +164,15 @@ export async function readElementTree(
 			...(mcpRuntimeTree.updated_at ? [mcpRuntimeTree.updated_at] : []),
 		]),
 	};
-	return options.navigationOnly ? pruneToNavigationTree(tree) : tree;
+	if (!options.navigationOnly) return tree;
+	const active = new Set(conversationTurns.filter(turn => !turn.terminal_at).map(turn => turn.conversation_id));
+	const queued = context.db.sqlite.prepare(`
+		SELECT DISTINCT target_conversation_id FROM commands
+		WHERE status = 'queued' AND target_conversation_id IS NOT NULL
+	`).all() as { target_conversation_id: string }[];
+	for (const row of queued) active.add(row.target_conversation_id);
+	if (active.size) tree.active_conversation_ids = [...active];
+	return pruneToNavigationTree(tree);
 }
 
 export async function getElementTreeRoute(

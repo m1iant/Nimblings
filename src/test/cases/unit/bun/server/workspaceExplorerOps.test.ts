@@ -6,29 +6,29 @@ import { listenAppServerNodeHttpServer, type AppServerNodeHttpListener } from ".
 import { createWorkspaceExplorerRouteHandler } from "../../../../../server/http/workspaceExplorerRoutes";
 
 let root: string;
-let trash: string;
+let linkTarget: string;
 let host: AppServerNodeHttpListener;
 let explorer: ReturnType<typeof createWorkspaceExplorerRouteHandler>;
 
-async function start(trashDir: string | null) {
+async function start() {
 	const trustedHosts = new Set<string>();
-	explorer = createWorkspaceExplorerRouteHandler({ projectRoot: root, trustedHosts, trashDir, activeDbPaths: () => [join(root, "db")] });
+	explorer = createWorkspaceExplorerRouteHandler({ projectRoot: root, trustedHosts, activeDbPaths: () => [join(root, "db")] });
 	host = await listenAppServerNodeHttpServer(undefined, { workspaceFileRoute: explorer });
 	trustedHosts.add(new URL(host.url).host);
 }
 
 beforeEach(async () => {
 	root = await mkdtemp(join(tmpdir(), "nimblings-ops-"));
-	trash = join(root, "trash");
-	await mkdir(trash);
+	linkTarget = join(root, "linkTarget");
+	await mkdir(linkTarget);
 	await mkdir(join(root, "src"));
 	await writeFile(join(root, "src/a.ts"), "source");
-	await start(trash);
+	await start();
 });
 
 afterEach(async () => {
 	await explorer.close();
-	await host.close();
+	await host?.close();
 	await rm(root, { recursive: true, force: true });
 });
 
@@ -54,7 +54,7 @@ it("renames and moves without overwriting conflicting siblings", async () => {
 });
 
 it("copies exclusively, counts nested entries and skips links", async () => {
-	await symlink(trash, join(root, "src/link"));
+	await symlink(linkTarget, join(root, "src/link"));
 	await post("copy", { from: "src/link" }, 403);
 	await post("move", { from: "src/link" }, 403);
 	await post("copy", { from: "src", mode: "create" }, 409);
@@ -88,26 +88,18 @@ it("protects roots, invalid targets, active database aliases and staging descend
 	}
 });
 
-it("preserves existing Trash items and refuses symlink Trash directories", async () => {
-	await writeFile(join(trash, "a.ts"), "old");
-	expect(await post("delete", { path: "src/a.ts" })).toEqual({ path: "src/a.ts", trashed: true });
-	expect(await readFile(join(trash, "a.ts"), "utf8")).toBe("old");
-	expect(await readFile(join(trash, "a.ts 2"), "utf8")).toBe("source");
-	await rm(trash, { recursive: true });
-	await symlink(root, trash);
-	expect(await post("delete", { path: "src" }, 409)).toMatchObject({ code: "trash_unavailable" });
+it("deletes files directly without a permanent flag", async () => {
+	expect(await post("delete", { path: "src/a.ts" })).toEqual({ path: "src/a.ts" });
+	await post("delete", { path: "src/a.ts" }, 404);
 });
 
-it("requires explicit permanent confirmation and never follows nested links", async () => {
-	await explorer.close();
-	await host.close();
-	await start(null);
-	await symlink(trash, join(root, "src/link"));
-	await writeFile(join(trash, "keep"), "keep");
-	expect(await post("delete", { path: "src", permanent: "true" }, 409)).toMatchObject({ code: "trash_unavailable" });
+it("validates the legacy flag and never follows nested links", async () => {
+	await symlink(linkTarget, join(root, "src/link"));
+	await writeFile(join(linkTarget, "keep"), "keep");
+	await post("delete", { path: "src", permanent: "true" }, 400);
 	expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("source");
-	expect(await post("delete", { path: "src", permanent: true })).toEqual({ path: "src", trashed: false });
-	expect(await readFile(join(trash, "keep"), "utf8")).toBe("keep");
+	expect(await post("delete", { path: "src", permanent: true })).toEqual({ path: "src" });
+	expect(await readFile(join(linkTarget, "keep"), "utf8")).toBe("keep");
 	await post("delete", { path: "src" }, 404);
 });
 
@@ -125,10 +117,10 @@ it("collapses selected descendants with segment boundaries and isolates protecte
 	await writeFile(join(root, "db"), "active");
 	await link(join(root, "db"), join(root, "src/alias"));
 	expect(await post("batch-delete", { paths: ["foo/a", "foo", "db", "src", "foo", "foobar"] })).toEqual({
-		deleted: [{ path: "foo", trashed: true }, { path: "foobar", trashed: true }],
+		deleted: [{ path: "foo" }, { path: "foobar" }],
 		failed: ["db", "src"].map(path => ({ path, code: "forbidden", message: expect.any(String) })),
 	});
-	expect(await readFile(join(trash, "foo/a"), "utf8")).toBe("a");
+	await post("delete", { path: "foo" }, 404);
 	expect(await readFile(join(root, "db"), "utf8")).toBe("active");
 });
 
@@ -141,13 +133,10 @@ it("validates the entire raw batch before deleting anything", async () => {
 	expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("source");
 });
 
-it("accepts a batch larger than 16 KiB and reports unavailable Trash separately", async () => {
+it("accepts a batch larger than 16 KiB and reports missing paths separately", async () => {
 	const paths = Array.from({ length: 100 }, (_, i) => "x".repeat(180) + i);
 	await Promise.all(paths.map(path => writeFile(join(root, path), "")));
 	expect((await post("batch-delete", { paths })).deleted).toHaveLength(paths.length);
-	await rm(trash, { recursive: true });
 	const result = await post("batch-delete", { paths: ["src", "missing"] });
-	expect(result).toMatchObject({ deleted: [], failed: [{ path: "src", code: "trash_unavailable" }, { path: "missing", code: "not_found" }] });
-	expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("source");
-	expect(await post("batch-delete", { paths: ["src"], permanent: true })).toEqual({ deleted: [{ path: "src", trashed: false }], failed: [] });
+	expect(result).toMatchObject({ deleted: [{ path: "src" }], failed: [{ path: "missing", code: "not_found" }] });
 });

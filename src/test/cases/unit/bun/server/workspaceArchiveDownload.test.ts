@@ -198,5 +198,9 @@ it("archives only linked message files and images and rejects missing or foreign
 	await writeFile(path, Buffer.alloc(png.length));
 	expect((await get()).status).toBe(500);
 	await rm(path);
+	const remaining = await get();
+	expect(remaining.status).toBe(200);
+	expect([...storeZipContents(remaining.bytes).keys()]).toEqual(["f (1).zip", "f.zip"]);
+	for (const stage of stages) await rm(getArtifactSync(db, stage.artifact_id)!.storage_path!);
 	expect((await get()).status).toBe(410);
 });
