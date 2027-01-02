@@ -59,7 +59,7 @@ describe("Nimblings server start entrypoint", { timeout: testTime(20_000) }, () 
 					defaultModelId: "gpt-6.2-sol",
 					providers: {
 						openai: {
-							authSource: "codex_chatgpt",
+							authSource: "unavailable",
 							reasoningEffort: "max",
 						},
 					},

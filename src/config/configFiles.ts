@@ -350,6 +350,31 @@ export async function readConfigFile(
 				delete value.attachments;
 			}
 		}
+		if (scope !== "global" && value.setup !== undefined) {
+			diagnostics.push({
+				code: `${scope}_config.setup_global_only`,
+				message: "Setup state is global only and cannot be overridden by project config.",
+				path: "setup",
+			});
+			delete value.setup;
+		}
+		if (
+			scope !== "global" &&
+			isConfigRecord(value.models) &&
+			isConfigRecord(value.models.providers)
+		) {
+			for (const providerId of ["openai", "anthropic"] as const) {
+				const providerEntry = value.models.providers[providerId];
+				if (isConfigRecord(providerEntry) && providerEntry.local_oauth_enabled === true) {
+					diagnostics.push({
+						code: `${scope}_config.local_oauth_enabled_global_only`,
+						message: `Enabling local OAuth for "${providerId}" is global only and cannot be escalated by project config.`,
+						path: `models.providers.${providerId}.local_oauth_enabled`,
+					});
+					delete providerEntry.local_oauth_enabled;
+				}
+			}
+		}
 		const reservedPaths = findForbiddenConfigKeys(value);
 		const secretPaths = findPlaintextSecrets(value);
 		if (reservedPaths.length > 0 || secretPaths.length > 0) {
@@ -463,6 +488,9 @@ export function mergeHydratedConfigLayers(input: {
 	// A workspace must never set the deletion policy for other workspaces.
 	if (input.globalValue.attachments === undefined) delete merged.attachments;
 	else merged.attachments = input.globalValue.attachments;
+	// First-run setup state is Global-only and shared across workspaces.
+	if (input.globalValue.setup === undefined) delete merged.setup;
+	else merged.setup = structuredClone(input.globalValue.setup);
 	// Proxy definitions and assignments are Global-only so an untrusted repository
 	// cannot redirect model or OAuth traffic through an attacker-controlled proxy.
 	const globalModels = isConfigRecord(input.globalValue.models)
@@ -487,6 +515,20 @@ export function mergeHydratedConfigLayers(input: {
 						: undefined;
 				if (globalProvider?.proxy_id === undefined) delete providerValue.proxy_id;
 				else providerValue.proxy_id = globalProvider.proxy_id;
+				if (providerId === "openai" || providerId === "anthropic") {
+					if (globalProvider?.auth_source === "unavailable") {
+						providerValue.auth_source = "unavailable";
+						delete providerValue.api_key_env;
+					}
+					if (globalProvider?.local_oauth_enabled === false) {
+						providerValue.local_oauth_enabled = false;
+					} else if (
+						globalProvider?.local_oauth_enabled !== true &&
+						providerValue.local_oauth_enabled === true
+					) {
+						delete providerValue.local_oauth_enabled;
+					}
+				}
 			}
 		}
 		const projectModelsRaw = isConfigRecord(input.projectMergedFiles.models)
@@ -564,19 +606,15 @@ export function mergeHydratedConfigLayers(input: {
 		const hasBoundWorkspaceKey =
 			typeof effectiveProjectProvider?.api_key === "string" &&
 			effectiveProjectProvider.api_key.trim().length > 0;
-		const projectExplicitApiKeyEnv =
-			typeof projectProvider.api_key_env === "string" &&
-			projectProvider.api_key_env.trim().length > 0;
 		if (isConfigRecord(mergedProviders[providerId])) {
 			const target = mergedProviders[providerId] as Record<string, unknown>;
 			if (!hasBoundWorkspaceKey) {
 				delete target.api_key;
 			}
-			if (!projectExplicitApiKeyEnv) {
-				delete target.api_key_env;
-				if (!hasBoundWorkspaceKey) {
-					target.auth_source = "api_key";
-				}
+			// A project-level base_url override must never redirect a host env key to a new destination.
+			delete target.api_key_env;
+			if (!hasBoundWorkspaceKey) {
+				target.auth_source = "api_key";
 			}
 		}
 	}

@@ -93,7 +93,8 @@ export type ModelProviderAuthSource =
 	| "api_key"
 	| "api_key_env"
 	| "codex_chatgpt"
-	| "claude_oauth";
+	| "claude_oauth"
+	| "unavailable";
 
 export type AuthoredModelProviderConfig = {
 	model_id?: string;
@@ -168,6 +169,7 @@ export type ResolvedModelProviderConfig = {
 	apiKeyEnv: string;
 	apiKey?: string;
 	authSource: ModelProviderAuthSource | "unavailable";
+	localOauthEnabled?: boolean;
 	unavailableReason?: string;
 	reasoningEffort?: ModelReasoningEffort;
 	pricing?: ResolvedModelProviderPricingConfig;
@@ -584,19 +586,39 @@ function resolveProviders(
 			`models.providers.${key}.base_url`,
 			diagnostics,
 		);
-		const authSource = resolveProviderAuthSource(
+		const authSourceRaw = resolveProviderAuthSource(
 			value.auth_source,
 			key,
 			diagnostics,
 		);
+		let localOauthEnabled: boolean | undefined;
+		if (value.local_oauth_enabled !== undefined) {
+			if (typeof value.local_oauth_enabled === "boolean") {
+				localOauthEnabled = value.local_oauth_enabled;
+			} else {
+				diagnostics.push({
+					code: "model_runtime.local_oauth_enabled_invalid",
+					message: `models.providers.${key}.local_oauth_enabled must be a boolean.`,
+					path: `models.providers.${key}.local_oauth_enabled`,
+				});
+			}
+		}
+		const authSource: ModelProviderAuthSource =
+			localOauthEnabled === false &&
+			((key === "openai" && authSourceRaw === "codex_chatgpt") ||
+				(key === "anthropic" && authSourceRaw === "claude_oauth"))
+				? "unavailable"
+				: authSourceRaw;
 		const explicitApiKeyEnv = optionalNonEmptyString(
 			value.api_key_env,
 			`models.providers.${key}.api_key_env`,
 			diagnostics,
 		);
 		const apiKeyEnv =
-			explicitApiKeyEnv ??
-			(authSource === "api_key" || baseUrl ? "" : defaultApiKeyEnv(key));
+			authSource === "unavailable"
+				? ""
+				: (explicitApiKeyEnv ??
+					(authSource === "api_key" || baseUrl ? "" : defaultApiKeyEnv(key)));
 		const apiKey = optionalNonEmptyString(
 			value.api_key,
 			`models.providers.${key}.api_key`,
@@ -630,6 +652,7 @@ function resolveProviders(
 			apiKeyEnv,
 			...(apiKey ? { apiKey } : {}),
 			authSource,
+			...(localOauthEnabled !== undefined ? { localOauthEnabled } : {}),
 			...(reasoningEffort ? { reasoningEffort } : {}),
 			...(pricing ? { pricing } : {}),
 			...(proxyId ? { proxyId } : {}),
@@ -689,11 +712,20 @@ function resolveProviderAuthSource(
 		value !== "api_key" &&
 		value !== "api_key_env" &&
 		value !== "codex_chatgpt" &&
-		value !== "claude_oauth"
+		value !== "claude_oauth" &&
+		value !== "unavailable"
 	) {
 		diagnostics.push({
 			code: "model_runtime.auth_source_invalid",
-			message: `models.providers.${providerId}.auth_source must be one of: api_key, api_key_env, codex_chatgpt, claude_oauth.`,
+			message: `models.providers.${providerId}.auth_source must be one of: api_key, api_key_env, codex_chatgpt, claude_oauth, unavailable.`,
+			path: `models.providers.${providerId}.auth_source`,
+		});
+		return "api_key_env";
+	}
+	if (value === "unavailable" && providerId !== "openai" && providerId !== "anthropic") {
+		diagnostics.push({
+			code: "model_runtime.auth_source_provider_invalid",
+			message: "Unavailable auth_source is only supported for built-in openai and anthropic providers.",
 			path: `models.providers.${providerId}.auth_source`,
 		});
 		return "api_key_env";

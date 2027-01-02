@@ -1,6 +1,7 @@
 import { decodeInputFilename, imageUploadError, inputUploadRoute } from "./inputUploadRoutes";
 import { routeMethodNotAllowedResponse } from "./errorResponses";
 import { SettingsServiceError, type SettingsService } from "../settings/settingsService";
+import type { SetupService } from "../setup/setupService";
 import { type SettingsRuntimeGate } from "../settings/settingsRuntime";
 import { handleSettingsRoute } from "./settingsRoutes";
 import { closeSync, createReadStream } from "node:fs";
@@ -96,6 +97,7 @@ export type AppServerNodeHttpServerInput = {
 	/** Read-only workspace file streaming route (runs before resolving a Session runtime). */
 	workspaceFileRoute?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 	settingsService?: SettingsService;
+	setupService?: SetupService;
 	settingsRuntimeGate?: SettingsRuntimeGate;
 	readFacades?: Partial<AppServerReadRouteFacades>;
 	mutationFacades?: AppServerHttpMutationRouteFacades;
@@ -249,7 +251,7 @@ async function handleAdmittedAppServerNodeHttpRequest(
 	const method = request.method ?? "GET";
 	const parsed = parseAppHttpRouteRequest({ method, path });
 	if (matchAppServerHttpRoutePattern(SETTINGS_PREFIX, parsed.segments, true)) {
-		writeJsonNodeResponse(response, await handleSettingsRoute(input.settingsService, request, parsed.segments));
+		writeJsonNodeResponse(response, await handleSettingsRoute(input.settingsService, request, parsed.segments, input.setupService));
 		return;
 	}
 	const workspaceResponse = await input.workspaceRoute?.(request);

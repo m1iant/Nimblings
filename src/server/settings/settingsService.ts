@@ -1,5 +1,5 @@
 import { readAttachmentSweepStatus, resolveAttachmentRetention } from "../../config";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
 	closeSync,
 	constants,
@@ -44,12 +44,26 @@ import {
 	SETTINGS_FIELDS,
 	resolveDefaultSkillPaths,
 	resolveEffectiveModelProxyForProviderStrict,
+	resolveEnvKeyAdmission,
+	resolveLocalOAuthAdmission,
 	resolveProductModelRuntimeConfig,
 	type AuthoredModelRuntimeConfig,
 	validateCredentialsStoreRecord,
 	withCredentialsLock,
 } from "../../config";
 import { createModelProxyFetch, describeEffectiveModelProxy } from "../../model";
+import {
+	catalogCredentialKey as credentialKey,
+	catalogStateForOutcome,
+	describeProxyForCatalog,
+	formatCatalogProxyError as formatStrictProxyError,
+	isClaudeLocalAuthReady,
+	isCodexLocalAuthReady,
+	isTestCatalogEnv as isTestEnv,
+	mergeCatalogModelOptions as mergeModelOptions,
+	parseRefreshProviderTarget,
+	anthropicModelsEndpoint,
+} from "./providerCatalogMeta";
 import { validateModelAndReasoningEffort } from "./modelSelection";
 import {
 	ANTHROPIC_MODEL_PRESETS,
@@ -67,6 +81,7 @@ import {
 import {
 	type ProviderCatalogEntryDTO,
 	type ProviderCatalogModelDTO,
+	type ProviderCatalogSource,
 	type SettingsFieldDTO,
 	type SettingsReadDTO,
 	type SettingsScope,
@@ -74,6 +89,7 @@ import {
 	type SettingsSaveDTO,
 } from "./settingsContracts";
 import {
+	computeFieldCredentialStatus,
 	decodeCustomProvidersEdit,
 	decodeModelAliasesEdit,
 	decodeModelProxiesEdit,
@@ -82,70 +98,18 @@ import {
 	safeFieldValue,
 	scopeInfo,
 	setField,
+	validateApply,
 	validateEffective,
 	validateField,
+	validateSave,
 } from "./settingsFieldValues";
 
-
-export function validateApply(value: unknown): SettingsRevisions {
-	if (
-		!isConfigRecord(value) ||
-		Object.keys(value).some((key) => key !== "revisions") ||
-		!isConfigRecord(value.revisions) ||
-		Object.keys(value.revisions).length !== 2 ||
-		!["global", "project"].every(
-			(key) =>
-				typeof (value.revisions as Record<string, unknown>)[key] === "string" &&
-				((value.revisions as Record<string, string>)[key]?.length ?? 0) <= 128,
-		)
-	)
-		throw new SettingsServiceError(
-			400,
-			"Provide the saved Global and Project revisions to apply.",
-		);
-	return value.revisions as SettingsRevisions;
-}
-
-export function validateSave(value: unknown): SettingsSaveDTO {
-	if (
-		!isConfigRecord(value) ||
-		typeof value.revision !== "string" ||
-		value.revision.length > 128 ||
-		!Array.isArray(value.changes) ||
-		value.changes.length < 1 ||
-		value.changes.length > SETTINGS_FIELDS.length ||
-		Object.keys(value).some((key) => key !== "revision" && key !== "changes")
-	)
-		throw new SettingsServiceError(
-			400,
-			"Provide a revision and a nonempty list of settings changes.",
-		);
-	const keys = new Set<string>();
-	for (const change of value.changes) {
-		if (
-			!isConfigRecord(change) ||
-			typeof change.key !== "string" ||
-			keys.has(change.key) ||
-			Object.keys(change).some(
-				(key) => !["key", "value", "reset"].includes(key),
-			) ||
-			(change.reset === true
-				? "value" in change
-				: !("value" in change) || "reset" in change)
-		)
-			throw new SettingsServiceError(
-				400,
-				"Each settings field must occur once with a value or reset: true.",
-			);
-		keys.add(change.key);
-	}
-	return value as SettingsSaveDTO;
-}
+export { validateApply, validateSave };
 
 
 export class SettingsServiceError extends Error {
 	constructor(
-		readonly statusCode: 400 | 409,
+		readonly statusCode: 400 | 404 | 409,
 		message: string,
 	) {
 		super(message);
@@ -156,7 +120,7 @@ export type SettingsService = {
 	save(scope: SettingsScope, input: unknown): Promise<SettingsReadDTO>;
 	apply(input: unknown): Promise<SettingsReadDTO>;
 	reconnectMcp?(input: unknown): Promise<SettingsReadDTO>;
-	refreshProviders?(): Promise<SettingsReadDTO>;
+	refreshProviders?(input?: unknown): Promise<SettingsReadDTO>;
 	warmupProviderCatalog?(): Promise<void>;
 };
 
@@ -165,6 +129,8 @@ export async function createSettingsService(
 		userHome?: string;
 		readEnv?: (name: string) => string | undefined;
 		fetchImpl?: typeof fetch;
+		allowNetworkDiscovery?: boolean;
+		allowHostDiscovery?: boolean;
 		commitRename?: (source: string, target: string) => void;
 		activeRevisions?: SettingsRevisions;
 		readMcpRuntime?: () => NonNullable<SettingsReadDTO["mcp_runtime"]>;
@@ -176,6 +142,11 @@ export async function createSettingsService(
 	},
 ): Promise<SettingsService> {
 	const projectRoot = resolve(input.projectRoot);
+	const allowNetworkDiscovery = input.allowNetworkDiscovery !== false;
+	const allowHostDiscovery =
+		input.allowHostDiscovery !== undefined
+			? input.allowHostDiscovery
+			: allowNetworkDiscovery;
 	const paths = configFilePaths(input);
 	const readInput: ConfigFileInput = {
 		...input,
@@ -192,18 +163,46 @@ export async function createSettingsService(
 		project: initial.revisions.project,
 	};
 	let applying = false;
-	const readEnv = input.readEnv ?? ((name: string) => process.env[name]);
+	const rawReadEnv = input.readEnv ?? ((name: string) => process.env[name]);
+	const readEnv = allowHostDiscovery ? rawReadEnv : () => undefined;
 	let writeQueue = Promise.resolve();
+	type CatalogFetchMode = "normal" | "force" | "cache_only";
+	type CatalogRefreshTarget =
+		| { mode: "none" }
+		| { mode: "all" }
+		| { mode: "single"; providerId: string };
+	type CatalogFetchOutcome = {
+		models: ProviderCatalogModelDTO[];
+		source: ProviderCatalogSource;
+		lastAttemptAt?: string;
+		lastSuccessAt?: string;
+		error?: string;
+	};
 	const providerModelsCache = new Map<
 		string,
-		{ cacheKey: string; fetchedAt: number; models: ProviderCatalogModelDTO[]; error?: string }
+		{
+			cacheKey: string;
+			fetchedAt: number;
+			lastAttemptAt: string;
+			lastSuccessAt?: string;
+			source: ProviderCatalogSource;
+			models: ProviderCatalogModelDTO[];
+			error?: string;
+		}
 	>();
 
 	// Keep credentials out of the cache. A changed identity also invalidates any
 	// in-flight result for the previous endpoint or account.
 	const catalogIdentities = new Map<string, string>();
+	const catalogGenerations = new Map<string, number>();
 	const catalogTtlMs = 5 * 60_000;
+	function bumpCatalogGeneration(id: string): number {
+		const next = (catalogGenerations.get(id) ?? 0) + 1;
+		catalogGenerations.set(id, next);
+		return next;
+	}
 	function forgetCatalog(id: string) {
+		bumpCatalogGeneration(id);
 		catalogIdentities.delete(id);
 		providerModelsCache.delete(id);
 		replaceRemoteProviderModels(id, []);
@@ -215,47 +214,25 @@ export async function createSettingsService(
 		const cached = providerModelsCache.get(id);
 		return cached?.cacheKey === key ? cached : undefined;
 	}
-	function credentialKey(value: string | Buffer) {
-		return createHash("sha256").update(value).digest("hex");
-	}
-
-	function isTestEnv(): boolean {
-		return (
-			process.env.NODE_ENV === "test" ||
-			process.env.VITEST === "true" ||
-			process.argv.some((arg) => arg.includes("vitest"))
-		);
-	}
-
-	function mergeModelOptions(
-		primary: readonly ProviderCatalogModelDTO[],
-		fallback: readonly ProviderCatalogModelDTO[],
-	): ProviderCatalogModelDTO[] {
-		const seen = new Set<string>();
-		const out: ProviderCatalogModelDTO[] = [];
-		for (const item of [...primary, ...fallback]) {
-			if (!item.value || seen.has(item.value)) continue;
-			seen.add(item.value);
-			out.push(item);
+	function fetchModeFor(
+		target: CatalogRefreshTarget,
+		id: string,
+	): CatalogFetchMode {
+		if (!allowNetworkDiscovery) return "cache_only";
+		if (target.mode === "all") return "force";
+		if (target.mode === "single") {
+			return target.providerId === id ? "force" : "cache_only";
 		}
-		return out;
-	}
-
-	function formatStrictProxyError(
-		diagnostics: { path?: string; message: string }[],
-	): string {
-		const first = diagnostics[0];
-		if (!first) return "Invalid model proxy configuration.";
-		return first.path
-			? `Invalid proxy configuration (${first.path}): ${first.message}`
-			: `Invalid proxy configuration: ${first.message}`;
+		return "normal";
 	}
 
 	async function fetchCodexModels(
 		globalModelsRaw: unknown,
-		forceRefresh = false,
-	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
-		if (isTestEnv()) return { models: [...OPENAI_MODEL_PRESETS] };
+		mode: CatalogFetchMode = "normal",
+	): Promise<CatalogFetchOutcome> {
+		if (!allowHostDiscovery || (!input.fetchImpl && isTestEnv())) {
+			return { models: [...OPENAI_MODEL_PRESETS], source: "preset" };
+		}
 		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
 			globalModelsRaw,
 			"openai",
@@ -263,6 +240,7 @@ export async function createSettingsService(
 		if (!proxyResult.ok) {
 			return {
 				models: [...OPENAI_MODEL_PRESETS],
+				source: "preset",
 				error: formatStrictProxyError(proxyResult.diagnostics),
 			};
 		}
@@ -270,9 +248,10 @@ export async function createSettingsService(
 		const proxyKey = describeEffectiveModelProxy(effectiveProxy);
 		const fetchFn =
 			input.fetchImpl ?? createModelProxyFetch(effectiveProxy, { readEnv });
+		const codexHome = input.userHome ? join(input.userHome, ".codex") : undefined;
 		let cacheKey = `codex_oauth:unavailable|${proxyKey}`;
 		try {
-			const status = inspectCodexChatGptAuth();
+			const status = inspectCodexChatGptAuth(codexHome ? { codexHome } : {});
 			if (status.status === "ready") {
 				cacheKey = `${credentialKey(readFileSync(status.auth_file_path))}|${proxyKey}`;
 			}
@@ -280,43 +259,117 @@ export async function createSettingsService(
 			// The catalog client handles missing or unreadable login state.
 		}
 		const cached = catalogFor("openai", cacheKey);
-		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
-			return { models: cached.models };
+		if (mode === "cache_only") {
+			if (cached) {
+				return {
+					models: cached.models,
+					source: cached.source === "live" ? "memory_cache" : cached.source,
+					lastAttemptAt: cached.lastAttemptAt,
+					lastSuccessAt: cached.lastSuccessAt,
+					...(cached.error ? { error: cached.error } : {}),
+				};
+			}
+			return { models: [...OPENAI_MODEL_PRESETS], source: "preset" };
 		}
+		if (mode !== "force" && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return {
+				models: cached.models,
+				source: cached.source === "live" ? "memory_cache" : cached.source,
+				lastAttemptAt: cached.lastAttemptAt,
+				lastSuccessAt: cached.lastSuccessAt,
+				...(cached.error ? { error: cached.error } : {}),
+			};
+		}
+		const generation = bumpCatalogGeneration("openai");
+		const attemptAt = new Date().toISOString();
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), 15_000);
 		try {
 			const live = await fetchCodexModelCatalog({
+				...(codexHome ? { codexHome } : {}),
 				fetch: fetchFn,
 				signal: controller.signal,
 			});
-			const res = live.ok ? live : readCodexModelCatalogCache();
+			const res = live.ok
+				? live
+				: readCodexModelCatalogCache(codexHome ? { codexHome } : {});
 			if (!res.ok) {
-				return { models: cached?.models ?? [...OPENAI_MODEL_PRESETS], error: live.ok ? res.message : live.message };
+				return {
+					models: cached?.models ?? [...OPENAI_MODEL_PRESETS],
+					source: cached ? "memory_cache" : "preset",
+					lastAttemptAt: attemptAt,
+					lastSuccessAt: cached?.lastSuccessAt,
+					error: live.ok ? res.message : live.message,
+				};
 			}
-			if (catalogIdentities.get("openai") !== cacheKey) return { models: [] };
+			if (
+				catalogIdentities.get("openai") !== cacheKey ||
+				catalogGenerations.get("openai") !== generation
+			) {
+				return { models: [], source: "none" };
+			}
 			replaceRemoteProviderModels("openai", res.models);
 			const remote = res.models.map((m) =>
 				attachCapabilitiesToModelOption({ value: m.model_id, label: m.model_id }, m),
 			);
 			const models = mergeModelOptions(remote, OPENAI_MODEL_PRESETS);
-			providerModelsCache.set("openai", { cacheKey, fetchedAt: Date.now(), models });
-			return { models };
+			const source: ProviderCatalogSource = live.ok ? "live" : "local_cache";
+			const successAt = live.ok ? attemptAt : cached?.lastSuccessAt;
+			providerModelsCache.set("openai", {
+				cacheKey,
+				fetchedAt: Date.now(),
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: successAt,
+				source,
+				models,
+				...(!live.ok ? { error: live.message } : {}),
+			});
+			return {
+				models,
+				source,
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: successAt,
+				...(!live.ok ? { error: live.message } : {}),
+			};
 		} catch (error) {
-			const local = readCodexModelCatalogCache();
+			const local = readCodexModelCatalogCache(codexHome ? { codexHome } : {});
+			const errMsg =
+				error instanceof Error ? error.message : "Failed to fetch Codex models";
 			if (local.ok) {
-				if (catalogIdentities.get("openai") !== cacheKey) return { models: [] };
+				if (
+					catalogIdentities.get("openai") !== cacheKey ||
+					catalogGenerations.get("openai") !== generation
+				) {
+					return { models: [], source: "none" };
+				}
 				replaceRemoteProviderModels("openai", local.models);
 				const remote = local.models.map((m) =>
 					attachCapabilitiesToModelOption({ value: m.model_id, label: m.model_id }, m),
 				);
 				const models = mergeModelOptions(remote, OPENAI_MODEL_PRESETS);
-				providerModelsCache.set("openai", { cacheKey, fetchedAt: Date.now(), models });
-				return { models };
+				providerModelsCache.set("openai", {
+					cacheKey,
+					fetchedAt: Date.now(),
+					lastAttemptAt: attemptAt,
+					lastSuccessAt: cached?.lastSuccessAt,
+					source: "local_cache",
+					models,
+					error: errMsg,
+				});
+				return {
+					models,
+					source: "local_cache",
+					lastAttemptAt: attemptAt,
+					lastSuccessAt: cached?.lastSuccessAt,
+					error: errMsg,
+				};
 			}
 			return {
 				models: cached?.models ?? [...OPENAI_MODEL_PRESETS],
-				error: error instanceof Error ? error.message : "Failed to fetch Codex models",
+				source: cached ? "memory_cache" : "preset",
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: cached?.lastSuccessAt,
+				error: errMsg,
 			};
 		} finally {
 			clearTimeout(timer);
@@ -325,10 +378,13 @@ export async function createSettingsService(
 
 	async function fetchAnthropicModels(
 		config: Record<string, unknown>,
+		globalConfig: unknown,
 		globalModelsRaw: unknown,
-		forceRefresh = false,
-	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
-		if (!input.fetchImpl && isTestEnv()) return { models: [...ANTHROPIC_MODEL_PRESETS] };
+		mode: CatalogFetchMode = "normal",
+	): Promise<CatalogFetchOutcome> {
+		if (!allowHostDiscovery || (!input.fetchImpl && isTestEnv())) {
+			return { models: [...ANTHROPIC_MODEL_PRESETS], source: "preset" };
+		}
 		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
 			globalModelsRaw,
 			"anthropic",
@@ -336,6 +392,7 @@ export async function createSettingsService(
 		if (!proxyResult.ok) {
 			return {
 				models: [...ANTHROPIC_MODEL_PRESETS],
+				source: "preset",
 				error: formatStrictProxyError(proxyResult.diagnostics),
 			};
 		}
@@ -344,9 +401,21 @@ export async function createSettingsService(
 		const fetchFn =
 			input.fetchImpl ?? createModelProxyFetch(effectiveProxy, { readEnv });
 		const authSource = getField(config, "models.providers.anthropic.auth_source");
+		const endpoint = anthropicModelsEndpoint(
+			getField(config, "models.providers.anthropic.base_url"),
+			readEnv,
+		);
+		if (!endpoint.ok) {
+			forgetCatalog("anthropic");
+			return { models: [...ANTHROPIC_MODEL_PRESETS], source: "preset" };
+		}
 		let headers: Record<string, string> | undefined;
 		let cacheKey = "";
 		if (authSource === "claude_oauth") {
+			if (endpoint.isCustom) {
+				forgetCatalog("anthropic");
+				return { models: [...ANTHROPIC_MODEL_PRESETS], source: "preset" };
+			}
 			const credPath = join(input.userHome ?? homedir(), ".claude", ".credentials.json");
 			if (existsSync(credPath)) {
 				try {
@@ -376,14 +445,28 @@ export async function createSettingsService(
 				};
 				cacheKey = `anthropic_key|${credentialKey(apiKey)}`;
 			}
+		} else if (authSource === "unavailable") {
+			forgetCatalog("anthropic");
+			return { models: [], source: "none" };
 		} else {
 			const keyDirect = getField(config, "models.providers.anthropic.api_key");
 			const keyEnv = getField(config, "models.providers.anthropic.api_key_env");
 			const envName = typeof keyEnv === "string" ? keyEnv.trim() : "";
+			const envAllowed =
+				envName !== "" &&
+				resolveEnvKeyAdmission({
+					providerId: "anthropic",
+					apiKeyEnv: envName,
+					baseUrl: endpoint.baseUrl,
+					globalConfig,
+					readEnv,
+				}).admitted;
 			const apiKey =
-				(typeof keyDirect === "string" && keyDirect.trim()) ||
-				(envName ? readEnv(envName)?.trim() : "") ||
-				"";
+				authSource === "api_key_env"
+					? (envAllowed ? readEnv(envName)?.trim() : "") || ""
+					: (typeof keyDirect === "string" && keyDirect.trim()) ||
+						(envAllowed ? readEnv(envName)?.trim() : "") ||
+						"";
 			if (apiKey) {
 				headers = {
 					"x-api-key": apiKey,
@@ -394,17 +477,37 @@ export async function createSettingsService(
 		}
 		if (!headers) {
 			forgetCatalog("anthropic");
-			return { models: [...ANTHROPIC_MODEL_PRESETS] };
+			return { models: [...ANTHROPIC_MODEL_PRESETS], source: "preset" };
 		}
-		cacheKey = `${cacheKey}|${proxyKey}`;
+		cacheKey = `${cacheKey}|${endpoint.baseUrl}|${proxyKey}`;
 		const cached = catalogFor("anthropic", cacheKey);
-		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
-			return { models: cached.models };
+		if (mode === "cache_only") {
+			if (cached) {
+				return {
+					models: cached.models,
+					source: cached.source === "live" ? "memory_cache" : cached.source,
+					lastAttemptAt: cached.lastAttemptAt,
+					lastSuccessAt: cached.lastSuccessAt,
+					...(cached.error ? { error: cached.error } : {}),
+				};
+			}
+			return { models: [...ANTHROPIC_MODEL_PRESETS], source: "preset" };
 		}
+		if (mode !== "force" && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return {
+				models: cached.models,
+				source: cached.source === "live" ? "memory_cache" : cached.source,
+				lastAttemptAt: cached.lastAttemptAt,
+				lastSuccessAt: cached.lastSuccessAt,
+				...(cached.error ? { error: cached.error } : {}),
+			};
+		}
+		const generation = bumpCatalogGeneration("anthropic");
+		const attemptAt = new Date().toISOString();
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), 15_000);
 		try {
-			const res = await fetchFn("https://api.anthropic.com/v1/models", {
+			const res = await fetchFn(endpoint.modelsUrl, {
 				headers,
 				signal: controller.signal,
 			});
@@ -417,24 +520,53 @@ export async function createSettingsService(
 							: "Proxy authentication required (HTTP 407). Check the configured proxy username and password.";
 					return {
 						models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS],
+						source: cached ? "memory_cache" : "preset",
+						lastAttemptAt: attemptAt,
+						lastSuccessAt: cached?.lastSuccessAt,
 						error: authDetail,
 					};
 				}
-				return { models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS], error: `HTTP ${res.status}` };
+				return {
+					models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS],
+					source: cached ? "memory_cache" : "preset",
+					lastAttemptAt: attemptAt,
+					lastSuccessAt: cached?.lastSuccessAt,
+					error: `HTTP ${res.status}`,
+				};
 			}
 			const body = (await res.json()) as unknown;
 			const parsed = parseAnthropicModelsResponse(body);
-			if (catalogIdentities.get("anthropic") !== cacheKey) return { models: [] };
+			if (
+				catalogIdentities.get("anthropic") !== cacheKey ||
+				catalogGenerations.get("anthropic") !== generation
+			) {
+				return { models: [], source: "none" };
+			}
 			if (!isConfigRecord(body) || !Array.isArray(body.data)) throw new Error("Invalid model catalog");
 			const entries = parsed.capabilities.map(toRemoteLimitsEntry);
 			if (body.has_more === true) mergeRemoteModelLimits(entries, "anthropic");
 			else replaceRemoteProviderModels("anthropic", entries);
 			const models = mergeModelOptions(parsed.models, ANTHROPIC_MODEL_PRESETS);
-			providerModelsCache.set("anthropic", { cacheKey, fetchedAt: Date.now(), models });
-			return { models };
+			providerModelsCache.set("anthropic", {
+				cacheKey,
+				fetchedAt: Date.now(),
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: attemptAt,
+				source: "live",
+				models,
+			});
+			return {
+				models,
+				source: "live",
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: attemptAt,
+			};
 		} catch (error) {
 			return {
 				models: cached?.models ?? [...ANTHROPIC_MODEL_PRESETS],
+				source: cached ? "memory_cache" : "preset",
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: cached?.lastSuccessAt,
 				error: error instanceof Error ? error.message : "Failed to fetch Anthropic models",
 			};
 		} finally {
@@ -448,10 +580,10 @@ export async function createSettingsService(
 		apiKey: string,
 		protocol: "openai_responses" | "anthropic_messages",
 		globalModelsRaw: unknown,
-		forceRefresh = false,
-	): Promise<{ models: ProviderCatalogModelDTO[]; error?: string }> {
+		mode: CatalogFetchMode = "normal",
+	): Promise<CatalogFetchOutcome> {
 		if (!input.fetchImpl && isTestEnv()) {
-			return { models: [] };
+			return { models: [], source: "none" };
 		}
 		const proxyResult = resolveEffectiveModelProxyForProviderStrict(
 			globalModelsRaw,
@@ -460,6 +592,7 @@ export async function createSettingsService(
 		if (!proxyResult.ok) {
 			return {
 				models: [],
+				source: "none",
 				error: formatStrictProxyError(proxyResult.diagnostics),
 			};
 		}
@@ -470,13 +603,37 @@ export async function createSettingsService(
 		const normalizedUrl = baseUrl.trim().replace(/\/+$/g, "");
 		if (!/^https?:\/\//i.test(normalizedUrl) || !apiKey) {
 			forgetCatalog(id);
-			return { models: [], error: !apiKey ? "API key not configured" : "Invalid base URL" };
+			return {
+				models: [],
+				source: "none",
+				error: !apiKey ? "API key not configured" : "Invalid base URL",
+			};
 		}
 		const cacheKey = `${normalizedUrl}|${credentialKey(apiKey)}|${protocol}|${proxyKey}`;
 		const cached = catalogFor(id, cacheKey);
-		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
-			return { models: cached.models, ...(cached.error ? { error: cached.error } : {}) };
+		if (mode === "cache_only") {
+			if (cached) {
+				return {
+					models: cached.models,
+					source: cached.source === "live" ? "memory_cache" : cached.source,
+					lastAttemptAt: cached.lastAttemptAt,
+					lastSuccessAt: cached.lastSuccessAt,
+					...(cached.error ? { error: cached.error } : {}),
+				};
+			}
+			return { models: [], source: "none" };
 		}
+		if (mode !== "force" && cached && Date.now() - cached.fetchedAt < catalogTtlMs) {
+			return {
+				models: cached.models,
+				source: cached.source === "live" ? "memory_cache" : cached.source,
+				lastAttemptAt: cached.lastAttemptAt,
+				lastSuccessAt: cached.lastSuccessAt,
+				...(cached.error ? { error: cached.error } : {}),
+			};
+		}
+		const generation = bumpCatalogGeneration(id);
+		const attemptAt = new Date().toISOString();
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), 20_000);
 		try {
@@ -507,11 +664,20 @@ export async function createSettingsService(
 							: "Proxy authentication required (HTTP 407). Check the configured proxy username and password.";
 					return {
 						models: cached?.models ?? [],
+						source: cached ? "memory_cache" : "none",
+						lastAttemptAt: attemptAt,
+						lastSuccessAt: cached?.lastSuccessAt,
 						error: authDetail,
 					};
 				}
 				const err = `HTTP ${res.status}`;
-				return { models: cached?.models ?? [], error: err };
+				return {
+					models: cached?.models ?? [],
+					source: cached ? "memory_cache" : "none",
+					lastAttemptAt: attemptAt,
+					lastSuccessAt: cached?.lastSuccessAt,
+					error: err,
+				};
 			}
 			const body = (await res.json()) as {
 				data?: {
@@ -552,18 +718,41 @@ export async function createSettingsService(
 				),
 			).sort();
 			if (!Array.isArray(body.data)) throw new Error("Invalid model catalog");
-			if (catalogIdentities.get(id) !== cacheKey) return { models: [] };
+			if (
+				catalogIdentities.get(id) !== cacheKey ||
+				catalogGenerations.get(id) !== generation
+			) {
+				return { models: [], source: "none" };
+			}
 			const entries = ids.map((mid) => toRemoteLimitsEntry(mergedCaps.get(mid) ?? { model_id: mid }));
 			if ("has_more" in body && body.has_more === true) mergeRemoteModelLimits(entries, id);
 			else replaceRemoteProviderModels(id, entries);
 			const models = ids.map((mid) =>
 				attachCapabilitiesToModelOption({ value: mid, label: mid }, mergedCaps.get(mid)),
 			);
-			providerModelsCache.set(id, { cacheKey, fetchedAt: Date.now(), models });
-			return { models };
+			providerModelsCache.set(id, {
+				cacheKey,
+				fetchedAt: Date.now(),
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: attemptAt,
+				source: "live",
+				models,
+			});
+			return {
+				models,
+				source: "live",
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: attemptAt,
+			};
 		} catch (error) {
 			const err = error instanceof Error ? error.message : "Failed to fetch /models";
-			return { models: cached?.models ?? [], error: err };
+			return {
+				models: cached?.models ?? [],
+				source: cached ? "memory_cache" : "none",
+				lastAttemptAt: attemptAt,
+				lastSuccessAt: cached?.lastSuccessAt,
+				error: err,
+			};
 		} finally {
 			clearTimeout(timer);
 		}
@@ -592,7 +781,9 @@ export async function createSettingsService(
 	async function buildProviderCatalog(
 		config: Record<string, unknown>,
 		globalModelsRaw: unknown,
-		forceRefresh = false,
+		globalConfig: unknown,
+		globalConfigExists: boolean,
+		refreshTarget: CatalogRefreshTarget = { mode: "none" },
 	): Promise<Record<string, ProviderCatalogEntryDTO>> {
 		const catalog: Record<string, ProviderCatalogEntryDTO> = {};
 		const customRaw = getField(config, "models.custom_providers");
@@ -609,17 +800,149 @@ export async function createSettingsService(
 		for (const id of catalogIdentities.keys()) {
 			if (!configured.has(id)) forgetCatalog(id);
 		}
-		const codexOff = getField(config, "models.providers.openai.local_oauth_enabled") === false;
-		const claudeAuth = getField(config, "models.providers.anthropic.auth_source");
-		const claudeOff = getField(config, "models.providers.anthropic.local_oauth_enabled") === false &&
-			(claudeAuth === "claude_oauth" || (claudeAuth === undefined && providerStatus(config, "anthropic") === "not_set"));
-		if (codexOff) forgetCatalog("openai");
-		if (claudeOff) forgetCatalog("anthropic");
+		const codexAdmitted = resolveLocalOAuthAdmission({
+			providerId: "openai",
+			globalConfig,
+			effectiveConfig: config,
+			globalConfigExists,
+		}).admitted;
+		const claudeAdmitted = resolveLocalOAuthAdmission({
+			providerId: "anthropic",
+			globalConfig,
+			effectiveConfig: config,
+			globalConfigExists,
+		}).admitted;
+
+		const openaiAuthSource = getField(config, "models.providers.openai.auth_source");
+		const openaiIsLocalOAuth =
+			openaiAuthSource === "codex_chatgpt" || openaiAuthSource === undefined;
+		const anthropicAuthSource = getField(config, "models.providers.anthropic.auth_source");
+		const readAuthorizedEnv = (
+			providerId: string,
+			envName: unknown,
+			baseUrl: unknown,
+		): string => {
+			if (!allowHostDiscovery) return "";
+			const trimmed = typeof envName === "string" ? envName.trim() : "";
+			if (!trimmed) return "";
+			const admission = resolveEnvKeyAdmission({
+				providerId,
+				apiKeyEnv: trimmed,
+				baseUrl: typeof baseUrl === "string" ? baseUrl : undefined,
+				globalConfig,
+				readEnv,
+			});
+			if (!admission.admitted) return "";
+			return readEnv(trimmed)?.trim() ?? "";
+		};
+		const anthropicKeyDirect = getField(config, "models.providers.anthropic.api_key");
+		const anthropicKeyEnv = getField(config, "models.providers.anthropic.api_key_env");
+		const anthropicBaseUrl = getField(config, "models.providers.anthropic.base_url");
+		const anthropicHasApiKey =
+			anthropicAuthSource !== "unavailable" &&
+			((anthropicAuthSource !== "api_key_env" &&
+				typeof anthropicKeyDirect === "string" &&
+				anthropicKeyDirect.trim().length > 0) ||
+				(anthropicAuthSource !== "api_key" &&
+					readAuthorizedEnv("anthropic", anthropicKeyEnv, anthropicBaseUrl).length > 0));
+		const anthropicIsLocalOAuth =
+			anthropicAuthSource === "claude_oauth" ||
+			(anthropicAuthSource === undefined && !anthropicHasApiKey);
+
+		const providerStatus = (provider: "openai" | "anthropic") => {
+			const prefix = `models.providers.${provider}`;
+			const authSource = getField(config, `${prefix}.auth_source`);
+			if (authSource === "unavailable") {
+				return "not_set" as const;
+			}
+			if (provider === "openai" && (authSource === "codex_chatgpt" || authSource === undefined)) {
+				if (!codexAdmitted) return "not_set" as const;
+				if (!allowHostDiscovery) return "not_set" as const;
+				return isCodexLocalAuthReady(input.userHome) || isTestEnv()
+					? ("codex_login" as const)
+					: ("not_set" as const);
+			}
+			if (provider === "anthropic" && authSource === "claude_oauth") {
+				if (!claudeAdmitted) return "not_set" as const;
+				if (!allowHostDiscovery) return "not_set" as const;
+				return isClaudeLocalAuthReady(input.userHome) || isTestEnv()
+					? ("claude_oauth" as const)
+					: ("not_set" as const);
+			}
+			const key = getField(config, `${prefix}.api_key`);
+			const env = getField(config, `${prefix}.api_key_env`);
+			const baseUrl = getField(config, `${prefix}.base_url`);
+			if (authSource === "api_key") {
+				return typeof key === "string" && key.trim()
+					? ("configured" as const)
+					: ("not_set" as const);
+			}
+			if (authSource === "api_key_env") {
+				return readAuthorizedEnv(provider, env, baseUrl)
+					? ("configured" as const)
+					: ("not_set" as const);
+			}
+			return (typeof key === "string" && key.trim()) ||
+				readAuthorizedEnv(provider, env, baseUrl)
+				? ("configured" as const)
+				: ("not_set" as const);
+		};
+
+		const openaiStatus = providerStatus("openai");
+		const anthropicStatus = providerStatus("anthropic");
+		const openaiAdmitted =
+			openaiAuthSource === "unavailable"
+				? false
+				: openaiIsLocalOAuth
+					? codexAdmitted
+					: openaiStatus === "configured";
+		const anthropicAdmitted =
+			anthropicAuthSource === "unavailable"
+				? false
+				: anthropicIsLocalOAuth
+					? claudeAdmitted
+					: anthropicStatus === "configured";
+
+		if (!openaiIsLocalOAuth || !codexAdmitted) forgetCatalog("openai");
+		if (anthropicAuthSource === "unavailable" || (anthropicIsLocalOAuth && !claudeAdmitted)) {
+			forgetCatalog("anthropic");
+		}
+
 		const builtins = Promise.all([
-			codexOff
-				? { models: getField(config, "models.providers.openai.auth_source") === "codex_chatgpt" ? [] : [...OPENAI_MODEL_PRESETS], error: undefined }
-				: fetchCodexModels(globalModelsRaw, forceRefresh),
-			claudeOff ? { models: [], error: undefined } : fetchAnthropicModels(config, globalModelsRaw, forceRefresh),
+			openaiAuthSource === "unavailable"
+				? Promise.resolve<CatalogFetchOutcome>({
+						models: [],
+						source: "none",
+					})
+				: openaiIsLocalOAuth
+					? codexAdmitted
+						? fetchCodexModels(
+								globalModelsRaw,
+								allowNetworkDiscovery
+									? fetchModeFor(refreshTarget, "openai")
+									: "cache_only",
+							)
+						: Promise.resolve<CatalogFetchOutcome>({
+								models: [],
+								source: "none",
+							})
+					: Promise.resolve<CatalogFetchOutcome>({
+							models: [...OPENAI_MODEL_PRESETS],
+							source: "preset",
+						}),
+			anthropicAuthSource === "unavailable" || (anthropicIsLocalOAuth && !claudeAdmitted)
+				? Promise.resolve<CatalogFetchOutcome>({
+						models: [],
+						source: "none",
+					})
+				: fetchAnthropicModels(
+						config,
+						globalConfig,
+						globalModelsRaw,
+						allowNetworkDiscovery
+							? fetchModeFor(refreshTarget, "anthropic")
+							: "cache_only",
+					),
 		]);
 		const gateway = async () => {
 			if (typeof gwBaseUrl === "string" && gwBaseUrl.trim()) {
@@ -631,10 +954,23 @@ export async function createSettingsService(
 						? typeof keyDirect === "string"
 							? keyDirect.trim()
 							: ""
-						: (typeof keyDirect === "string" && keyDirect.trim()) ||
-							(typeof keyEnv === "string" && keyEnv.trim() && readEnv(keyEnv.trim())?.trim()) ||
-							"";
-				const fetched = await fetchRemoteModels("gateway", gwBaseUrl, apiKey, "openai_responses", globalModelsRaw, forceRefresh);
+						: gwAuthSource === "api_key_env"
+							? readAuthorizedEnv("gateway", keyEnv, gwBaseUrl)
+							: (typeof keyDirect === "string" && keyDirect.trim()) ||
+								readAuthorizedEnv("gateway", keyEnv, gwBaseUrl);
+				if (!apiKey) forgetCatalog("gateway");
+				const fetched: CatalogFetchOutcome = apiKey
+					? await fetchRemoteModels(
+							"gateway",
+							gwBaseUrl,
+							apiKey,
+							"openai_responses",
+							globalModelsRaw,
+							fetchModeFor(refreshTarget, "gateway"),
+						)
+					: { models: [], source: "none" };
+				const proxyMeta = describeProxyForCatalog(globalModelsRaw, "gateway");
+				const admitted = Boolean(apiKey);
 				catalog.gateway = {
 					id: "gateway",
 					label: "Custom Gateway",
@@ -644,6 +980,17 @@ export async function createSettingsService(
 					base_url: gwBaseUrl.trim(),
 					models: fetched.models,
 					...(fetched.error ? { error: fetched.error } : {}),
+					admitted,
+					catalog_source: fetched.source,
+					catalog_state: catalogStateForOutcome({
+						admitted,
+						hasModels: fetched.models.length > 0,
+						source: fetched.source,
+						error: fetched.error,
+					}),
+					...(fetched.lastAttemptAt ? { last_attempt_at: fetched.lastAttemptAt } : {}),
+					...(fetched.lastSuccessAt ? { last_success_at: fetched.lastSuccessAt } : {}),
+					...proxyMeta,
 				};
 			}
 		};
@@ -657,16 +1004,34 @@ export async function createSettingsService(
 						const protocol =
 							item.protocol === "anthropic_messages" ? "anthropic_messages" : "openai_responses";
 						const baseUrl = typeof item.base_url === "string" ? item.base_url.trim() : "";
-						const authSource = item.auth_source === "api_key" ? "api_key" : "api_key_env";
+						const authSource =
+							item.auth_source === "api_key"
+								? "api_key"
+								: item.auth_source === "api_key_env"
+									? "api_key_env"
+									: undefined;
 						const keyDirect = typeof item.api_key === "string" ? item.api_key.trim() : "";
 						const keyEnv = typeof item.api_key_env === "string" ? item.api_key_env.trim() : "";
 						const apiKey =
 							authSource === "api_key"
 								? keyDirect
-								: keyDirect || (keyEnv ? readEnv(keyEnv)?.trim() ?? "" : "");
-						const fetched = baseUrl
-							? await fetchRemoteModels(id, baseUrl, apiKey, protocol, globalModelsRaw, forceRefresh)
-							: { models: [] };
+								: authSource === "api_key_env"
+									? readAuthorizedEnv(id, keyEnv, baseUrl)
+									: keyDirect || readAuthorizedEnv(id, keyEnv, baseUrl);
+						if (!baseUrl || !apiKey) forgetCatalog(id);
+						const fetched: CatalogFetchOutcome =
+							baseUrl && apiKey
+								? await fetchRemoteModels(
+										id,
+										baseUrl,
+										apiKey,
+										protocol,
+										globalModelsRaw,
+										fetchModeFor(refreshTarget, id),
+									)
+								: { models: [], source: "none" };
+						const proxyMeta = describeProxyForCatalog(globalModelsRaw, id);
+						const admitted = Boolean(baseUrl && apiKey);
 						catalog[id] = {
 							id,
 							label,
@@ -676,41 +1041,84 @@ export async function createSettingsService(
 							...(baseUrl ? { base_url: baseUrl } : {}),
 							models: fetched.models,
 							...(fetched.error ? { error: fetched.error } : {}),
+							admitted,
+							catalog_source: fetched.source,
+							catalog_state: catalogStateForOutcome({
+								admitted,
+								hasModels: fetched.models.length > 0,
+								source: fetched.source,
+								error: fetched.error,
+							}),
+							...(fetched.lastAttemptAt ? { last_attempt_at: fetched.lastAttemptAt } : {}),
+							...(fetched.lastSuccessAt ? { last_success_at: fetched.lastSuccessAt } : {}),
+							...proxyMeta,
 						};
 					}),
 				);
 			}
 		};
 		const [[openaiFetched, anthropicFetched]] = await Promise.all([builtins, gateway(), custom()]);
+		const openaiProxyMeta = describeProxyForCatalog(globalModelsRaw, "openai");
 		catalog.openai = {
 			id: "openai",
 			label: "OpenAI",
 			kind: "builtin",
 			protocol: "openai_responses",
-			auth_status: providerStatus(config, "openai"),
+			auth_status: openaiStatus,
 			models: openaiFetched.models,
 			...(openaiFetched.error ? { error: openaiFetched.error } : {}),
+			admitted: openaiAdmitted,
+			catalog_source: openaiFetched.source,
+			catalog_state: catalogStateForOutcome({
+				admitted: openaiAdmitted,
+				hasModels: openaiFetched.models.length > 0,
+				source: openaiFetched.source,
+				error: openaiFetched.error,
+			}),
+			...(openaiFetched.lastAttemptAt ? { last_attempt_at: openaiFetched.lastAttemptAt } : {}),
+			...(openaiFetched.lastSuccessAt ? { last_success_at: openaiFetched.lastSuccessAt } : {}),
+			...openaiProxyMeta,
 		};
+		const anthropicProxyMeta = describeProxyForCatalog(globalModelsRaw, "anthropic");
 		catalog.anthropic = {
 			id: "anthropic",
 			label: "Anthropic",
 			kind: "builtin",
 			protocol: "anthropic_messages",
-			auth_status: providerStatus(config, "anthropic"),
+			auth_status: anthropicStatus,
 			models: anthropicFetched.models,
 			...(anthropicFetched.error ? { error: anthropicFetched.error } : {}),
+			admitted: anthropicAdmitted,
+			catalog_source: anthropicFetched.source,
+			catalog_state: catalogStateForOutcome({
+				admitted: anthropicAdmitted,
+				hasModels: anthropicFetched.models.length > 0,
+				source: anthropicFetched.source,
+				error: anthropicFetched.error,
+			}),
+			...(anthropicFetched.lastAttemptAt ? { last_attempt_at: anthropicFetched.lastAttemptAt } : {}),
+			...(anthropicFetched.lastSuccessAt ? { last_success_at: anthropicFetched.lastSuccessAt } : {}),
+			...anthropicProxyMeta,
 		};
 		return catalog;
 	}
 
-	async function read(forceRefresh = false): Promise<SettingsReadDTO> {
+	async function read(
+		refreshTarget: CatalogRefreshTarget = { mode: "none" },
+	): Promise<SettingsReadDTO> {
 		const layers = await readLayeredConfig(readInput);
 		const effective = resolvedSettingsValues(layers.value);
 		const globalEffective = resolvedSettingsValues(layers.globalValue);
 		const attachmentRetention = resolveAttachmentRetention(layers.globalValue.attachments);
 		const sweep = paths.workspaceIndexHome ? await readAttachmentSweepStatus(paths.workspaceIndexHome) : undefined;
 		const defaults = resolvedSettingsValues({});
-		const providerCatalog = await buildProviderCatalog(effective, layers.globalValue.models, forceRefresh);
+		const providerCatalog = await buildProviderCatalog(
+			effective,
+			layers.globalValue.models,
+			layers.globalValue,
+			layers.global.exists,
+			refreshTarget,
+		);
 		const runtime = resolveProductModelRuntimeConfig(layers.value.models as AuthoredModelRuntimeConfig | undefined);
 		const modelNotices: string[] = [];
 		if (runtime.ok) {
@@ -836,7 +1244,15 @@ export async function createSettingsService(
 			}
 			if (field.key.endsWith("api_key_env") || field.type === "secret") {
 				const provider = field.key.split(".")[2];
-				const status = (config: Record<string, unknown>) => providerStatus(config, provider);
+				const status = (config: Record<string, unknown>) =>
+					computeFieldCredentialStatus({
+						config,
+						provider,
+						globalConfig: layers.globalValue,
+						globalConfigExists: layers.global.exists,
+						allowHostDiscovery,
+						readEnv,
+					});
 				result.global_credential_status = status(globalEffective);
 				result.credential_status = status(effective);
 				result.project_inherited_credential_status = status(
@@ -1059,6 +1475,12 @@ export async function createSettingsService(
 			if (!field) throw new SettingsServiceError(400, "Unknown settings field.");
 			if (field.section === "attachments" && scope !== "global")
 				throw new SettingsServiceError(400, "Attachment retention can only be changed in Global settings.");
+			if (
+				scope !== "global" &&
+				field.key.endsWith(".local_oauth_enabled")
+			) {
+				throw new SettingsServiceError(400, "Local OAuth enablement can only be changed in Global settings.");
+			}
 			if (
 				scope !== "global" &&
 				(field.key === "models.proxies" ||
@@ -1379,18 +1801,39 @@ export async function createSettingsService(
 		return read();
 	}
 		return {
-		read: () => read(false),
-		refreshProviders: () => read(true),
+		read: () => read({ mode: "none" }),
+		refreshProviders: async (raw?: unknown) => {
+			const targetId = parseRefreshProviderTarget(raw);
+			if (targetId === "") {
+				throw new SettingsServiceError(400, "Provide a valid provider_id to refresh.");
+			}
+			const dto = await read(
+				targetId ? { mode: "single", providerId: targetId } : { mode: "all" },
+			);
+			if (targetId && (!dto.provider_catalog || !Object.hasOwn(dto.provider_catalog, targetId))) {
+				throw new SettingsServiceError(404, `Provider "${targetId}" was not found.`);
+			}
+			return dto;
+		},
 		async warmupProviderCatalog(): Promise<void> {
-			if (isTestEnv()) return;
+			if (isTestEnv() || !allowNetworkDiscovery) return;
 			try {
 				const layers = await readLayeredConfig(readInput);
 				const effective = resolvedSettingsValues(layers.value);
-				const catalog = await buildProviderCatalog(effective, layers.globalValue.models, true);
+				const catalog = await buildProviderCatalog(
+					effective,
+					layers.globalValue.models,
+					layers.globalValue,
+					layers.global.exists,
+					{ mode: "all" },
+				);
 				const summary = Object.values(catalog)
+					.filter((entry) => entry.admitted)
 					.map((entry) => `${entry.id}:${entry.models.length}`)
 					.join(", ");
-				console.log(`[nimblings] Model catalog warmed up (${summary})`);
+				if (summary) {
+					console.log(`[nimblings] Model catalog warmed up (${summary})`);
+				}
 			} catch (error) {
 				console.warn(
 					`[nimblings] Model catalog warmup failed: ${error instanceof Error ? error.message : String(error)}`,

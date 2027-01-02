@@ -33,6 +33,7 @@ import {
 	settingsQueryKey,
 } from "./settingsClient";
 import { ModelsWorkbench, type ModelsTab } from "./modelsWorkbench";
+import { SetupGuide } from "../setup/setupGuide";
 import { SettingsField } from "./settingsFields";
 import { prepareSettingsChanges, type SettingDraft, type SettingsDraft } from "./settingsDraft";
 import "./settings.css";
@@ -221,7 +222,11 @@ export function SettingsGroup(props: {
 
 const emptyDraft = (): SettingsDraft => ({ fields: {} });
 
-export function SettingsPage(props: { sessionId?: string; onClose: () => void }) {
+export function SettingsPage(props: {
+	sessionId?: string;
+	onClose: () => void;
+	initialSection?: Section;
+}) {
 	const client = useQueryClient();
 	const query = useQuery({
 		queryKey: settingsQueryKey,
@@ -239,7 +244,9 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 			return "global";
 		}
 	});
-	const [section, setSection] = useState<Section>("models");
+	const [section, setSection] = useState<Section>(
+		props.initialSection ?? "models",
+	);
 	const [modelsTab, setModelsTab] = useState<ModelsTab>(() =>
 		scope === "project" ? "project" : "global",
 	);
@@ -342,13 +349,30 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 		},
 	});
 	const refreshProvidersMutation = useMutation({
-		mutationFn: () => refreshProviders(),
+		mutationFn: (providerId?: string) => refreshProviders(providerId),
 		onMutate: () => client.cancelQueries({ queryKey: settingsQueryKey }),
-		onSuccess: async (next) => {
+		onSuccess: async (next, providerId) => {
 			await client.cancelQueries({ queryKey: settingsQueryKey });
 			client.setQueryData(settingsQueryKey, next);
 			setError("");
-			setNotice("Provider model lists refreshed.");
+			const catalog = next.provider_catalog ?? {};
+			if (providerId) {
+				const entry = catalog[providerId];
+				setNotice(
+					entry?.error
+						? `Refreshed ${entry.label ?? providerId} with an error: ${entry.error}`
+						: `Refreshed ${entry?.label ?? providerId} (${entry?.models.length ?? 0} models).`,
+				);
+			} else {
+				const failed = Object.values(catalog).filter(
+					(entry) => entry.admitted !== false && Boolean(entry.error),
+				);
+				setNotice(
+					failed.length > 0
+						? `Provider model lists refreshed with ${failed.length} error(s). Check provider status below.`
+						: "Provider model lists refreshed.",
+				);
+			}
 		},
 		onError: (reason) => {
 			setError(
@@ -359,6 +383,9 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 			setNotice("");
 		},
 	});
+	const refreshingProviderId = refreshProvidersMutation.isPending
+		? (refreshProvidersMutation.variables ?? "__all__")
+		: null;
 	const sessionMutation = useMutation({
 		mutationFn: ({ action, sessionId }: { action: "stop" | "refresh"; sessionId: string }) =>
 			action === "stop" ? stopSessionMcpRuntime(sessionId) : refreshSessionSkillCatalog(sessionId),
@@ -438,8 +465,10 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 			.includes(normalizedSearch);
 	const appearanceMatches = !normalizedSearch || appearanceSearchText.includes(normalizedSearch);
 	const resultCount = (data?.fields.filter(match).length ?? 0) + (normalizedSearch && appearanceMatches ? 1 : 0);
-	// Appearance is browser-local: it has no scope, file, or Save/Apply. A search shows them only when a server setting matches.
-	const showsServerSettings = normalizedSearch ? (data?.fields.some(match) ?? false) : section !== "appearance";
+	// Appearance is browser-local and Setup Guide manages its own save/apply flow.
+	const showsServerSettings = normalizedSearch
+		? (data?.fields.some(match) ?? false)
+		: section !== "appearance" && section !== "setup";
 	const activeSection =
 		sections.find((item) => item.id === section) ?? sections[0];
 	return (
@@ -730,6 +759,22 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 									</p>
 								))}
 							{visibleSections.map((item) => {
+								if (item.id === "setup") {
+									if (normalizedSearch) return null;
+									return (
+										<div className="settings-section" key={item.id}>
+											<SetupGuide
+												settings={data}
+												onOpenAdvancedModels={() => {
+													setSection("models");
+													setModelsTab("providers");
+													setScope("global");
+												}}
+												onFinished={props.onClose}
+											/>
+										</div>
+									);
+								}
 								if (item.id === "appearance") {
 									return appearanceMatches ? (
 										<div className="settings-section" key={item.id}>
@@ -845,8 +890,11 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 																projectDrafts={drafts.project.fields}
 																busy={busy}
 																refreshingProviders={refreshProvidersMutation.isPending}
+																refreshingProviderId={refreshingProviderId}
 																onChangeField={changeFieldForScope}
-																onRefreshProviders={() => refreshProvidersMutation.mutate()}
+																onRefreshProviders={(providerId) =>
+																	refreshProvidersMutation.mutate(providerId)
+																}
 															/>
 														) : null}
 													</div>
@@ -868,8 +916,11 @@ export function SettingsPage(props: { sessionId?: string; onClose: () => void })
 													projectDrafts={drafts.project.fields}
 													busy={busy}
 													refreshingProviders={refreshProvidersMutation.isPending}
+													refreshingProviderId={refreshingProviderId}
 													onChangeField={changeFieldForScope}
-													onRefreshProviders={() => refreshProvidersMutation.mutate()}
+													onRefreshProviders={(providerId) =>
+														refreshProvidersMutation.mutate(providerId)
+													}
 												/>
 											);
 										})() : groupFields(fields).map((group) => (

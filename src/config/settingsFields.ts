@@ -129,6 +129,12 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		{ default_value: DEFAULT_OPENAI_MODEL_ID, options: OPENAI_MODEL_PRESETS },
 	),
 	models(
+		"providers.openai.local_oauth_enabled",
+		"Enable local Codex login",
+		"Allow Nimblings to use the locally signed-in Codex (ChatGPT) account.",
+		{ type: "boolean" },
+	),
+	models(
 		"providers.openai.auth_source",
 		"OpenAI access",
 		"Use local Codex OAuth login, or an OpenAI API Key.",
@@ -138,6 +144,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 				{ value: "codex_chatgpt", label: "Local OAuth (Codex)" },
 				{ value: "api_key", label: "API Key" },
 				{ value: "api_key_env", label: "API Key (environment)" },
+				{ value: "unavailable", label: "Disabled (Not added)" },
 			],
 		},
 	),
@@ -171,6 +178,12 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 		{ options: ANTHROPIC_MODEL_PRESETS },
 	),
 	models(
+		"providers.anthropic.local_oauth_enabled",
+		"Enable local Claude Code login",
+		"Allow Nimblings to use local Claude Code OAuth credentials when explicitly added.",
+		{ type: "boolean" },
+	),
+	models(
 		"providers.anthropic.auth_source",
 		"Anthropic access",
 		"Use local Claude Code OAuth login, or an Anthropic API Key.",
@@ -180,6 +193,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldDefinition[] = [
 				{ value: "claude_oauth", label: "Local OAuth (Claude Code)" },
 				{ value: "api_key", label: "API Key" },
 				{ value: "api_key_env", label: "API Key (environment)" },
+				{ value: "unavailable", label: "Disabled (Not added)" },
 			],
 		},
 	),

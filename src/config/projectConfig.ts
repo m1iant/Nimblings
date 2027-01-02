@@ -31,6 +31,11 @@ import {
 	authoredSkillCaptainConfigFromRecord,
 } from "./skillRoots";
 import type { ConfigDiagnostic } from "./configDiagnostic";
+import {
+	applyProviderAccessPolicy,
+	resolveLocalOAuthAdmission,
+} from "./providerAccess";
+import { resolveSetupConfig, type ResolvedSetupConfig } from "./setupConfig";
 
 export type { ResolvedModelsSection } from "./modelRuntimeConfig";
 
@@ -58,9 +63,11 @@ export type LoadProjectConfigInput = {
 export type ResolvedProjectConfig = {
 	skills: ResolvedSkillCaptainConfig;
 	models: ResolvedModelsSection;
+	localOAuthAdmissions?: { openai: boolean; anthropic: boolean };
 	runtimeLimits: ResolvedRuntimeLimitsConfig;
 	imageGeneration: ResolvedImageGenerationConfig;
 	mcpServers: McpServerConfig[];
+	setup: ResolvedSetupConfig;
 };
 
 export type LoadProjectConfigResult = {
@@ -82,6 +89,7 @@ const CONFIG_SECTION_KEYS = new Set([
 	"attachments",
 	"image_generation",
 	"mcp",
+	"setup",
 ]);
 
 export async function loadProjectConfig(
@@ -124,8 +132,33 @@ export async function loadProjectConfig(
 	skillDiagnostics.push(...resolvedSkills.diagnostics);
 	diagnostics.push(...skillDiagnostics);
 
-	const modelSection = resolveModelsSection(authored);
-	diagnostics.push(...modelSection.diagnostics);
+	const rawModelSection = resolveModelsSection(authored);
+	diagnostics.push(...rawModelSection.diagnostics);
+	const accessPolicyContext = {
+		globalConfig: layered.globalValue,
+		effectiveConfig: layered.value,
+		globalConfigExists: layered.global.exists,
+	};
+	const modelSection: ResolvedModelsSection =
+		rawModelSection.configured && rawModelSection.ok
+			? {
+					...rawModelSection,
+					config: applyProviderAccessPolicy(
+						rawModelSection.config,
+						accessPolicyContext,
+					),
+				}
+			: rawModelSection;
+	const localOAuthAdmissions = {
+		openai: resolveLocalOAuthAdmission({
+			providerId: "openai",
+			...accessPolicyContext,
+		}).admitted,
+		anthropic: resolveLocalOAuthAdmission({
+			providerId: "anthropic",
+			...accessPolicyContext,
+		}).admitted,
+	};
 
 	const runtimeLimitDiagnostics: ConfigDiagnostic[] = [];
 	const authoredRuntimeLimits = authoredRuntimeLimitsConfigFromRecord(
@@ -172,6 +205,9 @@ export async function loadProjectConfig(
 		projectMcpFileServers: projectMcpFile.servers,
 	});
 
+	const setup = resolveSetupConfig(authored.setup);
+	diagnostics.push(...setup.diagnostics);
+
 	return {
 		config: {
 			skills: {
@@ -179,9 +215,11 @@ export async function loadProjectConfig(
 				diagnostics: skillDiagnostics,
 			},
 			models: modelSection,
+			localOAuthAdmissions,
 			runtimeLimits: resolvedRuntimeLimits.limits,
 			imageGeneration: imageGeneration.config,
 			mcpServers,
+			setup: setup.config,
 		},
 		source,
 		diagnostics,

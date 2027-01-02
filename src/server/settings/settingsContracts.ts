@@ -26,6 +26,18 @@ export type ProviderCatalogModelDTO = {
 	supported_reasoning_efforts?: string[];
 	default_reasoning_effort?: string | null;
 };
+export type ProviderCatalogSource =
+	| "live"
+	| "memory_cache"
+	| "local_cache"
+	| "preset"
+	| "none";
+export type ProviderCatalogState =
+	| "idle"
+	| "ready"
+	| "stale"
+	| "error"
+	| "unavailable";
 export type ProviderCatalogEntryDTO = {
 	id: string;
 	label: string;
@@ -35,6 +47,13 @@ export type ProviderCatalogEntryDTO = {
 	base_url?: string;
 	models: ProviderCatalogModelDTO[];
 	error?: string;
+	admitted?: boolean;
+	catalog_state?: ProviderCatalogState;
+	catalog_source?: ProviderCatalogSource;
+	last_attempt_at?: string;
+	last_success_at?: string;
+	proxy_mode?: "system" | "direct" | "proxy";
+	proxy_label?: string;
 };
 export type SettingsReadDTO = {
 	attachment_retention?: import("../../config").EffectiveAttachmentRetention;

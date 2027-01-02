@@ -21,7 +21,9 @@ private. To change one Teammate's model or abilities, use the
 
 ## Connect a model
 
-Use one of these options before sending your first message:
+Open **Settings → Setup guide** to review detected proxies and model access.
+Choose which local logins and environment keys Nimblings may use, then apply
+the changes. You can also configure providers in **Models & providers**.
 
 | Access | Setup |
 |---|---|

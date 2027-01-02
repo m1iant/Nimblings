@@ -8,6 +8,7 @@ import type {
 	SettingsScope,
 } from "../../server";
 import { ModelSelector, type ModelAliasOption } from "./modelSelector";
+import { ProviderCatalogStatusRow } from "./providerCatalogStatus";
 import { fieldInput, type SettingDraft } from "./settingsDraft";
 
 export type ModelsTab = "providers" | "global" | "project";
@@ -319,8 +320,9 @@ export function ModelsWorkbench(props: {
 	projectDrafts: Record<string, SettingDraft>;
 	busy: boolean;
 	refreshingProviders: boolean;
+	refreshingProviderId?: string | null;
 	onChangeField: (targetScope: SettingsScope, key: string, draft: SettingDraft) => void;
-	onRefreshProviders: () => void;
+	onRefreshProviders: (providerId?: string) => void;
 }) {
 	const fieldMap = new Map<string, SettingsFieldDTO>();
 	for (const field of props.data.fields) fieldMap.set(field.key, field);
@@ -506,6 +508,14 @@ export function ModelsWorkbench(props: {
 	const scope: SettingsScope = props.tab === "project" ? "project" : "global";
 	const isProject = scope === "project";
 	const activeDrafts = isProject ? props.projectDrafts : props.globalDrafts;
+	const isProxyOrProviderKey = (key: string) =>
+		key === "models.proxies" ||
+		key === "models.default_proxy_id" ||
+		key === "models.custom_providers" ||
+		key.startsWith("models.providers.");
+	const hasUnsavedProxyOrProviderChanges =
+		Object.keys(props.globalDrafts).some(isProxyOrProviderKey) ||
+		Object.keys(props.projectDrafts).some(isProxyOrProviderKey);
 
 	const isReset = (key: string) => {
 		const draft = activeDrafts[key];
@@ -586,6 +596,16 @@ export function ModelsWorkbench(props: {
 								<button type="button" className="mw-btn mw-btn-sm" disabled={props.busy || isReset(key)}
 									onClick={() => props.onChangeField(scope, key, { reset: true })}>Inherit Global OAuth setting</button>
 							)}
+							{!isProject ? (
+								<ProviderCatalogStatusRow
+									entry={catalog[id]}
+									providerId={id}
+									busy={props.busy}
+									refreshingProviderId={props.refreshingProviderId}
+									hasUnsavedProxyOrProviderChanges={hasUnsavedProxyOrProviderChanges}
+									onRefreshProvider={(providerId) => props.onRefreshProviders(providerId)}
+								/>
+							) : null}
 							{keyStatus(id)}
 							{builtinProxy(id, label)}
 						</div>
@@ -597,7 +617,18 @@ export function ModelsWorkbench(props: {
 					<div className="mw-row-head">
 						<div>
 							<span className="mw-row-title">Custom Gateway (Built-in)</span>
-							<div className="mw-row-sub">{catalog.gateway?.models.length ?? 0} models configured</div>
+							{!isProject ? (
+								<ProviderCatalogStatusRow
+									entry={catalog.gateway}
+									providerId="gateway"
+									busy={props.busy}
+									refreshingProviderId={props.refreshingProviderId}
+									hasUnsavedProxyOrProviderChanges={hasUnsavedProxyOrProviderChanges}
+									onRefreshProvider={(providerId) => props.onRefreshProviders(providerId)}
+								/>
+							) : (
+								<div className="mw-row-sub">{catalog.gateway?.models.length ?? 0} models configured</div>
+							)}
 						</div>
 						{gatewayFields.length > 0 && (
 							<button type="button" className="mw-btn mw-btn-sm"
@@ -619,6 +650,41 @@ export function ModelsWorkbench(props: {
 	if (props.tab === "providers") {
 		return (
 			<div className="mw-stack">
+				<div className="mw-refresh-banner">
+					<span>
+						{hasUnsavedProxyOrProviderChanges
+							? "You have unsaved proxy or provider changes. Save first to refresh models with your new settings."
+							: "Model lists refresh automatically when you save proxy or provider changes, or you can refresh manually anytime."}
+					</span>
+					<button
+						type="button"
+						className="mw-btn"
+						disabled={
+							props.busy ||
+							props.refreshingProviders ||
+							hasUnsavedProxyOrProviderChanges
+						}
+						title={
+							hasUnsavedProxyOrProviderChanges
+								? "Save changes before refreshing all model lists"
+								: "Refresh model catalogs for all added providers"
+						}
+						onClick={() => props.onRefreshProviders()}
+					>
+						<RefreshCw
+							size={13}
+							className={
+								props.refreshingProviderId === "__all__"
+									? "settings-spinner"
+									: ""
+							}
+						/>
+						{props.refreshingProviderId === "__all__"
+							? "Refreshing all…"
+							: "Refresh All Models"}
+					</button>
+				</div>
+
 				<section className="mw-group" aria-label="Network Proxies">
 					<header className="mw-group-header">
 						<div className="mw-group-header-copy">
@@ -970,8 +1036,12 @@ export function ModelsWorkbench(props: {
 							<button
 								type="button"
 								className="mw-btn"
-								disabled={props.busy || props.refreshingProviders}
-								onClick={props.onRefreshProviders}
+								disabled={
+									props.busy ||
+									props.refreshingProviders ||
+									hasUnsavedProxyOrProviderChanges
+								}
+								onClick={() => props.onRefreshProviders()}
 							>
 								<RefreshCw size={13} className={props.refreshingProviders ? "settings-spinner" : ""} />
 								{props.refreshingProviders ? "Refreshing…" : "Refresh Models"}
@@ -1045,6 +1115,16 @@ export function ModelsWorkbench(props: {
 										</button>
 									</div>
 								</div>
+								{info ? (
+									<ProviderCatalogStatusRow
+										entry={info}
+										providerId={cp.id}
+										busy={props.busy}
+										refreshingProviderId={props.refreshingProviderId}
+										hasUnsavedProxyOrProviderChanges={hasUnsavedProxyOrProviderChanges}
+										onRefreshProvider={(id) => props.onRefreshProviders(id)}
+									/>
+								) : null}
 								<div className="mw-grid-3">
 									<label className="mw-field">
 										<span>Provider ID</span>

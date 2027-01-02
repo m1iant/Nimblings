@@ -279,6 +279,9 @@ export function App() {
 		if (selection.kind === "starting" && bootstrap?.status === "ok") setSelection((current) => completeWorkspaceBootstrap(current, bootstrap.initial_draft_session_id));
 	}, [bootstrap, selection.kind, setSelection]);
 	const [teammatesOpen, setTeammatesOpen] = useState(false);
+	const [settingsInitialSection, setSettingsInitialSection] = useState<
+		"setup" | "models"
+	>("models");
 	const [settingsOpen, setSettingsOpen] = useState(() => {
 		try {
 			return sessionStorage.getItem("nimblings.settings.open") === "true";
@@ -286,7 +289,8 @@ export function App() {
 			return false;
 		}
 	});
-	function showSettings(open: boolean) {
+	function showSettings(open: boolean, initialSection: "setup" | "models" = "models") {
+		if (open) setSettingsInitialSection(initialSection);
 		setSettingsOpen(open);
 		try {
 			sessionStorage.setItem("nimblings.settings.open", String(open));
@@ -331,7 +335,17 @@ export function App() {
 						onOpenSettings={() => showSettings(true)}
 					/>
 				) : selection.kind === "draft" ? (
-					<DraftConversation key={selection.sessionId} sessionId={selection.sessionId} modelSelection={bootstrap?.captain_model_selection} onHistory={showHistory} onNew={newConversation} onSettings={() => showSettings(true)} onTeammates={() => setTeammatesOpen(true)} />
+					<DraftConversation
+						key={selection.sessionId}
+						sessionId={selection.sessionId}
+						modelSelection={bootstrap?.captain_model_selection}
+						setup={bootstrap?.setup}
+						onHistory={showHistory}
+						onNew={newConversation}
+						onSettings={() => showSettings(true)}
+						onOpenSetupGuide={() => showSettings(true, "setup")}
+						onTeammates={() => setTeammatesOpen(true)}
+					/>
 				) : (
 					<SessionWorkspace
 						key={selection.sessionId}
@@ -349,7 +363,11 @@ export function App() {
 			</div>
 			{settingsOpen ? (
 				<Suspense fallback={<div className="empty-panel" role="status">Loading settings…</div>}>
-					<SettingsPage sessionId={sessionId ?? undefined} onClose={() => showSettings(false)} />
+					<SettingsPage
+						sessionId={sessionId ?? undefined}
+						initialSection={settingsInitialSection}
+						onClose={() => showSettings(false)}
+					/>
 				</Suspense>
 			) : null}
 			{teammatesOpen ? <main className="workspace-definitions"><button type="button" className="text-button" onClick={() => setTeammatesOpen(false)}><X size={16} /> Close Teammates</button><TeammateManagerPanel /></main> : null}

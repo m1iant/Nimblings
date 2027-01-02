@@ -100,6 +100,7 @@ import { createWorkspaceExplorerRouteHandler } from "../http/workspaceExplorerRo
 import { createRemoteAuthGate, type RemoteAuthConfig } from "../http/remoteAuth";
 import { createStaticWebRouteHandler } from "../http/staticWebRoutes";
 import { createWorkspaceTeammateService } from "../settings/workspaceTeammateService";
+import { createSetupService } from "../setup/setupService";
 import { captureRuntimeModelSelection } from "../settings/modelSelection";
 import { resolveRuntimeModelRefs } from "../../model";
 import { createProductWebRuntimeCapabilities } from "../settings/webRuntimeCapabilities";
@@ -440,7 +441,17 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const proxyBridgeLease = acquireModelProxyBridgeLease();
 	let proxyLeaseTransferred = false;
 	try {
-	await applyCodexModelCatalogLimits(modelRuntime, input);
+	const allowLiveHostDiscovery =
+		!input.modelAdapters &&
+		input.liveProviderCalls !== false &&
+		input.replayWaitForQuiescence !== true;
+	const initialCodexAdmitted =
+		allowLiveHostDiscovery &&
+		config.config.localOAuthAdmissions?.openai === true &&
+		modelRuntime.config?.providers.openai?.authSource === "codex_chatgpt";
+	if (initialCodexAdmitted) {
+		await applyCodexModelCatalogLimits(modelRuntime, input);
+	}
 	const settingsRuntimeGate = createSettingsRuntimeGate();
 	const workspaceMcp = createWorkspaceMcpRuntime({clientFactory: input.mcpClientFactory, now: input.now});
 	const configuredMcpServers = (loaded: LoadProjectConfigResult) => input.replayWaitForQuiescence === true ? [] : loaded.config.mcpServers;
@@ -448,6 +459,8 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	const settingsService = await createSettingsService({
 		projectRoot: workspaceRoot, configPath: input.configPath, globalConfigPath: input.globalConfigPath,
 		userHome: input.skillUserHome, activeRevisions: config.source.revisions,
+		allowNetworkDiscovery: allowLiveHostDiscovery,
+		allowHostDiscovery: allowLiveHostDiscovery,
 		readMcpRuntime: () => workspaceMcp.read(),
 		reconnectMcpRuntime: (serverId, assertCurrent) => settingsRuntimeGate.apply(async () => {
 			for (const runtime of sessions.values()) assertSettingsSessionIdle(runtime.context);
@@ -514,6 +527,14 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				}
 			}
 		}),
+	});
+	const setupService = createSetupService({
+		projectRoot: workspaceRoot,
+		configPath: input.configPath,
+		globalConfigPath: input.globalConfigPath,
+		userHome: input.skillUserHome,
+		settingsService,
+		allowHostDiscovery: allowLiveHostDiscovery,
 	});
 	const fallbackModel: ModelProviderRef = {
 		provider_id: UNCONFIGURED_PROVIDER_ID,
@@ -702,7 +723,11 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 					(modelRuntimeConfig ? undefined : fallbackModel),
 				modelAdapters:
 					input.modelAdapters ??
-					(modelRuntimeConfig ? [] : [new UnconfiguredModelProviderAdapter()]),
+					(modelRuntimeConfig
+						? Object.entries(modelRuntimeConfig.providers)
+								.filter(([, provider]) => provider?.authSource === "unavailable")
+								.map(([providerId]) => new UnconfiguredModelProviderAdapter(providerId))
+						: [new UnconfiguredModelProviderAdapter()]),
 				liveProviderCalls: input.liveProviderCalls ?? true,
 				teammateRegistry: teammateRegistry,
 				onTeammatesChanged,
@@ -954,7 +979,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 	try {
 		await explorer.restoreUploads().catch(() => console.warn("[nimblings] Explorer upload cleanup failed"));
 		listener = await listenAppServerNodeHttpServer(initial?.context, {
-			...listenerInput(input, replayCancellationSignal), settingsService, settingsRuntimeGate,
+			...listenerInput(input, replayCancellationSignal), settingsService, setupService, settingsRuntimeGate,
 			remoteAuth,
 			staticWebRoute,
 			workspaceFileRoute: async (request, response) => await files(request, response) || explorer(request, response),
@@ -966,6 +991,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				allowDrafts: lazy, initialDraftSessionId: lazy && !initial ? sessionId : undefined,
 				catalog, admission, teammates: workspaceTeammates, now: input.now,
 				captainModelSelection: () => workspaceModelSelections().runtimeModelSelections.captain,
+				setupSummary: () => setupService.workspaceSummary(),
 				startSession(id, commandId, title) {
 					const opened = openProductSession(id);
 					void opened.then(async (runtime) => {
@@ -1188,11 +1214,43 @@ async function applyCodexModelCatalogLimits(
 }
 
 function productModelRuntime(config: LoadProjectConfigResult): StartedNimblingsServer["modelRuntime"] {
-	return config.config.models.configured
-		? config.config.models.ok
+	if (config.config.models.configured) {
+		return config.config.models.ok
 			? Object.freeze({ source: "project_config", config: config.config.models.config })
-			: Object.freeze({ source: "invalid_project_config" })
-		: Object.freeze({ source: "built_in_default", config: resolveDefaultProductModelRuntimeConfig() });
+			: Object.freeze({ source: "invalid_project_config" });
+	}
+	const builtIn = resolveDefaultProductModelRuntimeConfig();
+	const admissions = config.config.localOAuthAdmissions;
+	if (!admissions) {
+		return Object.freeze({ source: "built_in_default", config: builtIn });
+	}
+	const nextProviders = { ...builtIn.providers };
+	if (
+		nextProviders.openai?.authSource === "codex_chatgpt" &&
+		!admissions.openai
+	) {
+		const { apiKey: _removed, ...rest } = nextProviders.openai;
+		nextProviders.openai = {
+			...rest,
+			authSource: "unavailable",
+			apiKeyEnv: "",
+		};
+	}
+	if (
+		nextProviders.anthropic?.authSource === "claude_oauth" &&
+		!admissions.anthropic
+	) {
+		const { apiKey: _removed, ...rest } = nextProviders.anthropic;
+		nextProviders.anthropic = {
+			...rest,
+			authSource: "unavailable",
+			apiKeyEnv: "",
+		};
+	}
+	return Object.freeze({
+		source: "built_in_default",
+		config: { ...builtIn, providers: nextProviders },
+	});
 }
 
 function sessionIdFromSegments(
@@ -1271,7 +1329,11 @@ function listenerInput(
 }
 
 class UnconfiguredModelProviderAdapter implements ModelProviderAdapter {
-	readonly id = UNCONFIGURED_PROVIDER_ID;
+	readonly id: string;
+
+	constructor(providerId: string = UNCONFIGURED_PROVIDER_ID) {
+		this.id = providerId;
+	}
 
 	capabilities(_ignoredSelection: ModelProviderRef): ModelCapabilities {
 		return {};
@@ -1283,7 +1345,9 @@ class UnconfiguredModelProviderAdapter implements ModelProviderAdapter {
 			error: {
 				code: "adapter_configuration_error",
 				message:
-					"Model runtime is not configured. Add models config to .nimblings/project.json or ~/.nimblings/config.json before running AI work.",
+					this.id === UNCONFIGURED_PROVIDER_ID
+						? "Model runtime is not configured. Open Settings -> Setup Guide or add models config before running AI work."
+						: `Model provider '${this.id}' is not enabled yet. Open Settings -> Setup Guide to add a model provider before running AI work.`,
 				retryable: false,
 				provider_id: input.request.model.provider_id,
 				model_id: input.request.model.model_id,

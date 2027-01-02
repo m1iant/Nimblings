@@ -1,5 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { SettingsServiceError, type SettingsService } from "../settings/settingsService";
+import type { SetupService } from "../setup/setupService";
+import { handleSetupRoute } from "./setupRoutes";
 import { jsonResponse } from "./jsonResponse";
 import type { AppHttpJsonResponse } from "./types";
 
@@ -11,7 +13,11 @@ export async function handleSettingsRoute(
 	request: Pick<IncomingMessage, "method" | "headers"> &
 		AsyncIterable<Uint8Array | string>,
 	segments: readonly string[],
+	setupService?: SetupService,
 ): Promise<AppHttpJsonResponse> {
+	if (segments[1] === "setup") {
+		return handleSetupRoute(setupService, request, segments);
+	}
 	if (!service)
 		return jsonResponse(404, {
 			status: "error",
@@ -90,7 +96,7 @@ export async function handleSettingsRoute(
 			await (isReconnect
 				? service.reconnectMcp ? service.reconnectMcp(body) : Promise.reject(new SettingsServiceError(400, "MCP reconnect is unavailable on this host."))
 				: isRefreshProviders
-				? service.refreshProviders ? service.refreshProviders() : service.read()
+				? service.refreshProviders ? service.refreshProviders(body) : service.read()
 				: isApply
 				? service.apply(body)
 				: service.save(segments[1] === "global" ? "global" : "project", body)),

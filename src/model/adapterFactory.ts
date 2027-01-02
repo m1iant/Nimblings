@@ -44,7 +44,9 @@ export function createRuntimeModelProviderAdapters(
 	for (const [providerId, provider] of Object.entries(providers)) {
 		if (!provider) continue;
 		if (provider.authSource === "unavailable") {
-			const reason = provider.unavailableReason ?? "Model provider unavailable.";
+			const reason =
+				provider.unavailableReason ??
+				"Model provider is not enabled. Open Settings -> Setup Guide to add a provider.";
 			adapters.push({
 				id: providerId,
 				capabilities: () => ({}),
@@ -79,7 +81,6 @@ export function createRuntimeModelProviderAdapters(
 								: {
 										type: "api_key_env",
 										api_key_env: provider.apiKeyEnv,
-										api_key: provider.apiKey,
 									}),
 				usageCostRates: provider.pricing,
 				effectiveProxy: provider.effectiveProxy,

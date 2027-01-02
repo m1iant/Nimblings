@@ -50,5 +50,16 @@ On Linux or macOS with Node.js 22.14 or newer, run \`npm install -g nimblings\`.
 Run \`nimblings\` in your workspace, or use \`nimblings --no-open\` on a server.
 The package installs Bun and includes the built WebUI. Development mode requires a source checkout.
 
+## Model proxies
+
+Open **Settings → Models & providers → Network Proxies** to add an HTTP,
+HTTPS, SOCKS5, or SOCKS5H proxy. Set **Global Default Proxy** for providers
+that inherit it, or choose a different proxy for one provider. For example,
+select **Direct** for a local model to bypass proxies.
+
+The system default uses the proxy environment inherited at launch.
+\`nimblings --no-proxy\` clears those environment variables for one run.
+Proxies saved explicitly in Nimblings still apply.
+
 [Documentation](https://github.com/m1iant/Nimblings#readme)
 `);

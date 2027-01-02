@@ -516,7 +516,7 @@ describe("Global and Project settings", () => {
 		const initial = await service.read();
 		expect(
 			field(initial, "models.providers.openai.api_key_env").credential_status,
-		).toBe("codex_login");
+		).toBe("not_set");
 		const saved = await service.save("global", {
 			revision: initial.scopes.global.revision,
 			changes: [
@@ -870,7 +870,10 @@ describe("Model credential lifecycle", () => {
 			writeFileSync(file, login);
 		}
 		f.write("global", { models: {
-			providers: { anthropic: { model_id: "claude-sonnet-4-6", auth_source: "claude_oauth" } },
+			providers: {
+				openai: { model_id: "gpt-6.2-sol", auth_source: "codex_chatgpt" },
+				anthropic: { model_id: "claude-sonnet-4-6", auth_source: "claude_oauth" },
+			},
 			flow_runtime: { provider_id: "anthropic" },
 		} });
 		let requests = 0;

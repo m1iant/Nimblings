@@ -161,3 +161,25 @@ export {
 
 export { readConversationModelOverride } from "./conversationModelOverride";
 export { conversationModelSelectionPatchSchema, writeConversationModelOverride, type ConversationModelSelectionPatch } from "./conversationModelOverride";
+export {
+	SETUP_CONFIG_VERSION,
+	SETUP_STATES,
+	hasExplicitModelConfig,
+	isSetupState,
+	resolveSetupConfig,
+	type AuthoredSetupConfig,
+	type ResolveSetupConfigResult,
+	type ResolvedSetupConfig,
+	type SetupState,
+} from "./setupConfig";
+export {
+	applyProviderAccessPolicy,
+	resolveBuiltInProviderAccess,
+	resolveBuiltInBaseUrl,
+	resolveEffectiveSetupState,
+	resolveEnvKeyAdmission,
+	resolveLocalOAuthAdmission,
+	type LocalOAuthProviderId,
+	type ProviderAccessDecision,
+	type ProviderAccessReason,
+} from "./providerAccess";

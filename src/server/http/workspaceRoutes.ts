@@ -6,6 +6,7 @@ import { ConversationInputError, commandResultDTOSchema, conversationInputText, 
 import { deleteWorkspaceArtifactsBatch, inspectWorkspaceStorage, deleteSessionArtifactFile, isNormalizedArtifactId, type SessionDbHandle, type ArtifactTarget } from "../../storage";
 import { type deletePersistedSession, DURABLE_SESSION_ID_PATTERN, type createDraftSessionAdmission, type createWorkspaceSessionCatalog, lookupSessionDbRef, resolveSessionDbRef } from "../../storage";
 import { type ModelSelectionDTO } from "../settings/modelSelectionContracts";
+import { type WorkspaceSetupSummaryDTO } from "../setup/setupContracts";
 import { withConversationModelSelection } from "../settings/modelSelection";
 import { saveConversationModelSelection } from "../settings/modelSelectionCommands";
 import { APP_SERVER_HTTP_READ_ROUTE_CATALOG, matchAppServerHttpRouteCatalog } from "./publicRouteCatalog";
@@ -23,6 +24,7 @@ export function createWorkspaceRouteHandler(input: {
 	allowDrafts: boolean;
 	initialDraftSessionId?: string;
 	captainModelSelection(): ModelSelectionDTO;
+	setupSummary?(): Promise<WorkspaceSetupSummaryDTO>;
 	projectRoot?: string;
 	catalog: ReturnType<typeof createWorkspaceSessionCatalog>;
 	admission: ReturnType<typeof createDraftSessionAdmission>;
@@ -56,6 +58,7 @@ export function createWorkspaceRouteHandler(input: {
 		}
 		if (s.length === 1 && s[0] === "workspace") {
 			if (route.method !== "GET") return methodNotAllowedWithAllowHeader("GET");
+			const setup = input.setupSummary ? await input.setupSummary() : undefined;
 			return jsonResponse(200, {
 				status: "ok",
 				...(input.projectRoot ? {
@@ -63,6 +66,7 @@ export function createWorkspaceRouteHandler(input: {
 					workspace_scope: createHash("sha256").update(input.projectRoot).digest("hex"),
 				} : {}),
 				captain_model_selection: input.captainModelSelection(),
+				...(setup ? { setup } : {}),
 				...(input.initialDraftSessionId &&
 					input.catalog.read(input.initialDraftSessionId, () => true) ===
 					undefined

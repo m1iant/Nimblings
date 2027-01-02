@@ -174,14 +174,27 @@ async function resolveImageRequestAuth(input: {
 			codexJsonImages: true,
 		};
 	}
+	if (input.provider.authSource === "unavailable") {
+		throw new ImageGenerationError({
+			code: "image_auth_unavailable",
+			message:
+				"OpenAI image generation is disabled because OpenAI authentication is not enabled in Settings.",
+			retryable: false,
+		});
+	}
 	let apiKey: string | undefined;
 	if (input.provider.authSource === "api_key") {
 		apiKey = input.provider.apiKey?.trim() || undefined;
-	} else {
+	} else if (input.provider.authSource === "api_key_env") {
 		const envName = input.provider.apiKeyEnv.trim();
-		apiKey =
-			input.provider.apiKey?.trim() ||
-			(envName ? input.readEnv(envName)?.trim() : undefined);
+		apiKey = envName ? input.readEnv(envName)?.trim() : undefined;
+	} else {
+		throw new ImageGenerationError({
+			code: "image_auth_unavailable",
+			message:
+				"OpenAI image generation requires an authorized authentication method in Settings.",
+			retryable: false,
+		});
 	}
 	if (!apiKey) {
 		throw new ImageGenerationError({

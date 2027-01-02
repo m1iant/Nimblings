@@ -267,11 +267,23 @@ export { type ConversationInputDisplayPart } from "./conversations/conversationI
 export type {
 	ProviderCatalogEntryDTO,
 	ProviderCatalogModelDTO,
+	ProviderCatalogSource,
+	ProviderCatalogState,
 	SettingsFieldDTO,
 	SettingsReadDTO,
 	SettingsScope,
 	SettingsValue,
 } from "./settings/settingsContracts";
+export type {
+	DetectedLocalAccessDTO,
+	DetectedLocalAccessId,
+	DetectedProxyCandidateDTO,
+	ProxyEnvironmentDiscoveryDTO,
+	SetupMutationResultDTO,
+	SetupReadDTO,
+	WorkspaceSetupSummaryDTO,
+} from "./setup/setupContracts";
+export { createSetupService, type SetupService } from "./setup/setupService";
 export type { ModelSelectionDTO } from "./settings/modelSelectionContracts";
 export type {
 	SessionRenameDTO,

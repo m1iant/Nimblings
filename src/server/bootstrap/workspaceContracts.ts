@@ -3,6 +3,7 @@ import type {
 	TeammateSummaryDTO,
 } from "../settings/teammateRouteContracts";
 import type { ModelSelectionDTO } from "../settings/modelSelectionContracts";
+import type { WorkspaceSetupSummaryDTO } from "../setup/setupContracts";
 
 export type WorkspaceReadDTO = {
 	status: "ok";
@@ -11,6 +12,7 @@ export type WorkspaceReadDTO = {
 	workspace_scope?: string;
 	initial_draft_session_id?: string;
 	captain_model_selection?: ModelSelectionDTO;
+	setup?: WorkspaceSetupSummaryDTO;
 };
 
 /** Workspace definitions have no fabricated Session participation or Actor. */

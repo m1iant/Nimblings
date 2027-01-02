@@ -47,10 +47,10 @@ function tempDir(prefix: string): string {
 }
 
 describe("resend project adapter configuration", () => {
-	function projectConfig(value: unknown): string {
+	function projectConfig(value: unknown, globalValue: unknown = {}): string {
 		const root = tempDir("nimblings-resend-project-config-");
 		const isolatedHome = tempDir("nimblings-resend-home-");
-		writeFileSync(join(isolatedHome, "config.json"), "{}\n");
+		writeFileSync(join(isolatedHome, "config.json"), `${JSON.stringify(globalValue)}\n`);
 		vi.stubEnv("NIMBLINGS_HOME", isolatedHome);
 		mkdirSync(join(root, ".nimblings"));
 		writeFileSync(join(root, ".nimblings", "project.json"), JSON.stringify(value));
@@ -72,10 +72,13 @@ describe("resend project adapter configuration", () => {
 	});
 
 	it("prepares the explicit API-key-environment resend provider without sending", async () => {
-		const root = projectConfig({ models: { providers: { openai: {
-			model_id: "gpt-6.1-sol", auth_source: "api_key_env", api_key_env: "WP14_RESEND_OPENAI_KEY",
-			pricing: { currency: "USD", input_per_million_tokens: 2, cached_input_per_million_tokens: 0.2, output_per_million_tokens: 8 },
-		} } } });
+		const root = projectConfig(
+			{ models: { providers: { openai: {
+				model_id: "gpt-6.1-sol", auth_source: "api_key_env", api_key_env: "WP14_RESEND_OPENAI_KEY",
+				pricing: { currency: "USD", input_per_million_tokens: 2, cached_input_per_million_tokens: 0.2, output_per_million_tokens: 8 },
+			} } } },
+			{ models: { providers: { openai: { auth_source: "api_key_env", api_key_env: "WP14_RESEND_OPENAI_KEY" } } } },
+		);
 		expect(await projectAdapterInput(root, 12345)).toEqual({
 			adapter: {
 				api_key_env: "WP14_RESEND_OPENAI_KEY",
@@ -88,10 +91,13 @@ describe("resend project adapter configuration", () => {
 	});
 
 	it("prepares the explicit Codex-login resend provider without sending", async () => {
-		const root = projectConfig({ models: { providers: { openai: {
-			model_id: "gpt-6.1-sol", auth_source: "codex_chatgpt", api_key_env: "WP14_RESEND_CODEX_KEY",
-			pricing: { currency: "USD", input_per_million_tokens: 1, cached_input_per_million_tokens: 0.1, output_per_million_tokens: 4 },
-		} } } });
+		const root = projectConfig(
+			{ models: { providers: { openai: {
+				model_id: "gpt-6.1-sol", auth_source: "codex_chatgpt", api_key_env: "WP14_RESEND_CODEX_KEY",
+				pricing: { currency: "USD", input_per_million_tokens: 1, cached_input_per_million_tokens: 0.1, output_per_million_tokens: 4 },
+			} } } },
+			{ models: { providers: { openai: { auth_source: "codex_chatgpt", local_oauth_enabled: true } } } },
+		);
 		expect(await projectAdapterInput(root, 67890)).toEqual({
 			adapter: {
 				api_key_env: "WP14_RESEND_CODEX_KEY",

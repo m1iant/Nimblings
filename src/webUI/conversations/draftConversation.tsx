@@ -5,7 +5,8 @@ import { OptimisticConversationInputRow, mergeOptimisticConversationInputs } fro
 import { AgentModelBadge } from "../settings/agentModelBadge";
 import { WorkspaceBrand } from "../components/nimblingsLogo";
 import { IdentityAvatar } from "../identityAvatar";
-import type { ModelSelectionDTO } from "../../server";
+import type { ModelSelectionDTO, WorkspaceSetupSummaryDTO } from "../../server";
+import { WorkspaceSetupNotice } from "../setup/workspaceSetupNotice";
 import { History, Plus, Settings2, Users } from "lucide-react";
 import { useEffect } from "react";
 import { ConversationInputComposer } from "./input/conversationInputComposer";
@@ -23,9 +24,11 @@ const queueScope = `conversation:${DRAFT_CAPTAIN_CONVERSATION_ID}`;
 export function DraftConversation(props: {
 	sessionId: string;
 	modelSelection?: ModelSelectionDTO;
+	setup?: WorkspaceSetupSummaryDTO;
 	onHistory: () => void;
 	onNew: () => void;
 	onSettings: () => void;
+	onOpenSetupGuide?: () => void;
 	onTeammates: () => void;
 }) {
 	const { controller, jobs } = usePendingSends();
@@ -95,6 +98,10 @@ export function DraftConversation(props: {
 								<p className="muted">Send a message to start.</p>
 							</div>
 						</header>
+						<WorkspaceSetupNotice
+							setup={props.setup}
+							onOpenSetupGuide={props.onOpenSetupGuide ?? props.onSettings}
+						/>
 						<ConversationNetworkFailureLine
 							sessionId={props.sessionId}
 							conversationId={DRAFT_CAPTAIN_CONVERSATION_ID}

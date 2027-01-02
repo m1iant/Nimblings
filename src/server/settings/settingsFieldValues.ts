@@ -12,6 +12,8 @@ import {
 	normalizeProxyUrl,
 	redactedMcpServers,
 	resolveImageGenerationConfig,
+	resolveEnvKeyAdmission,
+	resolveLocalOAuthAdmission,
 	resolveMcpServers,
 	resolveProductModelRuntimeConfig,
 	resolveSkillCaptainConfig,
@@ -21,8 +23,131 @@ import {
 	type AuthoredModelRuntimeConfig,
 	type SettingsFieldDefinition,
 } from "../../config";
-import type { SettingsValue } from "./settingsContracts";
+import type {
+	SettingsRevisions,
+	SettingsSaveDTO,
+	SettingsValue,
+} from "./settingsContracts";
 import { SettingsServiceError } from "./settingsService";
+
+export function validateApply(value: unknown): SettingsRevisions {
+	if (
+		!isConfigRecord(value) ||
+		Object.keys(value).some((key) => key !== "revisions") ||
+		!isConfigRecord(value.revisions) ||
+		Object.keys(value.revisions).length !== 2 ||
+		!["global", "project"].every(
+			(key) =>
+				typeof (value.revisions as Record<string, unknown>)[key] === "string" &&
+				((value.revisions as Record<string, string>)[key]?.length ?? 0) <= 128,
+		)
+	)
+		throw new SettingsServiceError(
+			400,
+			"Provide the saved Global and Project revisions to apply.",
+		);
+	return value.revisions as SettingsRevisions;
+}
+
+export function validateSave(value: unknown): SettingsSaveDTO {
+	if (
+		!isConfigRecord(value) ||
+		typeof value.revision !== "string" ||
+		value.revision.length > 128 ||
+		!Array.isArray(value.changes) ||
+		value.changes.length < 1 ||
+		value.changes.length > SETTINGS_FIELDS.length ||
+		Object.keys(value).some((key) => key !== "revision" && key !== "changes")
+	)
+		throw new SettingsServiceError(
+			400,
+			"Provide a revision and a nonempty list of settings changes.",
+		);
+	const keys = new Set<string>();
+	for (const change of value.changes) {
+		if (
+			!isConfigRecord(change) ||
+			typeof change.key !== "string" ||
+			keys.has(change.key) ||
+			Object.keys(change).some(
+				(key) => !["key", "value", "reset"].includes(key),
+			) ||
+			(change.reset === true
+				? "value" in change
+				: !("value" in change) || "reset" in change)
+		)
+			throw new SettingsServiceError(
+				400,
+				"Each settings field must occur once with a value or reset: true.",
+			);
+		keys.add(change.key);
+	}
+	return value as SettingsSaveDTO;
+}
+
+export function computeFieldCredentialStatus(input: {
+	config: Record<string, unknown>;
+	provider: string | undefined;
+	globalConfig: Record<string, unknown>;
+	globalConfigExists: boolean;
+	allowHostDiscovery: boolean;
+	readEnv: (name: string) => string | undefined;
+}): "codex_login" | "claude_oauth" | "configured" | "not_set" {
+	const prefix = `models.providers.${input.provider}`;
+	const authSource = getField(input.config, `${prefix}.auth_source`);
+	const localOauthDisabled =
+		getField(input.config, `${prefix}.local_oauth_enabled`) === false;
+	if (authSource === "unavailable") return "not_set";
+	if (authSource === "codex_chatgpt") {
+		if (
+			localOauthDisabled ||
+			!resolveLocalOAuthAdmission({
+				providerId: "openai",
+				globalConfig: input.globalConfig,
+				effectiveConfig: input.config,
+				globalConfigExists: input.globalConfigExists,
+			}).admitted
+		) {
+			return "not_set";
+		}
+		return "codex_login";
+	}
+	if (authSource === "claude_oauth") {
+		if (
+			localOauthDisabled ||
+			!resolveLocalOAuthAdmission({
+				providerId: "anthropic",
+				globalConfig: input.globalConfig,
+				effectiveConfig: input.config,
+				globalConfigExists: input.globalConfigExists,
+			}).admitted
+		) {
+			return "not_set";
+		}
+		return "claude_oauth";
+	}
+	const key = getField(input.config, `${prefix}.api_key`);
+	const env = getField(input.config, `${prefix}.api_key_env`);
+	const baseUrl = getField(input.config, `${prefix}.base_url`);
+	if (authSource === "api_key") {
+		return typeof key === "string" && key.trim() ? "configured" : "not_set";
+	}
+	const envName = typeof env === "string" ? env.trim() : "";
+	const envAllowed =
+		input.allowHostDiscovery &&
+		envName !== "" &&
+		(input.provider === undefined ||
+			resolveEnvKeyAdmission({
+				providerId: input.provider,
+				apiKeyEnv: envName,
+				baseUrl: typeof baseUrl === "string" ? baseUrl : undefined,
+				globalConfig: input.globalConfig,
+			}).admitted);
+	return (typeof key === "string" && key.trim()) ||
+		(envAllowed && input.readEnv(envName)?.trim())
+		? "configured"
+		: "not_set";
+}
 
 export function redactedModelProxies(value: unknown): string {
 	if (!Array.isArray(value)) return "[]";
@@ -454,7 +579,8 @@ export function validateEffective(
 	if (
 		images.config.apiBaseUrl !== DEFAULT_IMAGE_API_BASE_URL &&
 		(!model.config.providers.openai ||
-			model.config.providers.openai.authSource === "codex_chatgpt")
+			(model.config.providers.openai.authSource !== "api_key" &&
+				model.config.providers.openai.authSource !== "api_key_env"))
 	)
 		throw new SettingsServiceError(
 			400,
@@ -485,14 +611,11 @@ export function resolvedSettingsValues(
 		}
 		for (const [id, provider] of Object.entries(models.providers)) {
 			if (!provider) continue;
-			if (provider.authSource === "unavailable") {
-				if (id === "openai") setField(result, "models.providers.openai.auth_source", "codex_chatgpt");
-				continue;
-			}
 			for (const [key, entry] of Object.entries({
 				model_id: provider.modelId,
 				base_url: provider.baseUrl,
 				auth_source: provider.authSource,
+				local_oauth_enabled: provider.localOauthEnabled,
 				...(provider.apiKeyEnv ? { api_key_env: provider.apiKeyEnv } : {}),
 				api_key: provider.apiKey,
 				reasoning_effort: provider.reasoningEffort,

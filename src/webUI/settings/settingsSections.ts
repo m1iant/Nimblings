@@ -1,5 +1,6 @@
 import {
 	Bot,
+	Compass,
 	Image,
 	Paperclip,
 	Palette,
@@ -13,6 +14,12 @@ import type {
 import { THEMES } from "../components/theme";
 
 export const sections = [
+	{
+		id: "setup",
+		title: "Setup guide",
+		subtitle: "Configure your proxy and choose which detected models to add.",
+		icon: Compass,
+	},
 	{
 		id: "models",
 		title: "Models & providers",

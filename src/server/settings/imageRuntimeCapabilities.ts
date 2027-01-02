@@ -85,6 +85,13 @@ function resolveImageGenerationCapability(
 				"Image generation is unavailable because the OpenAI provider is not configured.",
 		};
 	}
+	if (provider.authSource === "unavailable") {
+		return {
+			reason:
+				provider.unavailableReason ??
+				"Image generation is unavailable because OpenAI authentication is not enabled.",
+		};
+	}
 	const hasOpenAiSelection = [
 		runtime.selections.flow_runtime,
 		runtime.selections.captain_graph_generator,
@@ -96,7 +103,6 @@ function resolveImageGenerationCapability(
 				"Image generation is unavailable because no selected ModelCall uses OpenAI.",
 		};
 	}
-	if (provider.authSource === "unavailable") return { reason: provider.unavailableReason ?? "OpenAI is unavailable." };
 	if (input.imageGenerationConfig?.authBlocked) {
 		return {
 			reason:

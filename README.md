@@ -121,6 +121,17 @@ choose your model, save and apply. Then give Captain a first task:
 
 [Quick start](docs/user/getting-started.md) · [User guide](docs/README.md) · [Developer guide](docs/dev/README.md)
 
+### Model proxies
+
+Open **Settings → Models & providers → Network Proxies** to add an HTTP,
+HTTPS, SOCKS5, or SOCKS5H proxy. Set **Global Default Proxy** for providers
+that inherit it, or choose a different proxy for one provider. For example,
+select **Direct** for a local model to bypass proxies.
+
+The system default uses the proxy environment inherited at launch.
+`nimblings --no-proxy` clears those environment variables for one run.
+Proxies saved explicitly in Nimblings still apply.
+
 ## Why a Graph?
 
 An agent might see its tests pass and call the job done, even if you agreed

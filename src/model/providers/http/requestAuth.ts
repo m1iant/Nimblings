@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CODEX_CHATGPT_BACKEND_BASE_URL, type CodexChatGptAuthSource, type ModelProviderClock, type ModelProviderEnvReader, type ModelProviderFetch, resolveCodexChatGptAuth } from "../../../codexAccount";
+import { resolveBuiltInBaseUrl } from "../../../config";
 import type { RealModelProviderAuthSource, RealModelProviderFamily, RealModelProviderProtocol } from "./httpProviderAdapter";
 
 export type ResolvedRealProviderRequestAuth = {
@@ -137,18 +138,36 @@ function resolveApiKeyRequestAuth(input: {
 		input.protocol !== undefined
 			? input.protocol === "openai_responses"
 			: input.providerId !== "anthropic";
-	const baseUrlEnvName = isOpenAiWire ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
-	let envBaseUrl: string | undefined;
-	if (!input.baseUrl?.trim()) {
-		try {
-			envBaseUrl = input.readEnv(baseUrlEnvName)?.trim();
-		} catch {
-			envBaseUrl = undefined;
+	let baseUrl: string | undefined;
+	if (input.providerId === "openai" || input.providerId === "anthropic") {
+		const resolvedBuiltIn = resolveBuiltInBaseUrl({
+			providerId: input.providerId,
+			configuredBaseUrl: input.baseUrl,
+			readEnv: input.readEnv,
+		});
+		const defaultBuiltIn =
+			input.providerId === "anthropic"
+				? "https://api.anthropic.com/v1"
+				: "https://api.openai.com/v1";
+		baseUrl =
+			input.baseUrl?.trim() ||
+			(resolvedBuiltIn.toLowerCase() !== defaultBuiltIn
+				? resolvedBuiltIn
+				: undefined);
+	} else {
+		const baseUrlEnvName = isOpenAiWire ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
+		let envBaseUrl: string | undefined;
+		if (!input.baseUrl?.trim()) {
+			try {
+				envBaseUrl = input.readEnv(baseUrlEnvName)?.trim();
+			} catch {
+				envBaseUrl = undefined;
+			}
 		}
+		baseUrl =
+			input.baseUrl?.trim() ||
+			(envBaseUrl && /^https?:\/\//i.test(envBaseUrl) ? envBaseUrl : undefined);
 	}
-	const baseUrl =
-		input.baseUrl?.trim() ||
-		(envBaseUrl && /^https?:\/\//i.test(envBaseUrl) ? envBaseUrl : undefined);
 
 	if (input.providerId !== "openai" && input.providerId !== "anthropic" && !baseUrl) {
 		return {
@@ -172,6 +191,27 @@ function resolveApiKeyRequestAuth(input: {
 	};
 }
 
+function isTrustedOAuthBaseUrl(
+	rawBaseUrl: string | undefined,
+	expectedOfficialBaseUrl: string,
+): boolean {
+	const trimmed = rawBaseUrl?.trim();
+	if (!trimmed) return true;
+	try {
+		const actual = new URL(trimmed);
+		const expected = new URL(expectedOfficialBaseUrl);
+		const actualPath = actual.pathname.replace(/\/+$/, "");
+		const expectedPath = expected.pathname.replace(/\/+$/, "");
+		return (
+			actual.protocol.toLowerCase() === expected.protocol.toLowerCase() &&
+			actual.host.toLowerCase() === expected.host.toLowerCase() &&
+			actualPath === expectedPath
+		);
+	} catch {
+		return false;
+	}
+}
+
 function resolveClaudeOAuthRequestAuth(input: {
 	providerId: RealModelProviderFamily;
 	authSource: Extract<RealModelProviderAuthSource, { type: "claude_oauth" }>;
@@ -184,6 +224,15 @@ function resolveClaudeOAuthRequestAuth(input: {
 		return {
 			ok: false,
 			message: "Local Claude OAuth can only be used with the anthropic provider.",
+		};
+	}
+	if (!isTrustedOAuthBaseUrl(input.baseUrl, "https://api.anthropic.com/v1")) {
+		return {
+			ok: false,
+			message:
+				"Local Claude OAuth credentials cannot be sent to a custom base URL.",
+			recoveryHint:
+				"Clear models.providers.anthropic.base_url or switch Anthropic access to API Key.",
 		};
 	}
 	if (!input.fetchWasInjected && isTestRuntime()) {
@@ -227,11 +276,9 @@ function resolveClaudeOAuthRequestAuth(input: {
 			recoveryHint: "Run 'claude login' to refresh your Claude Code OAuth session.",
 		};
 	}
-	const baseUrl = input.baseUrl?.trim() || undefined;
 	return {
 		ok: true,
 		auth: {
-			...(baseUrl ? { baseUrl } : {}),
 			headers: {
 				authorization: `Bearer ${accessToken}`,
 				"anthropic-beta": "oauth-2025-04-20",
@@ -255,6 +302,15 @@ async function resolveCodexChatGptRequestAuth(input: {
 			ok: false,
 			message:
 				"Codex ChatGPT auth can only be used with the openai provider family.",
+		};
+	}
+	if (!isTrustedOAuthBaseUrl(input.baseUrl, CODEX_CHATGPT_BACKEND_BASE_URL)) {
+		return {
+			ok: false,
+			message:
+				"Codex ChatGPT OAuth credentials cannot be sent to a custom base URL.",
+			recoveryHint:
+				"Clear models.providers.openai.base_url or switch OpenAI access to API Key.",
 		};
 	}
 	if (!input.fetchWasInjected && isTestRuntime()) {
@@ -290,7 +346,7 @@ async function resolveCodexChatGptRequestAuth(input: {
 		auth: {
 			headers,
 			redactionReason: "authorization_header_omitted",
-			baseUrl: input.baseUrl ?? CODEX_CHATGPT_BACKEND_BASE_URL,
+			baseUrl: CODEX_CHATGPT_BACKEND_BASE_URL,
 			usesCodexChatGptModelRouting: true,
 			requiresInstructions: true,
 			requiresStoreFalse: true,
