@@ -501,6 +501,57 @@ describe("background FlowRun drainer", () => {
 		});
 		expect(nonterminalNodeCount(db, started.flowRunId)).toBe(0);
 	});
+
+	it("reports session execution state read errors through onError without terminating the loop", async () => {
+		const db = await openTempSessionDb();
+		let failedOnce = false;
+		const originalPrepare = db.sqlite.prepare.bind(db.sqlite);
+		const flakyDb: typeof db = {
+			...db,
+			sqlite: {
+				...db.sqlite,
+				prepare(sql) {
+					if (!failedOnce && sql.includes("session:execution-control")) {
+						failedOnce = true;
+						throw Object.assign(new Error("disk I/O error"), {
+							code: "SQLITE_IOERR_VNODE",
+							errno: 6922,
+						});
+					}
+					return originalPrepare(sql);
+				},
+			},
+		};
+		const diagnostics: Array<{ phase: string; message: string }> = [];
+		const drainer = createBackgroundFlowRunRuntimeDrainer({
+			db: flakyDb,
+			flowRuntimeService: {
+				async kick() {
+					throw new Error("should not kick when no active flow runs exist");
+				},
+			},
+			pollIntervalMs: 5,
+			progressIntervalMs: 1,
+			onError(diagnostic) {
+				diagnostics.push({
+					phase: diagnostic.phase,
+					message:
+						diagnostic.error instanceof Error
+							? diagnostic.error.message
+							: String(diagnostic.error),
+				});
+			},
+		});
+
+		drainer.start();
+		await waitUntil(() => diagnostics.length === 1);
+		await delay(20);
+		expect(drainer.isRunning()).toBe(true);
+		expect(await drainer.stop()).toBe("stopped");
+		expect(diagnostics).toEqual([
+			{ phase: "list_active_flow_runs", message: "disk I/O error" },
+		]);
+	});
 });
 
 function completionScript(

@@ -1,5 +1,5 @@
 import { ensureWorkspaceStoragePaths } from "../../../../../config";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,17 +11,15 @@ import { testTime } from "../../../../support/common/testTime";
 import { createDraftSessionAdmission } from "../../../../../storage";
 
 const trashFailure = vi.hoisted(() => ({ fail: false, attempted: [] as string[] }));
-vi.mock("node:child_process", async original => {
-	const childProcess = await original<typeof import("node:child_process")>();
-	return { ...childProcess, execFileSync: (...args: Parameters<typeof childProcess.execFileSync>) => {
-		if (args[0] === "/usr/bin/trash" && Array.isArray(args[1])) {
-			const candidate = args[1].find(path => path.includes("/.draft-admission/"));
-			if (candidate) {
-				trashFailure.attempted.push(candidate);
-				if (trashFailure.fail) throw new Error("Injected candidate trash failure (exit 5)");
-			}
+vi.mock("node:fs", async original => {
+	const fs = await original<typeof import("node:fs")>();
+	return { ...fs, rmSync: (...args: Parameters<typeof fs.rmSync>) => {
+		const target = String(args[0]);
+		if (target.includes("/.draft-admission/")) {
+			trashFailure.attempted.push(target);
+			if (trashFailure.fail) throw new Error("Injected candidate trash failure (exit 5)");
 		}
-		return childProcess.execFileSync(...args);
+		return fs.rmSync(...args);
 	} };
 });
 
@@ -111,6 +109,7 @@ describe("Session title from the first input", { timeout: testTime(30000) }, () 
 				command_type: "captain.send_message", conversation_id: "conversation_captain", client_command_id: "first", input: { text: "Keep the accepted input" },
 			}, content: { parts: [{ type: "text", text: "Keep the accepted input" }] } }).result.kind).toBe("idempotent");
 			expect(existsSync(candidateDirectory)).toBe(false);
+			expect(lstatSync(db.session.db_path).nlink).toBe(1);
 		} finally { recovered.dispose(); }
 		const root = roots[0]!;
 		const reopened = await startNimblingsWorkspaceServer({

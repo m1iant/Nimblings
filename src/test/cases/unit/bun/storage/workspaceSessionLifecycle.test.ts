@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	linkSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -48,6 +49,15 @@ vi.mock("node:child_process", async original => {
 		if (args[0] === "/usr/bin/trash" && Array.isArray(args[1]) && args[1].some(path => trashFailure.match?.test(path)))
 			throw new Error("Injected cleanup trash failure (exit 5)");
 		return childProcess.execFileSync(...args);
+	} };
+});
+vi.mock("node:fs", async original => {
+	const fs = await original<typeof import("node:fs")>();
+	return { ...fs, rmSync: (...args: Parameters<typeof fs.rmSync>) => {
+		const target = String(args[0]);
+		if (target.includes("/.draft-admission/") && trashFailure.match?.test(target))
+			throw new Error("Injected cleanup trash failure (exit 5)");
+		return fs.rmSync(...args);
 	} };
 });
 
@@ -149,6 +159,7 @@ describe("Workspace draft admission and Session history", {
 		const projectRoot = workspace(), drafts = service(projectRoot);
 		const accepted = drafts.submit({ session_id: "draft", request: request(), content: message() });
 		expect(accepted.result.kind).toBe("accepted");
+		expect(lstatSync(path(projectRoot)).nlink).toBe(1);
 		drafts.dispose();
 		const directory = join(ensureWorkspaceStoragePaths(projectRoot).sessionsDir, ".draft-admission");
 		const suffix = randomUUID();

@@ -11,6 +11,7 @@ import {
 	readFileSync,
 	readdirSync,
 	renameSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -191,7 +192,7 @@ export function createDraftSessionAdmission(
 		assertNoCaseVariantCollision(session.db_path);
 		linkSync(candidate, session.db_path);
 		fsyncDirectory(dirname(session.db_path));
-		// The final hardlink is durable before the private alias is moved to Trash.
+		// The final hardlink is durable before the private alias is removed.
 		cleanupPublishedCandidate(session);
 	}
 	function submitToPublishedSession(
@@ -529,7 +530,42 @@ function trashCandidate(session: SessionDbRef): void {
 		} catch (restoreError) {
 			throw new AggregateError(
 				[error, restoreError],
-				`Could not restore draft candidate ${directory} from ${renamed}`,
+				"Could not restore the draft candidate directory.",
+			);
+		}
+		throw error;
+	}
+}
+function removePublishedDraftDir(
+	session: SessionDbRef,
+	directory: string,
+): void {
+	const candidate = join(directory, "accepted.sqlite");
+	if (existsSync(candidate)) {
+		const published = statSync(session.db_path);
+		const prepared = statSync(candidate);
+		if (published.dev !== prepared.dev || published.ino !== prepared.ino)
+			throw new Error(
+				"Draft publication conflicts with an existing Session file.",
+			);
+	}
+	rmSync(directory, { recursive: true, force: true });
+}
+function removePublishedCandidate(session: SessionDbRef): void {
+	const directory = dirname(candidatePath(session));
+	if (!existsSync(directory)) return;
+	const renamed = `${directory}-${randomUUID()}`;
+	renameSync(directory, renamed);
+	try {
+		removePublishedDraftDir(session, renamed);
+	} catch (error) {
+		// Preserve the known recovery path if removal could not clean the alias.
+		try {
+			renameSync(renamed, directory);
+		} catch (restoreError) {
+			throw new AggregateError(
+				[error, restoreError],
+				"Could not restore the draft candidate directory.",
 			);
 		}
 		throw error;
@@ -537,13 +573,9 @@ function trashCandidate(session: SessionDbRef): void {
 }
 function cleanupPublishedCandidate(session: SessionDbRef): void {
 	try {
-		trashCandidate(session);
-	} catch (error) {
-		console.error(
-			"[nimblings] Failed to clean published draft candidate",
-			dirname(candidatePath(session)),
-			error,
-		);
+		removePublishedCandidate(session);
+	} catch {
+		console.error("[nimblings] Failed to clean published draft candidate");
 	}
 }
 function cleanupRenamedPublishedCandidates(session: SessionDbRef): void {
@@ -566,21 +598,13 @@ function cleanupRenamedPublishedCandidates(session: SessionDbRef): void {
 				if (!existsSync(candidate)) continue;
 				const prepared = statSync(candidate);
 				if (published.dev === prepared.dev && published.ino === prepared.ino)
-					trashPaths([renamed]);
-			} catch (error) {
-				console.error(
-					"[nimblings] Failed to clean renamed published draft candidate",
-					renamed,
-					error,
-				);
+					rmSync(renamed, { recursive: true, force: true });
+			} catch {
+				console.error("[nimblings] Failed to clean renamed published draft candidate");
 			}
 		}
-	} catch (error) {
-		console.error(
-			"[nimblings] Failed to scan renamed published draft candidates",
-			directory,
-			error,
-		);
+	} catch {
+		console.error("[nimblings] Failed to scan renamed published draft candidates");
 	}
 }
 function validateUnacceptedContent(

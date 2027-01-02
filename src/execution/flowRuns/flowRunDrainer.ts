@@ -163,9 +163,11 @@ export function createBackgroundFlowRunRuntimeDrainer(
 	}
 
 	async function drainPass(): Promise<DrainPassResult> {
-		if (readSessionExecutionStateSync(input.db).status !== "running") return { madeProgress: false, hadError: false };
 		let activeFlowRuns: CurrentFlowRun[];
 		try {
+			if (readSessionExecutionStateSync(input.db).status !== "running") {
+				return { madeProgress: false, hadError: false };
+			}
 			activeFlowRuns = listCurrentActiveFlowRuns(input.db);
 		} catch (error) {
 			await notifyError({ phase: "list_active_flow_runs", error });
@@ -185,7 +187,18 @@ export function createBackgroundFlowRunRuntimeDrainer(
 			if (!running) break;
 			if (!AUTO_RUNNABLE_FLOW_STATUSES.has(flowRun.status) &&
 				!(woken.has(flowRun.flow_run_id) && WAKE_CHECKED_FLOW_STATUSES.has(flowRun.status))) continue;
-			let durableProgress = flowRunRuntimeProgress(input.db, flowRun);
+			let durableProgress: FlowRunRuntimeProgress;
+			try {
+				durableProgress = flowRunRuntimeProgress(input.db, flowRun);
+			} catch (error) {
+				hadError = true;
+				await notifyError({
+					phase: "progress_check",
+					error,
+					flowRunId: flowRun.flow_run_id,
+				});
+				continue;
+			}
 			for (
 				let stepIndex = 0;
 				stepIndex < maxStepsPerFlowRunPerPass && running;
@@ -214,8 +227,12 @@ export function createBackgroundFlowRunRuntimeDrainer(
 				}
 
 				let nextFlowRun: CurrentFlowRun | null;
+				let nextDurableProgressValue: FlowRunRuntimeProgress | undefined;
 				try {
 					nextFlowRun = readCurrentFlowRun(input.db, flowRun.flow_run_id);
+					nextDurableProgressValue = nextFlowRun
+						? flowRunRuntimeProgress(input.db, nextFlowRun)
+						: undefined;
 				} catch (error) {
 					hadError = true;
 					await notifyError({
@@ -225,9 +242,7 @@ export function createBackgroundFlowRunRuntimeDrainer(
 					});
 					break;
 				}
-				const nextDurableProgress = nextFlowRun
-					? flowRunRuntimeProgress(input.db, nextFlowRun)
-					: undefined;
+				const nextDurableProgress = nextDurableProgressValue;
 				const durablyAdvanced =
 					nextDurableProgress !== undefined &&
 					nextDurableProgress.token !== durableProgress.token;
