@@ -284,6 +284,8 @@ const FORMAL_REPLAY_EXCLUSION_FILES = new Set([
 
 export const E2E_GENERAL_FILES = [
 	"src/test/cases/e2e/webUI/attachments.e2e.ts",
+	"src/test/cases/e2e/webUI/filePreviewAndAttachmentJump.e2e.ts",
+	"src/test/cases/e2e/webUI/realMediaStreamingPreview.e2e.ts",
 	"src/test/cases/e2e/webUI/agentTurnSteer.e2e.ts",
 	"src/test/cases/e2e/webUI/backgroundRowLayout.e2e.ts",
 	"src/test/cases/e2e/webUI/recordingPageIssues.e2e.ts",

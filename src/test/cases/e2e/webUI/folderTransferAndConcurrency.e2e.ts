@@ -128,10 +128,6 @@ test("Explorer and chat transfer folders concurrently, download ZIPs and isolate
 	const files = await download(explorer, () => explorer.getByRole("menuitem", { name: "Download as ZIP" }).click());
 	expect(files.get("tree/nested/café😀.txt")?.toString()).toBe("tree");
 	await page.bringToFront();
-	await page.getByRole("button", { name: "Upload to project" }).click();
-	await selectFolder(page, page.getByLabel("Choose project folder"), await fixture("project"));
-	await expect(page.getByRole("group", { name: "Ordered message input" }).locator("textarea").last()).toHaveValue(/project/);
-	expect(await readFile(join(workspaceRoot, "project/nested/café😀.txt"), "utf8")).toBe("project");
 	await page
 		.getByTestId("session-file-input")
 		.setInputFiles({ name: "extra.txt", mimeType: "text/plain", buffer: Buffer.from("extra") });
@@ -205,7 +201,7 @@ test("Explorer and chat transfer folders concurrently, download ZIPs and isolate
 	const nimbling = page.locator(".agent-message-composer:visible");
 	await expect(nimbling.locator("textarea")).toBeVisible();
 	await expect(
-		nimbling.locator('input[type="file"], [aria-label="Upload to project"], [aria-label="Attach folder"]'),
+		nimbling.locator('input[type="file"], [aria-label="Attach folder"]'),
 	).toHaveCount(0);
 	const uploads: string[] = [];
 	page.on("request", (req) => {

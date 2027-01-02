@@ -6,40 +6,8 @@ const UNSAFE_WORKSPACE_PATH_SEGMENT = /[\\/:?#%]/u;
 const WORKSPACE_FILE_EXTENSION = /^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u;
 const BLOCKED_WORKSPACE_SEGMENTS = new Set([".nimblings", ".git", ".ssh", ".aws", ".gnupg"]);
 
-/** Extensions rendered well natively by modern browsers (or downloaded directly). */
-const BROWSER_NATIVE_EXTENSIONS = new Set([
-	"svg",
-	"png",
-	"jpg",
-	"jpeg",
-	"gif",
-	"webp",
-	"avif",
-	"ico",
-	"bmp",
-	"pdf",
-	"html",
-	"htm",
-	"mp4",
-	"webm",
-	"mov",
-	"mp3",
-	"wav",
-	"ogg",
-	"m4a",
-	"zip",
-	"gz",
-	"tar",
-	"7z",
-	"rar",
-	"xlsx",
-	"xls",
-	"docx",
-	"pptx",
-	"dmg",
-	"exe",
-	"wasm",
-]);
+/** Formats that open directly in fullscreen preview when clicked from chat. */
+const FULLSCREEN_PREVIEW_EXTENSIONS = new Set(["html", "htm", "pdf"]);
 
 const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
 	ts: "typescript",
@@ -200,12 +168,19 @@ export function workspaceFileLanguage(path: string): string {
 	return Object.hasOwn(EXTENSION_LANGUAGES, ext) ? EXTENSION_LANGUAGES[ext] : "";
 }
 
-export function shouldOpenWorkspaceFileNatively(
+export function shouldOpenFileFullscreen(
 	path: string,
 	line?: number,
 ): boolean {
 	if (line !== undefined) return false;
-	return BROWSER_NATIVE_EXTENSIONS.has(workspaceFileExtension(path));
+	return FULLSCREEN_PREVIEW_EXTENSIONS.has(workspaceFileExtension(path));
+}
+
+export function shouldOpenWorkspaceFileNatively(
+	path: string,
+	line?: number,
+): boolean {
+	return shouldOpenFileFullscreen(path, line);
 }
 
 export function workspaceFileRawUrl(
@@ -222,23 +197,39 @@ export function workspaceFileRawUrl(
 export function workspaceFileViewerUrl(
 	path: string,
 	line?: number,
-	options?: { explorer?: boolean },
+	options?: { explorer?: boolean; fullscreen?: boolean; session?: string },
 ): string {
-	if (options?.explorer) return fileHref(path, line);
+	if (options?.explorer) {
+		return fileHref(path, line, { fullscreen: options.fullscreen, session: options.session });
+	}
 	const params = new URLSearchParams({ file: path });
 	if (line !== undefined) params.set("line", String(line));
+	if (options?.session) params.set("session", options.session);
+	if (options?.fullscreen) params.set("fullscreen", "1");
 	return `/ui?${params.toString()}`;
 }
 
 export function workspaceFileHref(
 	path: string,
 	line?: number,
-	options?: { explorer?: boolean },
+	options?: { explorer?: boolean; session?: string },
 ): string {
-	if (options?.explorer) return workspaceFileViewerUrl(path, line, { explorer: true });
-	return shouldOpenWorkspaceFileNatively(path, line)
-		? workspaceFileRawUrl(path)
-		: workspaceFileViewerUrl(path, line);
+	const fullscreen = !options?.explorer && shouldOpenFileFullscreen(path, line);
+	return fileHref(path, line, {
+		fullscreen,
+		session: options?.session,
+	});
+}
+
+function parseRawWorkspaceFileLink(url: string): ParsedWorkspaceFileReference | undefined {
+	const trimmed = url.trim();
+	if (!trimmed.startsWith("/workspace/files/")) return undefined;
+	const [beforeHash = "", hashPart] = trimmed.split("#", 2);
+	const [pathname = "", query = ""] = beforeHash.split("?", 2);
+	if (query) return undefined; // Preserve explicit ?download=1 or other query links untouched.
+	const relative = pathname.slice("/workspace/files/".length);
+	if (!relative) return undefined;
+	return parseWorkspaceFileReference(hashPart ? `${relative}#${hashPart}` : relative);
 }
 
 function isBlockedWorkspaceSegments(segments: readonly string[]): boolean {
@@ -259,27 +250,28 @@ function hasAsciiControlCharacter(value: string): boolean {
 }
 
 /**
- * Rewrites safe normalized Workspace-relative file links so they open cleanly
- * in a new browser tab instead of being flagged as unknown schemes by
- * rehype-harden: browser-native media/SVG/PDF/HTML go directly to
- * `/workspace/files/<path>`, while Markdown, JSON, code and line references
- * open in the formatted `/ui?file=<path>` viewer. Unsafe paths and external
- * links stay on Streamdown's normal safety path.
+ * Rewrites safe normalized Workspace-relative file links (and same-origin
+ * `/workspace/files/` or session artifact content links) so clicking them jumps
+ * to the file's location in Files (`/ui?files=1&file=...`), with fullscreen
+ * HTML links entering fullscreen preview automatically. Unsafe paths and
+ * external links stay on Streamdown's normal safety path.
  */
-export function remarkWorkspaceFileReferences(options?: { baseDir?: string; explorer?: boolean }) {
+export function remarkWorkspaceFileReferences(options?: { baseDir?: string; explorer?: boolean; session?: string }) {
 	const baseDir = options?.baseDir;
 	const explorer = options?.explorer === true;
+	const session = options?.session;
 	return (root: unknown) => {
 		visitMarkdownNodes(root, (node) => {
 			if (typeof node.url !== "string") return;
 			if (node.type === "link") {
-				const parsed = parseWorkspaceFileReference(node.url, baseDir);
-				if (!parsed) return;
-				node.url = workspaceFileHref(parsed.path, parsed.line, { explorer });
-				if (typeof node.title !== "string" || node.title.trim().length === 0) {
-					node.title = parsed.line
-						? `${parsed.path}#L${parsed.line}`
-						: parsed.path;
+				const parsed = parseWorkspaceFileReference(node.url, baseDir) ?? parseRawWorkspaceFileLink(node.url);
+				if (parsed) {
+					node.url = workspaceFileHref(parsed.path, parsed.line, { explorer, session });
+					if (typeof node.title !== "string" || node.title.trim().length === 0) {
+						node.title = parsed.line
+							? `${parsed.path}#L${parsed.line}`
+							: parsed.path;
+					}
 				}
 				return;
 			}

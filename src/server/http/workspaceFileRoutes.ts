@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname } from "node:path";
+import { MEDIA_PREVIEW_EXTENSION_MIMES } from "../../core";
 import { createWorkspacePathPolicy, fileVersion, workspaceError, workspaceSegments, type WorkspacePathInput } from "./workspacePathPolicy";
 import { pipeline } from "node:stream/promises";
 import { jsonResponse } from "./jsonResponse";
@@ -11,16 +12,8 @@ const WORKSPACE_FILES_PREFIX = "/workspace/files";
 const BLOCKED_SEGMENTS = new Set([".nimblings", ".git", ".ssh", ".aws", ".gnupg"]);
 
 const EXTENSION_MIME_TYPES: Readonly<Record<string, string>> = {
+	...MEDIA_PREVIEW_EXTENSION_MIMES,
 	".svg": "image/svg+xml; charset=utf-8",
-	".png": "image/png",
-	".jpg": "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif": "image/gif",
-	".webp": "image/webp",
-	".avif": "image/avif",
-	".ico": "image/x-icon",
-	".bmp": "image/bmp",
-	".pdf": "application/pdf",
 	".html": "text/html; charset=utf-8",
 	".htm": "text/html; charset=utf-8",
 	".css": "text/css; charset=utf-8",
@@ -28,13 +21,6 @@ const EXTENSION_MIME_TYPES: Readonly<Record<string, string>> = {
 	".mjs": "text/javascript; charset=utf-8",
 	".cjs": "text/javascript; charset=utf-8",
 	".wasm": "application/wasm",
-	".mp4": "video/mp4",
-	".webm": "video/webm",
-	".mov": "video/quicktime",
-	".mp3": "audio/mpeg",
-	".wav": "audio/wav",
-	".ogg": "audio/ogg",
-	".m4a": "audio/mp4",
 	".woff2": "font/woff2",
 	".woff": "font/woff",
 	".ttf": "font/ttf",
@@ -81,6 +67,10 @@ const EXTENSION_MIME_TYPES: Readonly<Record<string, string>> = {
 
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 const HTML_CSP = "sandbox allow-scripts allow-forms allow-popups";
+export const PDF_INLINE_CSP = "frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+export const PASSIVE_MEDIA_CSP = "default-src 'none'; sandbox";
+
+export type WorkspaceDeliveryMode = "legacy" | "explorer" | "download" | "media";
 
 export function createWorkspaceFileRouteHandler(input: Partial<WorkspacePathInput>): (request: IncomingMessage, response: ServerResponse) => Promise<boolean> {
 	const policy = input.projectRoot ? createWorkspacePathPolicy({ ...input, projectRoot: input.projectRoot }) : undefined;
@@ -110,7 +100,14 @@ export function createWorkspaceFileRouteHandler(input: Partial<WorkspacePathInpu
 				writeJson(response, notFoundResponse());
 			} else {
 				const { file, stat } = await (await policy()).regularFile(segments, isBlockedWorkspacePath);
-				await sendWorkspaceFile(request, response, file, stat, segments[segments.length - 1], new URLSearchParams(query).get("download") === "1", false);
+				await sendWorkspaceFile(
+					request,
+					response,
+					file,
+					stat,
+					segments[segments.length - 1],
+					new URLSearchParams(query).get("download") === "1" ? "download" : "legacy",
+				);
 			}
 		} catch (error) {
 			if (response.headersSent) throw error;
@@ -126,41 +123,62 @@ const ACTIVE_TYPES = new Set([".html", ".htm", ".js", ".mjs", ".cjs", ".svg", ".
 
 export async function sendWorkspaceFile(
 	request: IncomingMessage, response: ServerResponse, file: FileHandle, stat: Stats,
-	filename: string, download: boolean, explorer: boolean,
+	filename: string, mode: WorkspaceDeliveryMode, overrideMime?: string,
 ) {
 	try {
 		const ext = extname(filename).toLowerCase();
+		const explorer = mode === "explorer" || mode === "download";
+		const download = mode === "download";
+		const media = mode === "media";
+		const contentType = media && overrideMime
+			? overrideMime
+			: explorer && ACTIVE_TYPES.has(ext)
+				? "text/plain; charset=utf-8"
+				: Object.hasOwn(EXTENSION_MIME_TYPES, ext)
+					? EXTENSION_MIME_TYPES[ext]!
+					: "application/octet-stream";
 		const headers: Record<string, string> = {
-			"content-type": explorer && ACTIVE_TYPES.has(ext) ? "text/plain; charset=utf-8"
-				: Object.hasOwn(EXTENSION_MIME_TYPES, ext) ? EXTENSION_MIME_TYPES[ext] : "application/octet-stream",
+			"content-type": contentType,
 			"x-content-type-options": "nosniff",
-			"cache-control": "no-store",
+			"cache-control": media ? "private, no-store" : "no-store",
 			"accept-ranges": "bytes",
 		};
-		if (explorer) {
+		if (explorer || media) {
 			headers["x-file-size"] = String(stat.size);
 			headers["x-file-version"] = fileVersion(stat);
 			headers["x-file-mtime-ms"] = String(stat.mtimeMs);
+		}
+		if (media) {
+			headers["content-disposition"] = contentDispositionInline(filename);
+			headers["cross-origin-resource-policy"] = "same-origin";
+			headers["referrer-policy"] = "no-referrer";
+			headers["content-security-policy"] = contentType === "application/pdf" ? PDF_INLINE_CSP : PASSIVE_MEDIA_CSP;
+		} else if (explorer) {
 			headers["content-security-policy"] = "default-src 'none'; sandbox";
 		} else if (ext === ".svg") headers["content-security-policy"] = SVG_CSP;
 		else if (ext === ".html" || ext === ".htm") headers["content-security-policy"] = HTML_CSP;
 		if (download) headers["content-disposition"] = contentDispositionAttachment(filename);
 
-		const rangeHeader = explorer && request.headers["if-range"] !== undefined ? undefined : request.headers.range;
-		const previewLimitHeader = explorer && !download && rangeHeader === undefined ? request.headers["x-nimblings-preview-limit"] : undefined;
+		const isHead = request.method === "HEAD";
+		const rangeHeader =
+			isHead || ((explorer || media) && request.headers["if-range"] !== undefined)
+				? undefined
+				: request.headers.range;
+		const previewLimitHeader = mode === "explorer" && rangeHeader === undefined ? request.headers["x-nimblings-preview-limit"] : undefined;
 		const previewLimit = typeof previewLimitHeader === "string" && /^\d+$/.test(previewLimitHeader)
 			? Math.min(Number(previewLimitHeader), 16 * 1024 * 1024) : undefined;
-		const range = rangeHeader === undefined ? undefined : parseByteRange(rangeHeader, stat.size);
-		if (rangeHeader !== undefined && !range) {
+		const rangeParsed = rangeHeader === undefined ? { kind: "ignored" as const } : parseByteRangeResult(rangeHeader, stat.size);
+		if (rangeParsed.kind === "unsatisfiable") {
 			response.writeHead(416, { ...headers, "content-range": `bytes */${stat.size}`, "content-length": "0" });
 			response.end();
 			return;
 		}
+		const range = rangeParsed.kind === "range" ? rangeParsed : undefined;
 		const previewEnd = previewLimit !== undefined && stat.size > 0 ? Math.min(stat.size - 1, previewLimit) : undefined;
 		if (range) headers["content-range"] = `bytes ${range.start}-${range.end}/${stat.size}`;
 		headers["content-length"] = String(range ? range.end - range.start + 1 : previewEnd !== undefined ? previewEnd + 1 : stat.size);
 		response.writeHead(range ? 206 : 200, headers);
-		if (request.method === "HEAD" || stat.size === 0) {
+		if (isHead || stat.size === 0) {
 			response.end();
 			return;
 		}
@@ -191,19 +209,36 @@ function isBlockedWorkspacePath(segments: readonly string[]): boolean {
 	return false;
 }
 
-function parseByteRange(
+export type ParsedByteRangeResult =
+	| { kind: "ignored" }
+	| { kind: "unsatisfiable" }
+	| { kind: "range"; start: number; end: number };
+
+/**
+ * RFC 9110 §14.2 single byte-range parser:
+ * - Unknown range units (anything not starting with `bytes=`) are ignored (serve full 200).
+ * - Multi-range or out-of-bounds `bytes=` headers are unsatisfiable (416).
+ */
+export function parseByteRangeResult(
 	header: string,
 	size: number,
-): { start: number; end: number } | undefined {
-	if (size <= 0) return undefined;
-	const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-	if (!match) return undefined;
+): ParsedByteRangeResult {
+	const trimmed = header.trim();
+	const eq = trimmed.indexOf("=");
+	if (eq <= 0) return { kind: "ignored" };
+	const unit = trimmed.slice(0, eq).trim().toLowerCase();
+	if (unit !== "bytes") return { kind: "ignored" };
+	if (size <= 0) return { kind: "unsatisfiable" };
+	const spec = trimmed.slice(eq + 1).trim();
+	if (!spec || spec.includes(",")) return { kind: "unsatisfiable" };
+	const match = /^(\d*)-(\d*)$/.exec(spec);
+	if (!match) return { kind: "unsatisfiable" };
 	const [, rawStart = "", rawEnd = ""] = match;
-	if (!rawStart && !rawEnd) return undefined;
+	if (!rawStart && !rawEnd) return { kind: "unsatisfiable" };
 	if (!rawStart) {
 		const suffix = Number.parseInt(rawEnd, 10);
-		if (!Number.isSafeInteger(suffix) || suffix <= 0) return undefined;
-		return { start: Math.max(0, size - suffix), end: size - 1 };
+		if (!Number.isSafeInteger(suffix) || suffix <= 0) return { kind: "unsatisfiable" };
+		return { kind: "range", start: Math.max(0, size - suffix), end: size - 1 };
 	}
 	const start = Number.parseInt(rawStart, 10);
 	const end = rawEnd ? Number.parseInt(rawEnd, 10) : size - 1;
@@ -214,14 +249,27 @@ function parseByteRange(
 		start >= size ||
 		end < start
 	) {
-		return undefined;
+		return { kind: "unsatisfiable" };
 	}
-	return { start, end: Math.min(end, size - 1) };
+	return { kind: "range", start, end: Math.min(end, size - 1) };
+}
+
+export function parseByteRange(
+	header: string,
+	size: number,
+): { start: number; end: number } | undefined {
+	const result = parseByteRangeResult(header, size);
+	return result.kind === "range" ? { start: result.start, end: result.end } : undefined;
 }
 
 function contentDispositionAttachment(filename: string): string {
 	const asciiFallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
 	return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+export function contentDispositionInline(filename: string): string {
+	const asciiFallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+	return `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
 function writeJson(response: ServerResponse, payload: AppHttpJsonResponse): void {

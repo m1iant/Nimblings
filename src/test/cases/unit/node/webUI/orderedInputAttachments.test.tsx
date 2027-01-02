@@ -1,7 +1,7 @@
 import { expect, it, vi, afterEach } from "vitest";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { scheduleUpload } from "../../../../../webUI/files/chunkedUploadTransfer";
-import { ProjectConflictActions, AttachmentNotices, dismissSweep } from "../../../../../webUI/conversations/input/attachmentControls";
+import { AttachmentNotices, dismissSweep } from "../../../../../webUI/conversations/input/attachmentControls";
 import { OrderedInputContent, probeDownload, downloadHistoryFile } from "../../../../../webUI/conversations/input/orderedInputContent";
 import { OrderedInputEditor } from "../../../../../webUI/conversations/input/orderedInputEditor";
 import { DraftInputPreview } from "../../../../../webUI/conversations/input/pendingSendQueue";
@@ -23,7 +23,7 @@ it("keeps file-only drafts through session storage, pending preview and send", (
 	const html = render(<OrderedInputEditor placeholder="Message" sessionId="s" value={draft} acceptPageDrop onChange={vi.fn()} onSubmit={vi.fn()} uploadImage={vi.fn()}/>);
 	expect(html).toContain("session-file-input");
 	expect(html).not.toContain("accept=");
-	expect(html).toContain("Upload to project");
+	expect(html).toContain("Upload via Files");
 	expect(html).toContain("7 days");
 });
 
@@ -36,7 +36,7 @@ it("blocks legacy Nimbling attachments while retaining editable text", () => {
 	expect(html).toContain("keep this");
 	expect(html).toContain("Remove images and files");
 	expect(html).not.toContain("session-file-input");
-	expect(html).not.toContain("Upload to project");
+	expect(html).not.toContain("Attach folder");
 });
 
 it("shows effective TTL at the threshold and remembers only the dismissed sweep", () => {
@@ -107,11 +107,6 @@ it("keeps native modifier clicks and deduplicates concurrent probes and download
 	expect(link.remove).toHaveBeenCalledOnce();
 	expect(lock.current).toBe(false);
 });
-it("offers auto-rename but disables replacing a directory",()=>{
-	const html=render(<ProjectConflictActions conflict={{filename:"docs",kind:"dir",changed:false,choose:vi.fn()}}/>);
-	expect(html).toContain("Auto-rename");
-	expect(html).toMatch(/disabled="">Replace/);
-});
 it("renders a queued draft and cancels before sending any requests",async()=>{
 	const fetch=vi.fn();vi.stubGlobal("fetch",fetch);
 	let release!:()=>void;
@@ -126,11 +121,4 @@ it("renders a queued draft and cancels before sending any requests",async()=>{
 		expect(await part.request).toMatchObject({ok:false});
 		expect(fetch).not.toHaveBeenCalled();
 	} finally { release();await Promise.all(jobs); }
-});
-
-it("never offers Replace for a project folder colliding with a file", () => {
-	const html = render(<ProjectConflictActions conflict={{ folder:true, filename:"docs", kind:"file", version:"v",
-		changed:false, choose:vi.fn() }} />);
-	expect(html).toContain("Auto-rename");
-	expect(html).not.toContain("Replace");
 });

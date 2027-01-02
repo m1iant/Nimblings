@@ -8,18 +8,38 @@ import type { Dir, Dirent } from "node:fs";
 import { lstat, mkdir, open, opendir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join } from "node:path";
+import {
+	MEDIA_PREVIEW_IMAGE_MAX_BYTES,
+	resolveStrictMediaPreview,
+	type MediaPreviewKind,
+} from "../../core";
+import { matchesMediaSignature, MEDIA_SIGNATURE_PROBE_BYTES } from "./mediaSignature";
 import { readNodeRequestBody, readNodeRequestBytes } from "./server";
 import { createWorkspaceUploadManager, UploadError, type UploadOptions } from "./workspaceUploadManager";
 import { sendWorkspaceFile } from "./workspaceFileRoutes";
 import {
-	createWorkspacePathPolicy, serializeDirectories, workspaceError, workspaceName, WorkspacePathError,
+	createWorkspacePathPolicy, fileVersion, serializeDirectories, workspaceError, workspaceName, WorkspacePathError,
 	workspaceSegments, type WorkspacePathInput,
 } from "./workspacePathPolicy";
 
 const BASE = "/workspace/explorer";
 const FILES = `${BASE}/files/`;
 const SCAN_LIMIT = 5000;
+const MEDIA_TICKET_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
+const MEDIA_TICKET_ABSOLUTE_TTL_MS = 12 * 60 * 60 * 1000;
+const MEDIA_TICKET_MAX_TOTAL = 256;
+const MEDIA_TICKET_MAX_PER_SESSION = 32;
 type Paths = Awaited<ReturnType<ReturnType<typeof createWorkspacePathPolicy>>>;
+
+type MediaTicket = {
+	path: string;
+	version: string;
+	mime: string;
+	kind: MediaPreviewKind;
+	expires: number;
+	absoluteExpires: number;
+	authSession?: string;
+};
 
 function fail(status: number, code: string, message: string): never {
 	throw new WorkspacePathError(status, code, message);
@@ -234,7 +254,28 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 	const pager = createDirectoryPager();
 	const uploads = createWorkspaceUploadManager(input);
 	const tickets = new Map<string, { path?: string; roots?: string[]; expires: number; authSession?: string }>();
+	const mediaTickets = new Map<string, MediaTicket>();
 	const now = input.now ?? Date.now;
+	function pruneMediaTickets(time: number, authSession: string | undefined) {
+		for (const [key, ticket] of mediaTickets) {
+			if (ticket.expires <= time || ticket.absoluteExpires <= time) mediaTickets.delete(key);
+		}
+		if (authSession !== undefined) {
+			const sessionKeys: string[] = [];
+			for (const [key, ticket] of mediaTickets) {
+				if (ticket.authSession === authSession) sessionKeys.push(key);
+			}
+			while (sessionKeys.length >= MEDIA_TICKET_MAX_PER_SESSION) {
+				const oldest = sessionKeys.shift();
+				if (oldest) mediaTickets.delete(oldest);
+			}
+		}
+		while (mediaTickets.size >= MEDIA_TICKET_MAX_TOTAL) {
+			const oldest = mediaTickets.keys().next().value;
+			if (!oldest) break;
+			mediaTickets.delete(oldest);
+		}
+	}
 	async function handle(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
 		const raw = request.url ?? "/";
 		const [route, search] = raw.split("#", 1)[0].split("?", 2);
@@ -246,10 +287,12 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 		const query = new URLSearchParams(search);
 		const method = request.method;
 		const download = query.get("download") === "1";
+		const preview = query.get("preview") === "1";
 		const archive = method === "GET" && route === BASE + "/archive";
-		const ticketRequest = method === "GET" && route.startsWith(FILES) && download;
+		const downloadTicketRequest = method === "GET" && route.startsWith(FILES) && download && !preview;
+		const mediaTicketRequest = (method === "GET" || method === "HEAD") && route.startsWith(FILES) && preview && !download;
 		try {
-			authorize(request, input.trustedHosts, ticketRequest || archive, input.allowAnyHost === true);
+			authorize(request, input.trustedHosts, downloadTicketRequest || mediaTicketRequest || archive, input.allowAnyHost === true);
 			const upload = /^\/workspace\/explorer\/uploads\/([^/]+)(\/complete)?$/.exec(route);
 			const action = route.slice(BASE.length + 1);
 			if (method === "POST" && action === "batch-delete") {
@@ -305,7 +348,7 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 				json(response, result.status, result.data);
 			} else if (route.startsWith(FILES) && (method === "GET" || method === "HEAD")) {
 				const parts = workspaceSegments(route.slice(FILES.length), true);
-				if (ticketRequest) {
+				if (downloadTicketRequest) {
 					const ticket = tickets.get(query.get("token") ?? "");
 					const currentAuthSession = input.authSessionId?.(request);
 					if (
@@ -316,9 +359,130 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 					) {
 						fail(403, "invalid_ticket", "Invalid or expired download ticket.");
 					}
+					const { file, stat } = await (await policy()).regularFile(parts);
+					await sendWorkspaceFile(request, response, file, stat, parts[parts.length - 1], "download");
+				} else if (mediaTicketRequest) {
+					if (
+						query.size !== 2 ||
+						query.getAll("preview").length !== 1 ||
+						query.getAll("token").length !== 1 ||
+						request.headers["sec-fetch-site"] === "cross-site"
+					) {
+						fail(403, "invalid_ticket", "Invalid media preview request.");
+					}
+					const token = query.get("token") ?? "";
+					const ticket = mediaTickets.get(token);
+					const time = now();
+					const currentAuthSession = input.authSessionId?.(request);
+					if (
+						!ticket ||
+						ticket.expires <= time ||
+						ticket.absoluteExpires <= time ||
+						ticket.path !== parts.join("/") ||
+						ticket.authSession !== currentAuthSession
+					) {
+						if (ticket && (ticket.expires <= time || ticket.absoluteExpires <= time)) {
+							mediaTickets.delete(token);
+						}
+						fail(403, "invalid_ticket", "Invalid or expired media ticket.");
+					}
+					const { file, stat } = await (await policy()).regularFile(parts);
+					const freshTime = now();
+					if (
+						mediaTickets.get(token) !== ticket ||
+						ticket.expires <= freshTime ||
+						ticket.absoluteExpires <= freshTime ||
+						fileVersion(stat) !== ticket.version
+					) {
+						await file.close();
+						if (mediaTickets.get(token) === ticket) mediaTickets.delete(token);
+						fail(403, "invalid_ticket", "Media ticket expired, evicted, or file changed.");
+					}
+					// Refresh LRU order and slide idle expiry up to the absolute deadline.
+					ticket.expires = Math.min(ticket.absoluteExpires, freshTime + MEDIA_TICKET_IDLE_TTL_MS);
+					mediaTickets.delete(token);
+					mediaTickets.set(token, ticket);
+					await sendWorkspaceFile(request, response, file, stat, parts[parts.length - 1], "media", ticket.mime);
+				} else {
+					const { file, stat } = await (await policy()).regularFile(parts);
+					await sendWorkspaceFile(request, response, file, stat, parts[parts.length - 1], download ? "download" : "explorer");
+				}
+			} else if (route === `${BASE}/media-token` && method === "POST") {
+				const authSession = input.authSessionId?.(request);
+				if (input.authSessionId && !authSession) fail(403, "invalid_ticket", "Login required.");
+				const { path } = await body(request);
+				if (typeof path !== "string") fail(400, "invalid_path", "Expected a file path.");
+				const parts = workspaceSegments(path);
+				const filename = parts[parts.length - 1]!;
+				const descriptor = resolveStrictMediaPreview(filename);
+				if (!descriptor) {
+					fail(415, "unsupported_media_preview", "This file type does not support inline media preview.");
 				}
 				const { file, stat } = await (await policy()).regularFile(parts);
-				await sendWorkspaceFile(request, response, file, stat, parts[parts.length - 1], download, true);
+				const version = fileVersion(stat);
+				try {
+					if (stat.size <= 0) {
+						json(response, 415, {
+							code: "unsupported_media_preview",
+							message: "Empty media files cannot be previewed.",
+							size_bytes: stat.size,
+							version,
+						});
+						return true;
+					}
+					if (descriptor.kind === "image" && stat.size > MEDIA_PREVIEW_IMAGE_MAX_BYTES) {
+						json(response, 413, {
+							code: "media_preview_too_large",
+							message: "Image exceeds the 50 MiB preview limit.",
+							size_bytes: stat.size,
+							version,
+						});
+						return true;
+					}
+					const probeLength = Math.min(stat.size, MEDIA_SIGNATURE_PROBE_BYTES);
+					const probeBuffer = Buffer.allocUnsafe(probeLength);
+					let totalRead = 0;
+					while (totalRead < probeLength) {
+						const { bytesRead } = await file.read(probeBuffer, totalRead, probeLength - totalRead, totalRead);
+						if (bytesRead <= 0) break;
+						totalRead += bytesRead;
+					}
+					if (!matchesMediaSignature(probeBuffer.subarray(0, totalRead), descriptor)) {
+						json(response, 415, {
+							code: "unsupported_media_preview",
+							message: "File content does not match the expected media format.",
+							size_bytes: stat.size,
+							version,
+						});
+						return true;
+					}
+				} finally {
+					await file.close();
+				}
+				const time = now();
+				pruneMediaTickets(time, authSession);
+				const token = randomUUID();
+				const expires = time + MEDIA_TICKET_IDLE_TTL_MS;
+				const absoluteExpires = time + MEDIA_TICKET_ABSOLUTE_TTL_MS;
+				mediaTickets.set(token, {
+					path: parts.join("/"),
+					version,
+					mime: descriptor.mime,
+					kind: descriptor.kind,
+					expires,
+					absoluteExpires,
+					authSession,
+				});
+				const url = `${FILES}${parts.map(encodeURIComponent).join("/")}?preview=1&token=${token}`;
+				json(response, 200, {
+					token,
+					url,
+					kind: descriptor.kind,
+					mime: descriptor.mime,
+					size_bytes: stat.size,
+					version,
+					expires_at: new Date(expires).toISOString(),
+				});
 			} else if (archive) {
 				const ticket = tickets.get(query.get("token") ?? "");
 				if (!ticket?.roots || query.size !== 1 || ticket.expires <= now() || ticket.authSession !== input.authSessionId?.(request))
@@ -398,5 +562,11 @@ export function createWorkspaceExplorerRouteHandler(input: WorkspacePathInput & 
 		}
 		return true;
 	}
-	return Object.assign(handle, { async close() { await Promise.all([pager.close(), uploads.close()]); } });
+	return Object.assign(handle, {
+		async close() {
+			tickets.clear();
+			mediaTickets.clear();
+			await Promise.all([pager.close(), uploads.close()]);
+		},
+	});
 }

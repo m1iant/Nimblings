@@ -1,4 +1,5 @@
 import { isWorkspacePathWithin as inside, topLevelPaths } from "../../core";
+import type { SessionAttachmentItemDTO } from "../../server";
 import { pasteEntries, readClipboard, visibleRange, withoutDescendants, type ClipboardEntry, type Source } from "./workspaceBatch";
 import { writeDraft } from "./textFormat";
 import { downloadFile } from "./explorerClient";
@@ -11,6 +12,12 @@ import { WorkspaceTree, type WorkspaceMeta } from "./workspaceTree";
 import { WorkspaceActionDialog, type BatchDialog, type DialogAction } from "./workspaceContextMenu";
 import { batchDeleteExplorerPaths, chatSession, fileHref, copyExplorerPath, deleteExplorerPath, moveExplorerPath, type Entry } from "./explorerClient";
 import { WorkspaceSearch, type SearchMode } from "./workspaceSearch";
+import {
+	attachmentHref,
+	parseAttachmentLocation,
+	type ActiveAttachmentTarget,
+} from "./sessionAttachmentClient";
+import { SessionAttachmentsSection, useSessionAttachments } from "./sessionAttachments";
 import "./files.css";
 
 const SIDEBAR_WIDTH_KEY = "nimblings:files-sidebar-width";
@@ -30,10 +37,22 @@ function isNarrowScreen() {
 	return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches;
 }
 
-export function filesLocation(search: string) {
+export function filesLocation(search: string): {
+	explorer: boolean;
+	activeFile: ReturnType<typeof parseWorkspaceFileViewerLocation>;
+	activeAttachment?: ActiveAttachmentTarget;
+	fullscreen?: boolean;
+} {
+	const params = new URLSearchParams(search);
+	const explorer = params.get("files") === "1";
+	const activeFile = parseWorkspaceFileViewerLocation(search);
+	const activeAttachment = activeFile ? undefined : parseAttachmentLocation(search);
+	const fullscreen = params.get("fullscreen") === "1";
 	return {
-		explorer: new URLSearchParams(search).get("files") === "1",
-		activeFile: parseWorkspaceFileViewerLocation(search),
+		explorer,
+		activeFile,
+		...(activeAttachment ? { activeAttachment } : {}),
+		...(fullscreen ? { fullscreen: true } : {}),
 	};
 }
 
@@ -90,7 +109,7 @@ export function ChatLink({ tasks, leave }: { leave?: () => boolean; tasks: reado
 }
 
 export default function WorkspaceFilesPage() {
-	const [{ explorer, activeFile }, updateLocation] = useState(() => filesLocation(location.search));
+	const [{ explorer, activeFile, activeAttachment, fullscreen }, updateLocation] = useState(() => filesLocation(location.search));
 	const currentUrlRef = useRef(location.href);
 	const viewerGeneration = useRef(0);
 	const generation = viewerGeneration.current;
@@ -136,7 +155,7 @@ export default function WorkspaceFilesPage() {
 	}, [notice]);
 	const [narrow, setNarrow] = useState(isNarrowScreen);
 	const [desktopOpen, setDesktopOpen] = useState(explorer);
-	const [mobileOpen, setMobileOpen] = useState(() => explorer && !activeFile);
+	const [mobileOpen, setMobileOpen] = useState(() => explorer && (!activeFile || Boolean(activeAttachment)));
 	const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
 	const [refresh, setRefresh] = useState(0);
 	const [previewRevision, setPreviewRevision] = useState(0);
@@ -144,6 +163,8 @@ export default function WorkspaceFilesPage() {
 	const [selectedPaths, setSelectedPaths] = useState(new Set<string>());
 	const [selectMode, setSelectMode] = useState(false);
 	const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
+	const sessionId = activeAttachment?.sessionId ?? chatSession() ?? undefined;
+	const sessionAttachments = useSessionAttachments(explorer, sessionId, activeAttachment?.artifactId);
 	const clearSelection = useCallback(() => {
 		setSelectedPaths(new Set());
 		setSelectionAnchor(null);
@@ -162,8 +183,10 @@ export default function WorkspaceFilesPage() {
 		}
 	}
 	const [expandedDirectories, expand] = useState(() => ancestors(selectedDirectory));
-	const [target, setTarget] = useState<{ path: string; token: number }>();
-	const revealToken = useRef(0);
+	const [target, setTarget] = useState<{ path: string; token: number; focus?: boolean } | undefined>(() =>
+		explorer && activeFile ? { path: activeFile.path, token: 1, focus: false } : undefined,
+	);
+	const revealToken = useRef(explorer && activeFile ? 1 : 0);
 	const [searchMode, setSearchMode] = useState<SearchMode>();
 	const searchInput = useRef<HTMLInputElement>(null);
 	const emptyPicker = useRef<HTMLInputElement>(null);
@@ -262,6 +285,11 @@ export default function WorkspaceFilesPage() {
 			setLocation(next);
 			select(dir);
 			expand(previous => new Set([...previous, ...ancestors(dir)]));
+			if (next.explorer && next.activeFile) {
+				setTarget({ path: next.activeFile.path, token: ++revealToken.current, focus: false });
+			} else {
+				setTarget(undefined);
+			}
 			if (!next.explorer) { setDesktopOpen(false); setMobileOpen(false); }
 		}
 		function closeDrawer(event: KeyboardEvent) {
@@ -275,8 +303,8 @@ export default function WorkspaceFilesPage() {
 		};
 	}, [setLocation]);
 	useEffect(() => {
-		if (!activeFile) document.title = `Files · ${workspaceMeta?.name || "Nimblings"}`;
-	}, [activeFile, workspaceMeta]);
+		if (!activeFile && !activeAttachment) document.title = `Files · ${workspaceMeta?.name || "Nimblings"}`;
+	}, [activeFile, activeAttachment, workspaceMeta]);
 
 	const stopResize = useRef<(() => void) | undefined>(undefined);
 	useEffect(() => () => stopResize.current?.(), []);
@@ -336,9 +364,26 @@ export default function WorkspaceFilesPage() {
 		if (!leave()) return;
 		showFile(path, line);
 	}
+	function openAttachment(item: SessionAttachmentItemDTO) {
+		if (!sessionId || !leave()) return;
+		setTarget(undefined);
+		if (activeAttachment?.artifactId === item.artifact_id && activeAttachment.sessionId === sessionId) {
+			viewerGeneration.current++;
+			setPreviewRevision(revision => revision + 1);
+		} else {
+			history.pushState(null, "", attachmentHref(sessionId, item.artifact_id));
+			setLocation({
+				explorer: true,
+				activeFile: undefined,
+				activeAttachment: { sessionId, artifactId: item.artifact_id },
+			});
+		}
+		if (narrow) setMobileOpen(false);
+	}
 	function showFile(path: string, line?: number) {
 		const dir = parent(path);
-		if (path === activeFile?.path && line === activeFile.line) {
+		setTarget(current => (current?.path === path ? current : undefined));
+		if (path === activeFile?.path && line === activeFile.line && !activeAttachment) {
 			viewerGeneration.current++;
 			setPreviewRevision(revision => revision + 1);
 		} else {
@@ -533,6 +578,16 @@ export default function WorkspaceFilesPage() {
 		}
 	}
 
+	const clearInitialFullscreen = useCallback(() => {
+		const params = new URLSearchParams(location.search);
+		if (!params.has("fullscreen")) return;
+		params.delete("fullscreen");
+		const nextUrl = `/ui?${params.toString()}`;
+		history.replaceState(null, "", nextUrl);
+		currentUrlRef.current = location.href;
+		updateLocation(previous => (previous.fullscreen ? { ...previous, fullscreen: false } : previous));
+	}, []);
+
 	const chatLink = <ChatLink tasks={uploadTasks} leave={leave} />;
 	const mainChat = !explorer || !open ? chatLink : null;
 	const toggle = <button type="button" className="workspace-file-action" aria-label="Toggle files" aria-expanded={open}
@@ -543,7 +598,7 @@ export default function WorkspaceFilesPage() {
 		{explorer && <aside className="files-sidebar" hidden={!open}>
 			<WorkspaceTree selectedPaths={selectedPaths} selectMode={selectMode} onSelectPath={selectPath} onBatch={batchAction}
 				onToggleMode={() => selectMode ? clearSelection() : setSelectMode(true)} open={open} reveal={open && !searchMode ? target : undefined}
-				onRevealed={() => setTarget(undefined)}
+				onRevealed={token => setTarget(current => (token === undefined || current?.token === token ? undefined : current))}
 				onRevealFailed={path => setNotice(`Could not locate ${path.split("/").at(-1) ?? path} in the first 10 pages; use Filter to jump to it.`)}
 				clipboard={clipboard} onAction={act} workspaceMeta={workspaceMeta} onWorkspace={setWorkspaceMeta} chatLink={open && chatLink}
 				directories={directories} upload={uploads.enqueue} selected={selectedDirectory} active={activeFile?.path}
@@ -569,14 +624,80 @@ export default function WorkspaceFilesPage() {
 						return next;
 					});
 				}} />
+			{sessionId && (
+				<SessionAttachmentsSection
+					sessionId={sessionId}
+					items={sessionAttachments.items}
+					loading={sessionAttachments.loading}
+					loadingMore={sessionAttachments.loadingMore}
+					hasMore={sessionAttachments.hasMore}
+					error={sessionAttachments.error}
+					loadMoreError={sessionAttachments.loadMoreError}
+					activeAttachmentId={activeAttachment?.artifactId}
+					onSelect={openAttachment}
+					onLoadMore={sessionAttachments.loadMore}
+					onRetry={sessionAttachments.retry}
+				/>
+			)}
 			{!narrow && open && <hr className="files-resizer" aria-orientation="vertical" aria-label="Resize file sidebar"
 				aria-valuenow={sidebarWidth} aria-valuemin={MIN_SIDEBAR_WIDTH} aria-valuemax={MAX_SIDEBAR_WIDTH}
 				title="Drag to resize · Double-click to reset"
 				onPointerDown={startResize} onDoubleClick={resetSidebarWidth} />}
 		</aside>}
-		<div className="files-content" key={JSON.stringify([explorer, activeFile, previewRevision])}>
+		<div className="files-content" key={JSON.stringify([explorer, activeFile, activeAttachment, previewRevision])}>
 			<PreviewBoundary toggle={<>{mainChat}{toggle}</>}>
-				{activeFile ? <WorkspaceFileViewerPage {...activeFile} accessMode={explorer ? "explorer" : "reference"}
+				{activeAttachment ? (
+					(sessionAttachments.loading || sessionAttachments.resolvingTarget) && !sessionAttachments.resolvedAttachment ? (
+						<div className="workspace-file-page">
+							<header className="workspace-file-header">
+								<div className="workspace-file-identity">
+									{mainChat}{toggle}
+									<span className="files-empty-title">Chat attachment</span>
+								</div>
+							</header>
+							<main className="workspace-file-body">
+								<section className="workspace-file-state" role="status">Loading attachment…</section>
+							</main>
+						</div>
+					) : (sessionAttachments.error || sessionAttachments.targetError) && !sessionAttachments.resolvedAttachment ? (
+						<div className="workspace-file-page">
+							<header className="workspace-file-header">
+								<div className="workspace-file-identity">
+									{mainChat}{toggle}
+									<span className="files-empty-title">Chat attachment</span>
+								</div>
+							</header>
+							<main className="workspace-file-body">
+								<section className="workspace-file-state" role="alert">
+									<h2>Could not load attachments</h2>
+									<p>{sessionAttachments.error || sessionAttachments.targetError}</p>
+									<button
+										type="button"
+										className="workspace-file-action"
+										onClick={sessionAttachments.error ? sessionAttachments.retry : sessionAttachments.retryTarget}
+									>
+										Retry
+									</button>
+								</section>
+							</main>
+						</div>
+					) : (
+						<WorkspaceFileViewerPage
+							path={sessionAttachments.resolvedAttachment?.filename ?? activeAttachment.artifactId}
+							accessMode="attachment"
+							attachment={sessionAttachments.resolvedAttachment}
+							initialFullscreen={fullscreen}
+							onExitInitialFullscreen={clearInitialFullscreen}
+							onAttachmentUnavailable={sessionAttachments.markUnavailable}
+							workspaceName={workspaceMeta?.name}
+							chatLink={mainChat}
+							treeToggle={toggle}
+							onReload={() => { viewerGeneration.current++; }}
+						/>
+					)
+				) : activeFile ? <WorkspaceFileViewerPage {...activeFile} accessMode={explorer ? "explorer" : "reference"}
+					initialFullscreen={fullscreen}
+					onExitInitialFullscreen={clearInitialFullscreen}
 					workspaceRoot={workspaceMeta?.root} onDirtyChange={reportDirty} discardRef={discardEditRef} refresh={refresh}
 					onReload={() => { viewerGeneration.current++; }}
 					onSaved={path => {

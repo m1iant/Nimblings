@@ -123,7 +123,27 @@ function MarkdownImage({
 	);
 }
 
+function MarkdownLink({
+	node: ignoredNode,
+	href,
+	target,
+	rel,
+	...props
+}: ComponentProps<"a"> & { node?: unknown }) {
+	const isFilesRoute = typeof href === "string" && href.startsWith("/ui?files=1");
+	return (
+		<a
+			{...props}
+			href={href}
+			data-streamdown="link"
+			target={isFilesRoute ? undefined : (target ?? "_blank")}
+			rel={isFilesRoute ? undefined : (rel ?? "noopener noreferrer")}
+		/>
+	);
+}
+
 const messageMarkdownComponents = {
+	a: MarkdownLink,
 	code: MarkdownCode,
 	img: MarkdownImage,
 } satisfies Components;
@@ -150,7 +170,8 @@ function HeadingDepthBlock(props: BlockProps) {
 	return <Block {...props} rehypePlugins={rehypePlugins} />;
 }
 
-const messageRemarkPlugins = [...Object.values(defaultRemarkPlugins), remarkWorkspaceFileReferences];
+const defaultRemarkPluginList = Object.values(defaultRemarkPlugins);
+const messageRemarkPlugins = [...defaultRemarkPluginList, remarkWorkspaceFileReferences];
 type Pluggable = NonNullable<BlockProps["rehypePlugins"]>[number];
 type SanitizeSchema = { attributes?: Record<string, unknown[]> };
 
@@ -177,22 +198,26 @@ export function MessageContent(props: {
 	streaming?: boolean;
 	baseDir?: string;
 	explorer?: boolean;
+	resolveWorkspaceReferences?: boolean;
 }) {
 	const [tracker] = useState(createHeadingTracker);
 	const streaming = props.streaming === true;
 	const baseDir = props.baseDir;
 	const explorer = props.explorer === true;
+	const resolveWorkspaceReferences = props.resolveWorkspaceReferences !== false;
 	const remarkPlugins = useMemo(
 		() =>
-			baseDir || explorer
-				? [
-						...Object.values(defaultRemarkPlugins),
-						[remarkWorkspaceFileReferences, { ...(baseDir ? { baseDir } : {}), ...(explorer ? { explorer: true } : {}) }] as NonNullable<
-							BlockProps["remarkPlugins"]
-						>[number],
-					]
-				: messageRemarkPlugins,
-		[baseDir, explorer],
+			!resolveWorkspaceReferences
+				? defaultRemarkPluginList
+				: baseDir || explorer
+					? [
+							...defaultRemarkPluginList,
+							[remarkWorkspaceFileReferences, { ...(baseDir ? { baseDir } : {}), ...(explorer ? { explorer: true } : {}) }] as NonNullable<
+								BlockProps["remarkPlugins"]
+							>[number],
+						]
+					: messageRemarkPlugins,
+		[baseDir, explorer, resolveWorkspaceReferences],
 	);
 	return (
 		<div className="message-content">

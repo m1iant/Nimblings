@@ -100,13 +100,13 @@ The table below reflects the actual limits enforced by the current implementatio
 
 ## 6. Comparison and Coordination with Chat Attachments
 
-Composer direct-to-project uploads use `/workspace/explorer/uploads`. Session file chunked uploads use `/sessions/:sessionId/input-uploads`, and downloads use `/sessions/:sessionId/artifacts/:artifactId/content`. Both endpoints maintain separate target directories, tokens, and quotas; see [Session Upload and Download Protocol](attachments.md#session-upload-and-download-protocol).
+Project uploads use `/workspace/explorer/uploads` from the Files page. Session file chunked uploads use `/sessions/:sessionId/input-uploads`, and downloads use `/sessions/:sessionId/artifacts/:artifactId/content`. Both endpoints maintain separate target directories, tokens, and quotas; see [Session Upload and Download Protocol](attachments.md#session-upload-and-download-protocol).
 
-| Dimension | Workspace Explorer Upload | Composer "Session Attachment" | Composer "Upload to project" |
-|---|---|---|---|
-| **Primary goal** | Manage project assets directly | Show screenshots/files to the AI in chat without cluttering the project | Drop external files into the project during chat and have the AI use them right away |
-| **Storage location** | `<projectRoot>/...` | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` | `<projectRoot>/...` (does not consume `.nimblings/` attachment space) |
-| **Protocol and size policy** | 4 MiB chunks, resumable, up to 2 GiB quota | Direct small-image upload / streaming chunked upload for generic files; large files (`size >= 50 MiB` and `now - mtime >= ttl`, 7 days default) cleaned on startup | Reuses Explorer chunked upload API; supports large files with no 7-day expiry |
-| **Name collision handling** | Full interactive resolution (Auto-rename / Replace / version lock) | Every attachment gets a unique `artifact_id`; collisions never occur | Uses Explorer conflict handling (**Auto-rename** / **Replace** / **Cancel**), never silently overwriting |
-| **How AI sees it** | User mentions the path; AI uses `file.read` / `search.grep` / `shell.exec` | Wire layer injects `[Attachment id=...]`; AI uses `attachment.*` / `image.read` / `file.read` | Click `Insert path` after upload to insert the project-relative path; visible to AI once sent |
-| **Interaction with queue editing** | Writes directly to project disk, independent of the message queue | Draft attachments enter the pending queue (`queue.item.edit` can retain, add, or remove parts) and stay hidden from running Turns until delivered | Lands directly as a project file; subsequent messages carry only path references |
+| Dimension | Workspace Explorer Upload (Files) | Composer "Session Attachment" |
+|---|---|---|
+| **Primary goal** | Manage project assets directly | Show screenshots/files/folders to the AI in chat without cluttering the project |
+| **Storage location** | `<projectRoot>/...` | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` |
+| **Protocol and size policy** | 4 MiB chunks, resumable, up to 2 GiB quota | Direct small-image upload / streaming chunked upload for generic files and folders; large files (`size >= 50 MiB` and `now - mtime >= ttl`, 7 days default) cleaned on startup |
+| **Name collision handling** | Full interactive resolution (Auto-rename / Replace / version lock) | Every attachment gets a unique `artifact_id`; collisions never occur |
+| **How AI sees it** | User mentions the path; AI uses `file.read` / `search.grep` / `shell.exec` | Wire layer injects `[Attachment id=...]`; AI uses `attachment.*` / `image.read` / `file.read` |
+| **Interaction with queue editing** | Writes directly to project disk, independent of the message queue | Draft attachments enter the pending queue (`queue.item.edit` can retain, add, or remove parts) and stay hidden from running Turns until delivered |

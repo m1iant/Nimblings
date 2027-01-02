@@ -1,9 +1,10 @@
+import type { SessionAttachmentItemDTO } from "../../server";
 import { WorkspaceImageViewer } from "./workspaceImageViewer";
 import { useWorkspaceEdit, type EditProps } from "../files/useWorkspaceEdit";
-import { Check, Code2, Copy, Download, ExternalLink, Eye, FileText, Info, LocateFixed, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { downloadFile } from "../files/explorerClient";
-import { loadPreview, previewMode, type Preview } from "../files/filePreview";
+import { Check, Code2, Copy, Download, ExternalLink, Eye, FileText, Info, LocateFixed, Maximize2, Minimize2, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { downloadFile, requestExplorerMediaToken } from "../files/explorerClient";
+import { loadAttachmentPreview, loadPreview, previewMode, revokePreviewUrl, type Preview } from "../files/filePreview";
 import {
 	isBareWorkspaceFileReference,
 	workspaceFileExtension,
@@ -13,8 +14,32 @@ import {
 import { MessageContent } from "./messageMarkdown";
 import { SourceCodeViewer } from "./sourceCodeViewer";
 import "./workspace-file-viewer.css";
+
 const MARKDOWN_EXTENSIONS = new Set(["md", "mdx"]);
+const HTML_EXTENSIONS = new Set(["html", "htm"]);
 const SVG_RASTER_MAX_EDGE = 4096;
+const SANDBOXED_HTML_CSP =
+	"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'";
+
+export function canAttemptMediaTicketRecovery(input: {
+	explorer: boolean;
+	hasExpiresAt: boolean;
+	alreadyAttempted: boolean;
+	mediaErrorCode?: number;
+}): boolean {
+	// MediaError.MEDIA_ERR_DECODE === 3: pure decoding failure will not be fixed by renewing a ticket.
+	if (input.mediaErrorCode === 3) return false;
+	return input.explorer && input.hasExpiresAt && !input.alreadyAttempted;
+}
+
+export function buildSandboxedHtmlPreview(rawHtml: string): string {
+	const meta = `<meta http-equiv="Content-Security-Policy" content="${SANDBOXED_HTML_CSP}">`;
+	const withoutBom = rawHtml.startsWith("\uFEFF") ? rawHtml.slice(1) : rawHtml;
+	// Strip only an ASCII-whitespace-prefixed DOCTYPE and always prepend a fixed
+	// trusted prefix so ZERO untrusted bytes ever precede the CSP meta element.
+	const content = withoutBom.replace(/^[\t\n\f\r ]*<!doctype\b[^>]*>/i, "");
+	return `<!doctype html><head>${meta}</head>${content}`;
+}
 
 type SvgPreviewState =
 	| { status: "idle" }
@@ -46,7 +71,11 @@ export function parseWorkspaceFileViewerLocation(
 
 type ViewerProps = WorkspaceFileViewerTarget & EditProps & {
 	initialState?: Preview;
-	accessMode?: "reference" | "explorer";
+	initialFullscreen?: boolean;
+	onExitInitialFullscreen?: () => void;
+	accessMode?: "reference" | "explorer" | "attachment";
+	attachment?: SessionAttachmentItemDTO;
+	onAttachmentUnavailable?: (artifactId: string) => void;
 	treeToggle?: ReactNode;
 	chatLink?: ReactNode;
 	workspaceName?: string;
@@ -57,10 +86,13 @@ type ViewerProps = WorkspaceFileViewerTarget & EditProps & {
 
 export function WorkspaceFileViewerPage(props: ViewerProps) {
 	const [revision, setRevision] = useState(0);
+	const identityKey = props.accessMode === "attachment"
+		? JSON.stringify(["attachment", props.attachment?.artifact_id, props.attachment?.content_url, revision])
+		: JSON.stringify([props.accessMode, props.path, props.line, revision]);
 	return <WorkspaceFileViewer reload={() => {
 		props.onReload?.();
 		setRevision(value => value + 1);
-	}} key={JSON.stringify([props.accessMode, props.path, props.line, revision])} {...props} />;
+	}} key={identityKey} {...props} />;
 }
 
 function plainText(content: string, line?: number) {
@@ -75,27 +107,67 @@ function plainText(content: string, line?: number) {
 	return <>{content.slice(0, start)}<mark ref={node => node?.scrollIntoView?.({ block: "center" })}>{content.slice(start, end)}</mark>{content.slice(end)}</>;
 }
 
-function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle, chatLink, workspaceName, onDirectory, onReveal, reload, ...editProps }: ViewerProps & { reload(): void }) {
+function WorkspaceFileViewer({
+	path,
+	line,
+	accessMode,
+	attachment,
+	onAttachmentUnavailable,
+	initialState,
+	initialFullscreen,
+	onExitInitialFullscreen,
+	treeToggle,
+	chatLink,
+	workspaceName,
+	onDirectory,
+	onReveal,
+	reload,
+	...editProps
+}: ViewerProps & { reload(): void }) {
+	const isAttachment = accessMode === "attachment";
 	const explorer = accessMode === "explorer";
-	const valid = explorer
-		? path.split("/").every(part => part && part !== "." && part !== ".." && !part.includes("\\"))
-		: isBareWorkspaceFileReference(path);
-	const parts = path.split("/");
-	const filename = parts.at(-1) || "File";
-	const language = workspaceFileLanguage(path);
-	const extension = workspaceFileExtension(path);
+	const displayPath = isAttachment ? (attachment?.filename ?? path) : path;
+	const valid = isAttachment
+		? Boolean(attachment)
+		: explorer
+			? path.split("/").every(part => part && part !== "." && part !== ".." && !part.includes("\\"))
+			: isBareWorkspaceFileReference(path);
+	const parts = displayPath.split("/");
+	const filename = isAttachment ? (attachment?.filename || "Attachment") : (parts.at(-1) || "File");
+	const language = workspaceFileLanguage(filename);
+	const extension = workspaceFileExtension(filename);
 	const markdown = MARKDOWN_EXTENSIONS.has(extension);
+	const html = HTML_EXTENSIONS.has(extension);
 	const svg = extension === "svg";
 	const [source, setSource] = useState(line !== undefined);
+	const [fullscreen, setFullscreen] = useState(false);
+	const [mediaError, setMediaError] = useState("");
 	const [copied, setCopied] = useState(false);
 	const [error, setError] = useState("");
+	const pageRef = useRef<HTMLDivElement>(null);
+	const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
+	const initialFullscreenApplied = useRef(false);
+	const onExitInitialFullscreenRef = useRef(onExitInitialFullscreen);
+	onExitInitialFullscreenRef.current = onExitInitialFullscreen;
+	const mediaRecoveryAttempted = useRef(false);
+	const mediaRefreshController = useRef<AbortController | null>(null);
+	const pendingMediaRestore = useRef<{ currentTime: number; paused: boolean; volume: number; playbackRate: number; version?: string } | null>(null);
+	const onUnavailableRef = useRef(onAttachmentUnavailable);
+	onUnavailableRef.current = onAttachmentUnavailable;
 	const [state, setState] = useState<Preview>(initialState ?? (valid ? { status: "loading" } : {
-		status: "error", title: "Invalid workspace file path", message: "Only normalized relative paths inside the current workspace can be opened.",
+		status: "error",
+		title: isAttachment ? "Attachment not found" : "Invalid workspace file path",
+		message: isAttachment
+			? "This attachment could not be found in the current session."
+			: "Only normalized relative paths inside the current workspace can be opened.",
 	}));
 	const edit = useWorkspaceEdit(path, explorer && valid, state, setState, reload, editProps);
 	const mode = useMemo(() => state.status === "text" ? previewMode(state.content, state.sizeBytes, state.truncated) : "normal", [state]);
 	const svgContent = svg && state.status === "text" && mode === "normal" && state.content.trim().length > 0 ? state.content : undefined;
+	const htmlContent = html && state.status === "text" && !state.truncated && !line && state.content.trim().length > 0 ? state.content : undefined;
+	const sandboxedHtml = useMemo(() => htmlContent ? buildSandboxedHtmlPreview(htmlContent) : undefined, [htmlContent]);
 	const [svgPreview, setSvgPreview] = useState<SvgPreviewState>({ status: "idle" });
+
 	useEffect(() => {
 		if (!svgContent) {
 			setSvgPreview({ status: "idle" });
@@ -166,31 +238,162 @@ function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle,
 			if (pngUrl) URL.revokeObjectURL(pngUrl);
 		};
 	}, [svgContent]);
-	const renderable = (markdown && state.status === "text" && mode === "normal") || Boolean(svgContent);
+
+	const renderable = (markdown && state.status === "text" && mode === "normal")
+		|| Boolean(svgContent)
+		|| Boolean(htmlContent);
+	const isPdfMedia = state.status === "media" && state.kind === "pdf";
+	const canFullscreen = !edit.editor && ((Boolean(htmlContent) && !source) || isPdfMedia);
+
+	useEffect(() => {
+		if (initialFullscreen && canFullscreen && !initialFullscreenApplied.current) {
+			initialFullscreenApplied.current = true;
+			setFullscreen(true);
+		}
+	}, [initialFullscreen, canFullscreen]);
+
+	useEffect(() => {
+		if (!canFullscreen && fullscreen) {
+			setFullscreen(false);
+			if (typeof document !== "undefined" && document.fullscreenElement === pageRef.current) {
+				void document.exitFullscreen?.().catch(() => {});
+			}
+			onExitInitialFullscreenRef.current?.();
+		}
+	}, [canFullscreen, fullscreen]);
+
+	useEffect(() => {
+		if (typeof document === "undefined") return;
+		function onFullscreenChange() {
+			if (document.fullscreenElement !== pageRef.current) {
+				setFullscreen((current) => {
+					if (current) {
+						onExitInitialFullscreenRef.current?.();
+						window.requestAnimationFrame(() => fullscreenButtonRef.current?.focus());
+					}
+					return false;
+				});
+			}
+		}
+		document.addEventListener("fullscreenchange", onFullscreenChange);
+		return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+	}, []);
+
+	function exitFullscreen() {
+		setFullscreen(false);
+		if (typeof document !== "undefined" && document.fullscreenElement === pageRef.current) {
+			void document.exitFullscreen?.().catch(() => {});
+		}
+		onExitInitialFullscreenRef.current?.();
+		window.requestAnimationFrame(() => fullscreenButtonRef.current?.focus());
+	}
+
+	function toggleFullscreen() {
+		if (fullscreen) {
+			exitFullscreen();
+			return;
+		}
+		setFullscreen(true);
+		const element = pageRef.current;
+		if (element && typeof element.requestFullscreen === "function") {
+			void element.requestFullscreen().catch(() => {
+				// Fallback to CSS fixed overlay when native Fullscreen API is unavailable.
+			});
+		}
+	}
+
+	useEffect(() => {
+		if (!fullscreen) return;
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			event.stopPropagation();
+			exitFullscreen();
+		}
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [fullscreen]);
+
+	const attachmentId = attachment?.artifact_id;
+	const attachmentFilename = attachment?.filename;
+	const attachmentMime = attachment?.mime;
+	const attachmentSizeBytes = attachment?.size_bytes;
+	const attachmentContentUrl = attachment?.content_url;
+	const attachmentAvailable = attachment?.available;
 
 	useEffect(() => { document.title = `${filename} · ${workspaceName || "Nimblings"}`; }, [filename, workspaceName]);
 	useEffect(() => {
 		if (!valid || initialState) return;
 		const controller = new AbortController();
-		let imageUrl: string | undefined;
+		let ownedPreview: Preview | undefined;
+		mediaRefreshController.current?.abort();
+		mediaRefreshController.current = null;
+		mediaRecoveryAttempted.current = false;
+		pendingMediaRestore.current = null;
+		setMediaError("");
 		setState({ status: "loading" });
-		void loadPreview(path, explorer, controller.signal, line).then(result => {
-			if (result.status === "binary" && result.imageUrl?.startsWith("blob:")) imageUrl = result.imageUrl;
-			if (!controller.signal.aborted) setState(result);
-			else if (imageUrl) URL.revokeObjectURL(imageUrl);
+		const request =
+			isAttachment && attachmentId && attachmentFilename && attachmentMime !== undefined && attachmentSizeBytes !== undefined && attachmentContentUrl && attachmentAvailable !== undefined
+				? loadAttachmentPreview(
+						{
+							filename: attachmentFilename,
+							mime: attachmentMime,
+							size_bytes: attachmentSizeBytes,
+							content_url: attachmentContentUrl,
+							available: attachmentAvailable,
+						},
+						controller.signal,
+					)
+				: loadPreview(path, explorer, controller.signal, line);
+		void request.then(result => {
+			if (controller.signal.aborted) {
+				revokePreviewUrl(result);
+				return;
+			}
+			ownedPreview = result;
+			if (isAttachment && attachmentId && result.status === "error" && result.title === "Attachment unavailable") {
+				onUnavailableRef.current?.(attachmentId);
+			}
+			setState(result);
 		}).catch((cause: unknown) => {
 			if (!controller.signal.aborted) setState({ status: "error", title: "Could not load file", message: String(cause) });
 		});
 		return () => {
 			controller.abort();
-			if (imageUrl) URL.revokeObjectURL(imageUrl);
+			mediaRefreshController.current?.abort();
+			mediaRefreshController.current = null;
+			revokePreviewUrl(ownedPreview);
 		};
-	}, [valid, initialState, path, explorer, line]);
+	}, [
+		valid,
+		initialState,
+		path,
+		explorer,
+		line,
+		isAttachment,
+		attachmentId,
+		attachmentFilename,
+		attachmentMime,
+		attachmentSizeBytes,
+		attachmentContentUrl,
+		attachmentAvailable,
+	]);
 
 	async function action(kind: "copy" | "download") {
 		setError("");
 		try {
-			if (kind === "download") return await downloadFile(path);
+			if (kind === "download") {
+				if (isAttachment && attachment) {
+					const link = document.createElement("a");
+					link.href = attachment.content_url;
+					link.download = attachment.filename;
+					link.referrerPolicy = "no-referrer";
+					document.body.append(link);
+					try { link.click(); } finally { link.remove(); }
+					return;
+				}
+				return await downloadFile(path);
+			}
 			await navigator.clipboard.writeText(path);
 			setCopied(true);
 			window.setTimeout(() => setCopied(false), 1500);
@@ -199,14 +402,98 @@ function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle,
 		}
 	}
 
+	function handleMediaPlaybackError(
+		element: HTMLMediaElement,
+		fallbackMessage: string,
+	) {
+		if (
+			canAttemptMediaTicketRecovery({
+				explorer,
+				hasExpiresAt: state.status === "media" && Boolean(state.expiresAt),
+				alreadyAttempted: mediaRecoveryAttempted.current,
+				mediaErrorCode: element.error?.code,
+			}) &&
+			state.status === "media"
+		) {
+			mediaRecoveryAttempted.current = true;
+			const previousVersion = state.version;
+			pendingMediaRestore.current = {
+				currentTime: Number.isFinite(element.currentTime) ? element.currentTime : 0,
+				paused: element.paused,
+				volume: element.volume,
+				playbackRate: element.playbackRate,
+				version: previousVersion,
+			};
+			mediaRefreshController.current?.abort();
+			const controller = new AbortController();
+			mediaRefreshController.current = controller;
+			void requestExplorerMediaToken(path, controller.signal).then((refreshed) => {
+				if (controller.signal.aborted) return;
+				if (refreshed.ok && refreshed.data.kind !== "image" && refreshed.data.url !== state.url) {
+					if (previousVersion && refreshed.data.version !== previousVersion) {
+						pendingMediaRestore.current = null;
+					}
+					setState({
+						status: "media",
+						kind: refreshed.data.kind,
+						url: refreshed.data.url,
+						sizeBytes: refreshed.data.size_bytes,
+						contentType: refreshed.data.mime,
+						version: refreshed.data.version,
+						expiresAt: refreshed.data.expires_at,
+					});
+					return;
+				}
+				pendingMediaRestore.current = null;
+				setMediaError(fallbackMessage);
+			}).catch(() => {
+				if (controller.signal.aborted) return;
+				pendingMediaRestore.current = null;
+				setMediaError(fallbackMessage);
+			});
+			return;
+		}
+		setMediaError(fallbackMessage);
+	}
+
+	function restoreRefreshedMedia(element: HTMLMediaElement) {
+		const saved = pendingMediaRestore.current;
+		if (!saved) return;
+		pendingMediaRestore.current = null;
+		try {
+			element.volume = saved.volume;
+			element.playbackRate = saved.playbackRate;
+			if (saved.currentTime > 0 && Number.isFinite(element.duration)) {
+				element.currentTime = Math.min(saved.currentTime, element.duration);
+			}
+			if (!saved.paused) {
+				void element.play().catch(() => {});
+			}
+		} catch {
+			// Best-effort state restore after ticket refresh.
+		}
+	}
+
+	function handleMediaPlaying() {
+		// Reset recovery budget only after actual playback succeeds.
+		mediaRecoveryAttempted.current = false;
+	}
+
+	const pageClass = [
+		"workspace-file-page",
+		edit.editor ? "is-editing" : "",
+		fullscreen ? "is-fullscreen" : "",
+		((Boolean(htmlContent) && !source) || isPdfMedia) && !edit.editor ? "is-embedded-frame" : "",
+	].filter(Boolean).join(" ");
+
 	return (
-		<div className={edit.editor ? "workspace-file-page is-editing" : "workspace-file-page"}>
+		<div ref={pageRef} className={pageClass} data-fullscreen={fullscreen ? "true" : undefined}>
 			<header className="workspace-file-header">
 				<div className="workspace-file-identity">
-					{chatLink}
-					{treeToggle ?? <FileText size={16} aria-hidden="true" />}
-					<span className="workspace-file-path" title={path}>
-						{onDirectory && valid ? <>
+					{!fullscreen && chatLink}
+					{!fullscreen && (treeToggle ?? <FileText size={16} aria-hidden="true" />)}
+					<span className="workspace-file-path" title={displayPath}>
+						{!isAttachment && onDirectory && valid ? <>
 							<span className="workspace-file-ancestors">
 								<button type="button" onClick={() => onDirectory("")}>{workspaceName || "Workspace"}</button>
 								{parts.slice(0, -1).map((name, index) => {
@@ -216,26 +503,50 @@ function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle,
 							</span>
 							<span className="workspace-file-sep" aria-hidden="true">/</span>
 							<strong className="workspace-file-filename">{filename}</strong>
-						</> : path || "(empty path)"}
+						</> : isAttachment ? <strong className="workspace-file-filename">{filename}</strong> : displayPath || "(empty path)"}
 					</span>
-					{line && <span className="workspace-file-pill">L{line}</span>}
-					{"sizeBytes" in state && <span className="workspace-file-pill workspace-file-pill-size">{formatByteSize(state.sizeBytes)}</span>}
+					{isAttachment && <span className="workspace-file-pill workspace-file-pill-attachment">Chat attachment</span>}
+					{!isAttachment && line && <span className="workspace-file-pill">L{line}</span>}
+					{"sizeBytes" in state && Number.isFinite(state.sizeBytes) && state.sizeBytes >= 0 && (
+						<span className="workspace-file-pill workspace-file-pill-size">{formatByteSize(state.sizeBytes)}</span>
+					)}
 					{language && <span className="workspace-file-pill workspace-file-pill-lang">{language}</span>}
 				</div>
 				{valid && <div className="workspace-file-actions">
-					{explorer && onReveal && <button type="button" className="workspace-file-action" title="Reveal in Files"
+					{!fullscreen && explorer && onReveal && <button type="button" className="workspace-file-action" title="Reveal in Files"
 						aria-label="Reveal in Files" onClick={() => onReveal(path)}><LocateFixed size={15} /></button>}
-					{edit.controls}
+					{!isAttachment && !fullscreen && edit.controls}
 					{!edit.editor && <>
+						{canFullscreen && (
+							<button
+								ref={fullscreenButtonRef}
+								type="button"
+								className="workspace-file-action workspace-file-action-primary"
+								title={fullscreen ? "Exit fullscreen (Esc)" : "Fullscreen preview"}
+								aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+								onClick={toggleFullscreen}
+							>
+								{fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+								<span>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</span>
+							</button>
+						)}
 						{renderable &&
-							<button type="button" className="workspace-file-action" onClick={() => setSource(value => !value)}>
+							<button type="button" className="workspace-file-action" onClick={() => {
+								if (fullscreen) toggleFullscreen();
+								setSource(value => !value);
+							}}>
 								{source ? <Eye size={14} /> : <Code2 size={14} />}<span>{source ? "Rendered" : "Source"}</span>
 							</button>}
-						<button type="button" className="workspace-file-action" title="Reload file" onClick={reload}><RefreshCw size={14} /><span>Reload</span></button>
-						<button type="button" className="workspace-file-action" title="Copy workspace path" onClick={() => void action("copy")}>
+						{!fullscreen && <button type="button" className="workspace-file-action" title="Reload file" onClick={reload}><RefreshCw size={14} /><span>Reload</span></button>}
+						{!isAttachment && !fullscreen && <button type="button" className="workspace-file-action" title="Copy workspace path" onClick={() => void action("copy")}>
 							{copied ? <Check size={14} /> : <Copy size={14} />}<span>{copied ? "Copied" : "Copy path"}</span>
-						</button>
-						{explorer ? (
+						</button>}
+						{isAttachment ? (
+							attachment?.available && state.status !== "error" ? (
+								<button type="button" className={`workspace-file-action${state.status === "binary" && !state.isImage ? " workspace-file-action-primary" : ""}`}
+									title="Download attachment" onClick={() => void action("download")}><Download size={14} /><span>Download</span></button>
+							) : null
+						) : explorer ? (
 							<button type="button" className={`workspace-file-action${state.status === "binary" && !state.isImage ? " workspace-file-action-primary" : ""}`}
 								title="Download file" onClick={() => void action("download")}><Download size={14} /><span>Download</span></button>
 						) : <>
@@ -246,7 +557,7 @@ function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle,
 				</div>}
 				{error && <span role="alert">{error}</span>}
 			</header>
-			{edit.banner}
+			{!isAttachment && edit.banner}
 			<main className="workspace-file-body">
 				{edit.editor || (state.status === "loading" ? <section className="workspace-file-state" role="status">Loading {filename}…</section>
 				: state.status === "error" ? <section className="workspace-file-state" role="alert"><h2>{state.title}</h2><p>{state.message}</p></section>
@@ -257,12 +568,80 @@ function WorkspaceFileViewer({ path, line, accessMode, initialState, treeToggle,
 						<h2>{filename}</h2>
 						<p>{state.reason}</p>
 					</section>
-				: mode !== "normal" ? <section className="files-plain-wrap" data-preview={mode}>
+				: state.status === "media" ? (
+					state.kind === "pdf" ? (
+						<iframe
+							className="workspace-file-pdf"
+							data-testid="workspace-file-pdf"
+							src={state.url}
+							title={filename}
+						/>
+					) : mediaError ? (
+						<section className="workspace-file-state" role="alert">
+							<FileText size={22} className="workspace-file-state-icon" aria-hidden="true" />
+							<h2>{filename}</h2>
+							<p>{mediaError}</p>
+						</section>
+					) : state.kind === "video" ? (
+						<div className="workspace-file-player" data-testid="workspace-file-video">
+							<video
+								className="workspace-file-video"
+								controls
+								preload="metadata"
+								src={state.url}
+								onLoadedMetadata={(event) => restoreRefreshedMedia(event.currentTarget)}
+								onPlaying={handleMediaPlaying}
+								onError={(event) =>
+									handleMediaPlaybackError(
+										event.currentTarget,
+										"This video format cannot be played in this browser. Download this file to open it.",
+									)
+								}
+							/>
+						</div>
+					) : (
+						<div className="workspace-file-player workspace-file-audio-wrap" data-testid="workspace-file-audio">
+							<FileText size={22} className="workspace-file-state-icon" aria-hidden="true" />
+							<strong>{filename}</strong>
+							<audio
+								className="workspace-file-audio"
+								controls
+								preload="metadata"
+								src={state.url}
+								onLoadedMetadata={(event) => restoreRefreshedMedia(event.currentTarget)}
+								onPlaying={handleMediaPlaying}
+								onError={(event) =>
+									handleMediaPlaybackError(
+										event.currentTarget,
+										"This audio format cannot be played in this browser. Download this file to open it.",
+									)
+								}
+							/>
+						</div>
+					)
+				)
+				: htmlContent && sandboxedHtml && !source ? (
+					<iframe
+						className="workspace-file-html"
+						data-testid="workspace-file-html"
+						sandbox="allow-scripts"
+						referrerPolicy="no-referrer"
+						title={filename}
+						srcDoc={sandboxedHtml}
+					/>
+				) : mode !== "normal" ? <section className="files-plain-wrap" data-preview={mode}>
 					<p className="files-notice"><Info size={15} aria-hidden="true" /><span>{state.firstLine ? `Showing an excerpt from line ${state.firstLine}. Download for the full file.` : state.truncated ? "Showing the first 2 MiB. Download for the full file." : "Plain text preview for a large file."}</span></p>
 					<pre className="files-plain">{plainText(state.content, state.firstLine ? 1 : line)}</pre>
 				</section>
 				: markdown && !source ? (
-					<article className="workspace-file-markdown"><MessageContent text={state.content} baseDir={parentDirOf(path)} explorer={explorer} /></article>
+					<article className="workspace-file-markdown">
+						<MessageContent
+							text={state.content}
+							baseDir={isAttachment ? undefined : parentDirOf(path)}
+							explorer={explorer}
+							resolveWorkspaceReferences={!isAttachment}
+						/>
+					</article>
 				) : svgContent && !source ? (
 					svgPreview.status === "ready" ? (
 						<WorkspaceImageViewer key={svgPreview.url} src={svgPreview.url} alt={filename}

@@ -10,10 +10,7 @@ Related documents:
 
 ## 1. When Are Files Uploaded, Where Are They Stored, and Why?
 
-When a user drags, pastes, or selects files via the paperclip button in the chat composer, there are two destinations:
-
-1. **Send as a Session attachment (default)**: The file is sent to the AI along with the chat message. It is **not written to the project directory and does not clutter the Git repository**.
-2. **Upload directly to the project directory**: The user explicitly selects a target project directory; the file is written directly to `<projectRoot>/...` (without storing a duplicate copy under `.nimblings/`). After upload completes, clicking `Insert path` inserts the project-relative path into the draft, and the AI sees the path once the message is sent.
+When a user drags, pastes, or selects files or folders in the chat composer, they are sent as **Session attachments** alongside the chat message and are **not written to the project directory and do not clutter the Git repository**. To store files directly in the project directory for long-term editing and Git tracking, upload them through the **Files** (Workspace Explorer) tab instead.
 
 For **Session attachments**, physical storage is strictly divided into 3 stages:
 
@@ -45,7 +42,7 @@ All paths below are relative to `/sessions/:sessionId`. Draft and open Sessions 
 | GET / HEAD | `/artifacts/:artifactId/content` | Supports `Range`. `HEAD` probes metadata and file presence only; full `GET` verifies SHA-256 asynchronously in chunks outside short SQLite transactions before streaming (up to 4 concurrent verifications). Published artifacts with missing bytes return `410`; attachments and images use `private, no-store` |
 | GET | `/messages/:itemId/attachments.zip` | Streams all linked files and images on a message as a single STORE ZIP archive (O(1) open file descriptors; returns `404`/`410` for missing/expired artifacts and `500` on content mismatch) |
 
-For generic files (including folders streamed client-side as `<folder>.zip` archives), the server allows up to 8 concurrent uploads per Session, while the browser schedules up to 3 concurrent uploads per scope and 4 concurrent uploads across all pools in a single tab (sharing transient-error retry, inactivity timeout, and adaptive sub-chunking with Explorer), with a combined cap of 64 items and 2 GiB across in-progress and staged files. Direct user attachment submission is allowed in Captain and Teammate conversations and rejected in Nimbling conversations (`nimbling_attachments_unsupported`), while Nimblings can still inspect published Session attachments via allowed tools. Both `.part` and `.stage` files are cleaned up automatically by a shared directory-level TTL timer. Cross-reload resume uses a random `client_upload_id`, a head/middle/tail 64 KiB fast-fingerprint candidate match, and parallel client/server verification of chunk-chained prefix digests, sharing the underlying transfer and digest modules with Explorer. Clicking to download a historical file card performs a lightweight `HEAD` probe first and degrades the card in place if the file has expired (`404`/`410`). When composer **Upload to project** encounters a name collision (`409`), it reuses the Explorer conflict protocol (**Auto-rename** / **Replace** / **Cancel** for files, **Auto-rename** / **Cancel** for folders). Images are budgeted separately at up to 20 staged images and 100 MiB.
+For generic files (including folders streamed client-side as `<folder>.zip` archives), the server allows up to 8 concurrent uploads per Session, while the browser schedules up to 3 concurrent uploads per scope and 4 concurrent uploads across all pools in a single tab (sharing transient-error retry, inactivity timeout, and adaptive sub-chunking with Explorer), with a combined cap of 64 items and 2 GiB across in-progress and staged files. Direct user attachment submission is allowed in Captain and Teammate conversations and rejected in Nimbling conversations (`nimbling_attachments_unsupported`), while Nimblings can still inspect published Session attachments via allowed tools. Both `.part` and `.stage` files are cleaned up automatically by a shared directory-level TTL timer. Cross-reload resume uses a random `client_upload_id`, a head/middle/tail 64 KiB fast-fingerprint candidate match, and parallel client/server verification of chunk-chained prefix digests, sharing the underlying transfer and digest modules with Explorer. Clicking to download a historical file card performs a lightweight `HEAD` probe first and degrades the card in place if the file has expired (`404`/`410`). Images are budgeted separately at up to 20 staged images and 100 MiB.
 
 ---
 
@@ -66,7 +63,7 @@ After Launcher or AppServer starts, an asynchronous sweep scans `$NIMBLINGS_HOME
 A file is eligible only when both `size >= threshold` (default `>= 50 MiB`) and `now - mtime >= ttl` hold, where `mtime` is measured from publication. The sweeper inspects each Session SQLite database read-only to verify the publication event, path, and size, and reclaims only user attachments, generated images, MCP images, and image-read snapshots. Files referenced by queued commands, unstarted Turns, or unapplied Steers are preserved. Symlinks, staging directories, internal recovery artifacts, and project files are never deleted, and conversation history and metadata remain intact.
 
 ### 2.3 UI Notices
-- **Before sending**: When an attached Session file meets or exceeds the threshold, the composer shows an explicit notice (for example: `Attachments of 50 MiB or more are cleaned up on startup after 7 days. Use Upload to project to keep them long term.`).
+- **Before sending**: When an attached Session file meets or exceeds the threshold, the composer shows an explicit notice (for example: `Attachments of 50 MiB or more are cleaned up on startup after 7 days. Upload via Files to keep them long term.`).
 - **In conversation history**:
   - Available generic attachments show filename, MIME type, size, and a download link;
   - Cleaned-up or missing attachments render in a muted degraded state (`Expired or unavailable`), disabling download without throwing frontend errors.
@@ -127,11 +124,11 @@ All attachment tools (including `image.generate`) validate access through `resol
 
 Nimblings offers two complementary upload channels tailored to different user intents while sharing the same workspace security boundaries:
 
-| Dimension | Chat Session Attachments | Workspace Explorer Upload | Composer "Upload to project" |
-|---|---|---|---|
-| **User intent** | "Show or send this to the AI for analysis or temporary processing without cluttering my project" | "Put files into the project directory for long-term editing and Git tracking" | "Drop a file into the project right from chat and ask the AI to use it immediately" |
-| **Physical location** | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` | `<projectRoot>/<targetDir>/<name>` | `<projectRoot>/<targetDir>/<name>` (no copy under `.nimblings/`) |
-| **Staging location** | `~/.nimblings/workspaces/<ws>/input-uploads/` (same filesystem as artifacts) | `<projectRoot>/.nimblings/tmp/file-uploads/` (same filesystem as project) | Reuses Explorer chunked upload pipeline (`/workspace/explorer/uploads`) |
-| **Lifecycle** | Small files persist with the Session; large files (>= 50 MiB) expire after 7 days by default | Permanent project files managed by the user and Git | Permanent project files managed by the user and Git |
-| **How AI accesses it** | By `artifact_id` via attachment tools (or exported to `@scratch/`) | Directly via project-relative path using file, search, and shell tools | Directly via project-relative path using file, search, and shell tools |
-| **Cross-device / external drives** | `attachment.export` streams a copy into the target directory and publishes atomically, supporting cross-device targets | Explorer currently relies on same-filesystem `link()`; cross-mount subdirectories are not supported | Follows Explorer upload rules |
+| Dimension | Chat Session Attachments | Workspace Explorer Upload (Files) |
+|---|---|---|
+| **User intent** | "Show or send this to the AI for analysis or temporary processing without cluttering my project" | "Put files or folders into the project directory for long-term editing and Git tracking" |
+| **Physical location** | `~/.nimblings/workspaces/<ws>/artifacts/<sid>/` | `<projectRoot>/<targetDir>/<name>` |
+| **Staging location** | `~/.nimblings/workspaces/<ws>/input-uploads/` (same filesystem as artifacts) | `<projectRoot>/.nimblings/tmp/file-uploads/` (same filesystem as project) |
+| **Lifecycle** | Small files persist with the Session; large files (>= 50 MiB) expire after 7 days by default | Permanent project files managed by the user and Git |
+| **How AI accesses it** | By `artifact_id` via attachment tools (or exported to `@scratch/`) | Directly via project-relative path using file, search, and shell tools |
+| **Cross-device / external drives** | `attachment.export` streams a copy into the target directory and publishes atomically, supporting cross-device targets | Explorer currently relies on same-filesystem `link()`; cross-mount subdirectories are not supported |

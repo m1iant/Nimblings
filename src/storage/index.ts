@@ -826,6 +826,13 @@ export {
 	resultArtifactId,
 } from "./flowRuns/nodeArtifacts";
 export { resolveAccessibleArtifactSync, listAccessibleArtifactsSync } from "./operations/accessibleArtifact";
+export {
+	listSessionAttachmentsSync,
+	resolveSessionAttachmentSync,
+	type SessionAttachmentPage,
+	type SessionAttachmentQuery,
+	type SessionAttachmentRecord,
+} from "./operations/sessionAttachments";
 export { openAccessibleArtifact, readAccessibleArtifactBytes, createToolAttachmentAccess } from "./operations/accessibleArtifactContent";
 export { sweepAttachmentsAtStartup } from "./maintenance/largeAttachmentSweep";
 export { computeFilePrefixDigest } from "./operations/uploadPrefixDigest";

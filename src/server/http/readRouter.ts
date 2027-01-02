@@ -6,6 +6,7 @@ import { getQueuePageRoute, getQueueEditRoute, queueRouteError } from "../conver
 import { queueReadParams, queueEditReadParams } from "./queueRoutes";
 import { getTeammateDetailRoute, getTeammateListRoute } from "../settings/teammateCommands";
 import { getArtifactDetailRoute } from "../operations/artifactPages";
+import { getSessionAttachmentListRoute } from "../operations/sessionAttachmentPages";
 import { getCommandDetailRoute } from "../runtime/commandPages";
 import { getInputDeliveryRoute } from "../conversations/inputDelivery";
 import { getGraphPreviewRoute } from "../runtime/commandHandlers";
@@ -75,6 +76,7 @@ const defaultReadRouteFacades = {
 	getFlowRunPageRoute: getFlowRunPageRoute,
 	getOperationDetailRoute,
 	getArtifactDetailRoute,
+	getSessionAttachmentListRoute,
 	getCommandDetailRoute,
 	getShellLiveOutputSnapshotRoute,
 	getSessionTimelineRoute,
@@ -220,6 +222,16 @@ export const readHandlers = {
 	},
 	artifact_detail: (context, params, request) => {
 		return request.facades.getArtifactDetailRoute(context, { ...params, snapshotEventSeq: strictOptionalIntegerQuery(request.query, "snapshot_event_seq") });
+	},
+	session_attachments: (context, params, request) => {
+		const cursor = request.query.get("cursor") ?? undefined;
+		const attachmentId = request.query.get("attachment_id") ?? undefined;
+		return request.facades.getSessionAttachmentListRoute(context, {
+			...params,
+			limit: strictOptionalIntegerQuery(request.query, "limit"),
+			...(cursor !== undefined ? { cursor } : {}),
+			...(attachmentId !== undefined ? { attachmentId } : {}),
+		});
 	},
 	command_detail: (context, params, request) => {
 		return request.facades.getCommandDetailRoute(context, { ...params, snapshotEventSeq: strictOptionalIntegerQuery(request.query, "snapshot_event_seq") });

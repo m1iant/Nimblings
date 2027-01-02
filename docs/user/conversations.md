@@ -1,8 +1,8 @@
 # Send a message or guide an agent
 
 Open **Captain agent** for a project request. To talk to a helper, select its
-name in the sidebar. Paste screenshots, drag files onto the composer or use
-**Upload to project** to share files with an agent; see
+name in the sidebar. Paste screenshots, drag files or folders onto the composer, or upload
+files in the **Files** tab to share them with an agent; see
 [Browse files and share attachments](files-and-attachments.md). You can expand
 a tool row to inspect its input and output. **Messages** jumps to an earlier
 input, and **Back to latest** returns to current work.

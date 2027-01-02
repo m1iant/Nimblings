@@ -403,6 +403,7 @@ function createThrowingFacades(): AppServerReadRouteFacades {
 		getSessionReopenReportsRoute: route,
 		getSessionListRoute: route,
 		getSessionPageRoute: route,
+		getSessionAttachmentListRoute: route,
 		getElementTreeRoute: route,
 		getElementPageRoute: route,
 		getGraphVersionPageRoute: route,

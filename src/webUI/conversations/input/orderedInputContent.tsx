@@ -2,7 +2,9 @@ import { ReportAttachmentCard } from "../../sessions/restartReportAttachment";
 import { FileCard } from "./attachmentControls";
 import { Fragment, useRef, useState } from "react";
 import type { ConversationInputDisplayPart } from "../../../server";
+import { shouldOpenFileFullscreen } from "../../components/markdownWorkspaceFileReferences";
 import { MessageContent } from "../../components/messageMarkdown";
+import { attachmentHref, parseAttachmentUrl } from "../../files/sessionAttachmentClient";
 import "../../ordered-input.css";
 
 export function OrderedInputContent(props: { parts: readonly ConversationInputDisplayPart[]; compact?: boolean; itemId?: string }) {
@@ -40,6 +42,17 @@ function HistoryAttachment({
 	const probing = useRef(false);
 	const [retry, setRetry] = useState(false);
 	const missing = broken || part.available === false;
+	const target = parseAttachmentUrl(part.content_url);
+	const fullscreen =
+		part.type === "file" &&
+		Boolean(
+			(part.filename && shouldOpenFileFullscreen(part.filename)) ||
+			part.mime === "application/pdf" ||
+			part.mime === "text/html",
+		);
+	const openInFilesHref = target
+		? attachmentHref(target.sessionId, target.artifactId, { fullscreen })
+		: undefined;
 	if (part.type === "file" || missing)
 		return (
 			<FileCard
@@ -47,6 +60,7 @@ function HistoryAttachment({
 				mime={part.mime}
 				bytes={part.size_bytes}
 				href={part.content_url}
+				openInFilesHref={openInFilesHref}
 				missing={missing}
 				onDownload={(event) => downloadHistoryFile(event, part, probing, setBroken, setRetry)}
 			>
@@ -56,10 +70,10 @@ function HistoryAttachment({
 	return (
 		<a
 			className="ordered-input-image-link"
-			href={part.content_url}
-			target="_blank"
-			rel="noreferrer"
-			title={part.filename}
+			href={openInFilesHref ?? part.content_url}
+			target={openInFilesHref ? undefined : "_blank"}
+			rel={openInFilesHref ? undefined : "noreferrer"}
+			title={openInFilesHref ? `Open ${part.filename ?? "image"} in Files` : part.filename}
 			aria-label={`Open input image ${index + 1}`}
 		>
 			<img

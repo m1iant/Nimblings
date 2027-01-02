@@ -269,7 +269,7 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 	const largeContent = makePatternBuffer(LARGE_FILE_BYTES, 19);
 	const largePath = join(fixtureDir, "dataset-large.bin");
 	const projectFileContent = Buffer.from("Direct project specification v1\nNo session copy expected.\n", "utf8");
-	const projectFilePath = join(fixtureDir, "project-spec.txt");
+	const directDiskPath = join(workspaceRoot, "uploads", "specs", "project-spec.txt");
 
 	await mkdir(join(workspaceRoot, "uploads", "specs"), { recursive: true });
 	await Promise.all([
@@ -277,14 +277,13 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		writeFile(logPath, logContent),
 		writeFile(pdfPath, pdfContent),
 		writeFile(largePath, largeContent),
-		writeFile(projectFilePath, projectFileContent),
+		writeFile(directDiskPath, projectFileContent),
 	]);
 
 	const pngSha = sha256(VALID_PNG);
 	const logSha = sha256(logContent);
 	const pdfSha = sha256(pdfContent);
 	const largeSha = sha256(largeContent);
-	const projectSha = sha256(projectFileContent);
 
 	try {
 		let baseUrl = await startStack();
@@ -294,19 +293,9 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		await page.getByRole("button", { name: "New conversation" }).first().click();
 		const composer = page.getByPlaceholder("Ask Captain anything, or describe a Graph you want");
 		await expect(composer).toBeVisible();
-
-		// 1. Direct-to-Project upload from chat composer (must NOT create a session artifact)
-		await page.getByRole("button", { name: "Upload to project" }).click();
-		await page.getByTestId("project-directory").fill("uploads/specs");
-		await page.getByTestId("project-file-input").setInputFiles(projectFilePath);
-		await expect(page.getByText("Uploaded to project")).toBeVisible({ timeout: testTime(15_000) });
-		const directDiskPath = join(workspaceRoot, "uploads", "specs", "project-spec.txt");
-		expect(sha256(await readFile(directDiskPath))).toBe(projectSha);
 		expect(await listArtifactFiles(nimblingsHome)).toHaveLength(0);
-		await page.getByRole("button", { name: /Insert path · uploads\/specs\/project-spec\.txt/ }).click();
-		await expect(composer).toHaveValue(/uploads\/specs\/project-spec\.txt/);
 
-		// 2. Upload 4 diverse session files (PNG image + log + PDF + 52 MiB binary) via real browser inputs
+		// 1. Upload 4 diverse session files (PNG image + log + PDF + 52 MiB binary) via real browser inputs
 		await composer.fill("Inspect all attachments and verify uploads/specs/project-spec.txt");
 		await page.getByTestId("session-file-input").setInputFiles([pngPath, logPath, pdfPath, largePath]);
 
@@ -354,15 +343,17 @@ test("real Playwright multi-format & 52 MiB chunked upload, direct-to-project up
 		const pdfArtifactPath = await checkArtifact(adapter.userIds.get(basename(pdfPath)),pdfSha,pdfContent.length,"user_input_file");
 		const snapshotPath = await checkArtifact(adapter.snapshotId,pngSha,VALID_PNG.length,"tool.image.read.snapshot");
 
-		// Verify browser download link for invoice-2027.pdf streams exact bytes via Launcher proxy
-		const pdfHref = await page.locator("a", { hasText: "invoice-2027.pdf" }).first().getAttribute("href");
+		// Verify filename opens in Files and explicit download link for invoice-2027.pdf streams exact bytes via Launcher proxy
+		const pdfFilesHref = await page.locator("a", { hasText: "invoice-2027.pdf" }).first().getAttribute("href");
+		expect(pdfFilesHref).toMatch(/^\/ui\?files=1&session=.*&attachment=/);
+		const pdfHref = await page.getByRole("link", { name: "Download invoice-2027.pdf" }).first().getAttribute("href");
 		expect(pdfHref).toBeTruthy();
 		const pdfDownload = await page.request.get(`${baseUrl}${pdfHref}`);
 		expect(pdfDownload.status()).toBe(200);
 		expect(pdfDownload.headers()["content-disposition"]).toContain("attachment");
 		expect(sha256(await pdfDownload.body())).toBe(pdfSha);
 
-		const largeHref = await page.locator("a", { hasText: "dataset-large.bin" }).first().getAttribute("href");
+		const largeHref = await page.getByRole("link", { name: "Download dataset-large.bin" }).first().getAttribute("href");
 		expect(largeHref).toBeTruthy();
 		const conversationUrl = page.url();
 

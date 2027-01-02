@@ -228,6 +228,14 @@ export const CURRENT_HTTP_READ_ROUTE_VARIANTS = [
 		},
 	},
 	{
+		path: "/sessions/session_app_server/attachments",
+		allowedMethods: ["GET"],
+		expectedRoute: "session_attachments",
+		expectedParams: {
+			sessionId: "session_app_server",
+		},
+	},
+	{
 		path: "/sessions/session_app_server/operations/operation_1/shell-output",
 		allowedMethods: ["GET"],
 		expectedRoute: "shell_live_output_snapshot",
@@ -1038,6 +1046,7 @@ export function createRecordingReadFacades(
 		getFlowRunPageRoute: recordReadRoute(calls, "flow_run_page"),
 		getOperationDetailRoute: recordReadRoute(calls, "operation_detail"),
 		getArtifactDetailRoute: recordReadRoute(calls, "artifact_detail"),
+		getSessionAttachmentListRoute: recordReadRoute(calls, "session_attachments"),
 		getCommandDetailRoute: recordReadRoute(calls, "command_detail"),
 		getShellLiveOutputSnapshotRoute: recordReadRoute(
 			calls,
@@ -1106,6 +1115,7 @@ export function createMissingReadFacades(
 		getFlowRunPageRoute: recordMissingReadRoute(calls, "flow_run_page"),
 		getOperationDetailRoute: recordMissingReadRoute(calls, "operation_detail"),
 		getArtifactDetailRoute: recordMissingReadRoute(calls, "artifact_detail"),
+		getSessionAttachmentListRoute: recordMissingReadRoute(calls, "session_attachments"),
 		getCommandDetailRoute: recordMissingReadRoute(calls, "command_detail"),
 		getShellLiveOutputSnapshotRoute: recordMissingReadRoute(
 			calls,

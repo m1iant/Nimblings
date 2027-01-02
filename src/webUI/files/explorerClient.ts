@@ -1,8 +1,51 @@
+import type { MediaPreviewKind } from "../../core";
 import { AUTH_REQUIRED_EVENT } from "../components/authGate";
 
 const base = "/workspace/explorer";
 export const explorerHeaders = { "X-Nimblings-Explorer": "1" };
 export const explorerFileUrl = (path: string) => `${base}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+export type ExplorerMediaToken = {
+	token: string;
+	url: string;
+	kind: MediaPreviewKind;
+	mime: string;
+	size_bytes: number;
+	version: string;
+	expires_at: string;
+};
+
+export type ExplorerMediaTokenResult =
+	| { ok: true; data: ExplorerMediaToken }
+	| { ok: false; status: number; code?: string; message: string; size_bytes?: number; version?: string };
+
+export async function requestExplorerMediaToken(
+	path: string,
+	signal?: AbortSignal,
+): Promise<ExplorerMediaTokenResult> {
+	const response = await fetch(`${base}/media-token`, {
+		method: "POST",
+		signal,
+		headers: { ...explorerHeaders, "Content-Type": "application/json" },
+		body: JSON.stringify({ path }),
+	});
+	notifyAuthRequiredIfUnauthorized(response.status);
+	const data = (await response.json().catch(() => null)) as
+		| (ExplorerMediaToken & { code?: string; message?: string })
+		| { code?: string; message?: string; size_bytes?: number; version?: string }
+		| null;
+	if (!response.ok || !data || !("url" in data) || typeof data.url !== "string") {
+		return {
+			ok: false,
+			status: response.status,
+			code: data && "code" in data ? data.code : undefined,
+			message: (data && "message" in data && data.message) || `Request failed (HTTP ${response.status}).`,
+			size_bytes: data && "size_bytes" in data && typeof data.size_bytes === "number" ? data.size_bytes : undefined,
+			version: data && "version" in data && typeof data.version === "string" ? data.version : undefined,
+		};
+	}
+	return { ok: true, data };
+}
 
 export function notifyAuthRequiredIfUnauthorized(status: number): void {
 	if (status === 401 && typeof window !== "undefined") {
@@ -65,12 +108,17 @@ export function chatSession() {
 	return new URLSearchParams(globalThis.location?.search).get("session");
 }
 
-export function fileHref(path?: string, line?: number) {
+export function fileHref(
+	path?: string,
+	line?: number,
+	options?: { fullscreen?: boolean; session?: string },
+) {
 	const query = new URLSearchParams({ files: "1" });
 	if (path !== undefined) query.set("file", path);
 	if (line) query.set("line", String(line));
-	const session = chatSession();
+	const session = options?.session ?? chatSession();
 	if (session) query.set("session", session);
+	if (options?.fullscreen) query.set("fullscreen", "1");
 	return `/ui?${query}`;
 }
 

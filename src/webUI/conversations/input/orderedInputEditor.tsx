@@ -6,7 +6,7 @@ import {
 } from "react";
 import { droppedSources, selectedFolders, type Selection } from "../../files/folderSelection";
 import { folderUploadSource, type UploadSource } from "../../files/folderUploadSource";
-import { DraftFileCard, EditorNotices, ProjectUpload } from "./attachmentControls";
+import { DraftFileCard, EditorNotices } from "./attachmentControls";
 import { discardInterruptedUploads } from "./uploadRecovery";
 import { releaseDraftFile } from "./conversationInputFileClient";
 import { createPortal } from "react-dom";
@@ -832,15 +832,6 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 					</span>
 				) : null}
 			</div>}
-			{allowAttachments && props.acceptPageDrop && <ProjectUpload key={props.sessionId} draftId={() => latest.current.id} insert={path => {
-				const draft = latest.current;
-				const slot = draft.parts.find(p => p.type === "text" && p.id === cursor.current?.partId) ?? draft.parts.at(-1);
-				if (slot?.type !== "text") return;
-				const at = cursor.current?.partId === slot.id ? cursor.current.start : slot.text.length;
-				const insertion = (at ? " " : "") + path + " ";
-				emit(updateDraftText(draft, slot.id, slot.text.slice(0, at) + insertion + slot.text.slice(at)));
-				setFocusTarget({ partId: slot.id, offset: at + insertion.length });
-			}} />}
 			{allowAttachments && <EditorNotices draft={props.value} showSweep={!!props.acceptPageDrop}/>}
 			{selectionError || summary.error ? (
 				<div className="ordered-input-error" role="alert">

@@ -8,6 +8,10 @@ export {
 } from "./operations/artifactPages";
 export type * from "./operations/artifactRouteContracts";
 export {
+	getSessionAttachmentListRoute,
+} from "./operations/sessionAttachmentPages";
+export type * from "./operations/sessionAttachmentContracts";
+export {
 	getCommandDetailRoute,
 	readCommandDetail,
 } from "./runtime/commandPages";

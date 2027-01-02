@@ -128,6 +128,11 @@ export const APP_SERVER_HTTP_READ_ROUTE_CATALOG = [
 		`${sampleSession()}/artifacts/artifact_1`,
 	),
 	readRoute(
+		"session_attachments",
+		["sessions", param("sessionId"), "attachments"],
+		`${sampleSession()}/attachments`,
+	),
+	readRoute(
 		"command_detail",
 		["sessions", param("sessionId"), "commands", param("commandId")],
 		`${sampleSession()}/commands/command_1?snapshot_event_seq=19`,

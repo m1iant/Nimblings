@@ -577,7 +577,26 @@ const binaryHandlers = {
 			writeJsonNodeResponse(response, appHttpRouteNotFoundResponse({ scope: "read", method: parsed.method, path: parsed.path }));
 			return;
 		}
-		await writeArtifactContentResponse(request, response, context, params.artifactId, strictOptionalIntegerQuery(parsed.query, "snapshot_event_seq"));
+		const inlineValues = parsed.query.getAll("inline");
+		if (inlineValues.length > 1 || (inlineValues.length === 1 && inlineValues[0] !== "1")) {
+			writeJsonNodeResponse(
+				response,
+				jsonResponse(400, {
+					status: "invalid_request",
+					code: "artifact_inline_query_invalid",
+					message: "Query parameter inline must be 1 when provided.",
+				}),
+			);
+			return;
+		}
+		await writeArtifactContentResponse(
+			request,
+			response,
+			context,
+			params.artifactId,
+			strictOptionalIntegerQuery(parsed.query, "snapshot_event_seq"),
+			inlineValues.length === 1,
+		);
 	},
 	input_image_upload: async (context, params, { request, response }) => {
 		writeJsonNodeResponse(response, await postInputImageUpload(context, params.sessionId, request, {
@@ -610,14 +629,26 @@ async function writeArtifactContentResponse(
 	context: AppServerContext,
 	artifactId: string,
 	snapshotEventSeq?: number,
+	inline = false,
 ): Promise<void> {
 	const abort = new AbortController();
 	const disconnect = () => abort.abort();
 	response.once?.("close", disconnect);
 	let prepared: Awaited<ReturnType<typeof prepareArtifactContentResponseAsync>>;
+	const effectiveRangeHeader =
+		inline && (request.method === "HEAD" || request.headers["if-range"] !== undefined)
+			? undefined
+			: headerValue(request.headers.range);
 	try {
-		prepared = await prepareArtifactContentResponseAsync(context, artifactId, headerValue(request.headers.range),
-			snapshotEventSeq, request.method === "HEAD", abort.signal);
+		prepared = await prepareArtifactContentResponseAsync(
+			context,
+			artifactId,
+			effectiveRangeHeader,
+			snapshotEventSeq,
+			request.method === "HEAD",
+			abort.signal,
+			inline,
+		);
 	} catch (error) {
 		if (abort.signal.aborted) return;
 		throw error;
@@ -645,8 +676,8 @@ async function writeArtifactContentResponse(
 		const stream = createReadStream("", {
 			fd: prepared.file_descriptor,
 			autoClose: true,
-			start: 0,
-			end: Number(prepared.headers["content-length"]) - 1,
+			start: prepared.start,
+			end: prepared.end,
 		});
 		ownedDescriptor = undefined;
 		await pipeline(stream, response);

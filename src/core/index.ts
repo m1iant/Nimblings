@@ -49,6 +49,7 @@ export * from "./contracts/guardExpression";
 
 // not moved this round: kept by the async packages, or due to move to another package
 export * from "./contracts/attachment";
+export * from "./contracts/mediaPreviewTypes";
 export * from "./contracts/conversationInput";
 export * from "./contracts/restartReportInput";
 export * from "./contracts/queueManagement";

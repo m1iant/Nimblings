@@ -15,23 +15,35 @@ import {
 } from "../../../../../webUI/components/workspaceFileViewer";
 
 describe("hybrid workspace file links and viewer", () => {
-	it("routes browser-native formats to /workspace/files and text/code/line refs to /ui?file=", () => {
-		expect(shouldOpenWorkspaceFileNatively("sample-project/assets/diagram-1.svg")).toBe(true);
+	it("routes chat file URLs to Files location (/ui?files=1&file=...) and fullscreen formats with &fullscreen=1", () => {
 		expect(shouldOpenWorkspaceFileNatively("report/index.html")).toBe(true);
 		expect(shouldOpenWorkspaceFileNatively("docs/brochure.pdf")).toBe(true);
-		expect(shouldOpenWorkspaceFileNatively("media/clip.mp4")).toBe(true);
-		expect(shouldOpenWorkspaceFileNatively("sample-project/assets/diagram-1.svg", 12)).toBe(false);
+		expect(shouldOpenWorkspaceFileNatively("sample-project/assets/diagram-1.svg")).toBe(false);
+		expect(shouldOpenWorkspaceFileNatively("media/clip.mp4")).toBe(false);
+		expect(shouldOpenWorkspaceFileNatively("report/index.html", 12)).toBe(false);
 		expect(shouldOpenWorkspaceFileNatively("docs/brief.md")).toBe(false);
 		expect(shouldOpenWorkspaceFileNatively("data/results.json")).toBe(false);
 		expect(shouldOpenWorkspaceFileNatively("src/foo.ts")).toBe(false);
 
 		expect(workspaceFileHref("sample-project/assets/diagram-1.svg")).toBe(
-			"/workspace/files/sample-project/assets/diagram-1.svg",
+			"/ui?files=1&file=sample-project%2Fassets%2Fdiagram-1.svg",
+		);
+		expect(workspaceFileHref("media/clip.mp4")).toBe(
+			"/ui?files=1&file=media%2Fclip.mp4",
+		);
+		expect(workspaceFileHref("report/index.html")).toBe(
+			"/ui?files=1&file=report%2Findex.html&fullscreen=1",
+		);
+		expect(workspaceFileHref("docs/brochure.pdf")).toBe(
+			"/ui?files=1&file=docs%2Fbrochure.pdf&fullscreen=1",
+		);
+		expect(workspaceFileHref("report/index.html", undefined, { explorer: true })).toBe(
+			"/ui?files=1&file=report%2Findex.html",
 		);
 		expect(workspaceFileHref("sample-project/assets/diagram-1.svg", 12)).toBe(
-			"/ui?file=sample-project%2Fassets%2Fdiagram-1.svg&line=12",
+			"/ui?files=1&file=sample-project%2Fassets%2Fdiagram-1.svg&line=12",
 		);
-		expect(workspaceFileHref("src/foo.ts", 13)).toBe("/ui?file=src%2Ffoo.ts&line=13");
+		expect(workspaceFileHref("src/foo.ts", 13)).toBe("/ui?files=1&file=src%2Ffoo.ts&line=13");
 
 		expect(isBareWorkspaceFileReference(".nimblings/work/case-1/brief.md")).toBe(false);
 		expect(isBareWorkspaceFileReference("nested/.NIMBLINGS/project.json")).toBe(false);
@@ -40,20 +52,21 @@ describe("hybrid workspace file links and viewer", () => {
 		expect(isBareWorkspaceFileReference(".nimblings/sessions/session_1.sqlite")).toBe(false);
 	});
 
-	it("renders Captain table Markdown links with hybrid routing and preserves hover titles", () => {
+	it("renders Captain table Markdown links pointing to Files location with hover titles", () => {
 		const html = renderToStaticMarkup(
 			createElement(MessageContent, {
 				text: [
-					"| Plan | Diagram | Notes | Source |",
-					"|---|---|---|---|",
-					"| ① | [View diagram 1](sample-project/assets/diagram-1.svg) | [Brief](reports/brief.md) | [Function](src/foo.ts#L13) |",
+					"| Plan | Diagram | Report | Notes | Source |",
+					"|---|---|---|---|---|",
+					"| ① | [View diagram 1](sample-project/assets/diagram-1.svg) | [Report](reports/demo.html) | [Brief](reports/brief.md) | [Function](src/foo.ts#L13) |",
 				].join("\n"),
 			}),
 		);
-		expect(html).toContain('href="/workspace/files/sample-project/assets/diagram-1.svg"');
+		expect(html).toContain('href="/ui?files=1&amp;file=sample-project%2Fassets%2Fdiagram-1.svg"');
 		expect(html).toContain('title="sample-project/assets/diagram-1.svg"');
-		expect(html).toContain('href="/ui?file=reports%2Fbrief.md"');
-		expect(html).toContain('href="/ui?file=src%2Ffoo.ts&amp;line=13"');
+		expect(html).toContain('href="/ui?files=1&amp;file=reports%2Fdemo.html&amp;fullscreen=1"');
+		expect(html).toContain('href="/ui?files=1&amp;file=reports%2Fbrief.md"');
+		expect(html).toContain('href="/ui?files=1&amp;file=src%2Ffoo.ts&amp;line=13"');
 		expect(html).toContain('title="src/foo.ts#L13"');
 		expect(html).not.toContain("[blocked]");
 	});
@@ -73,7 +86,7 @@ describe("hybrid workspace file links and viewer", () => {
 				baseDir: "examples/case-1",
 			}),
 		);
-		expect(html).toContain('href="/workspace/files/examples/diagram-1.svg"');
+		expect(html).toContain('href="/ui?files=1&amp;file=examples%2Fdiagram-1.svg"');
 		expect(html).toContain('src="/workspace/files/examples/case-1/chart.png"');
 	});
 

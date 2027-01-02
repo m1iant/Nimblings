@@ -17,8 +17,8 @@ type TreeProps = {
 	onSelectPath?(path: string, shift: boolean): void;
 	onBatch?(action: string): void;
 	open?: boolean;
-	reveal?: { path: string; token: number };
-	onRevealed?(): void;
+	reveal?: { path: string; token: number; focus?: boolean };
+	onRevealed?(token?: number): void;
 	onRevealFailed?(path: string): void;
 	clipboard?: ClipboardEntry | null;
 	onAction?(action: string, entry?: Entry, directory?: string): void;
@@ -411,10 +411,10 @@ function Directory(props: TreeProps & { path: string; hover?: string }) {
 		}
 		const node = row.current;
 		if (node) {
-			node.focus({ preventScroll: true });
+			if (reveal.focus !== false) node.focus({ preventScroll: true });
 			node.scrollIntoView({ block: "center", behavior: "auto" });
 			node.dataset.revealed = "true";
-			onRevealed?.();
+			onRevealed?.(reveal.token);
 			return;
 		}
 		if (busy || error || !listing || prefix) return;
@@ -424,7 +424,7 @@ function Directory(props: TreeProps & { path: string; hover?: string }) {
 			void load(listing.next_cursor);
 		} else {
 			if (listing.next_cursor) onRevealFailed?.(reveal.path);
-			onRevealed?.();
+			onRevealed?.(reveal.token);
 		}
 	}, [reveal, onRevealed, onRevealFailed, path, prefix, listing, busy, error, load]);
 

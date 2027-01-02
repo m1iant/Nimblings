@@ -10,7 +10,6 @@ import {
 	releaseDraftFile,
 	stagedFileSchema,
 	uploadConversationFile,
-	uploadProjectFile,
 } from "../../../../../webUI/conversations/input/conversationInputFileClient";
 import { uploadConversationImage } from "../../../../../webUI/conversations/input/conversationInputImageClient";
 
@@ -76,18 +75,6 @@ it("stages zero bytes without PATCH", async () => {
 	vi.stubGlobal("fetch", fetch);
 	await uploadConversationFile({ sessionId: "s", file: new File([], file.name) });
 	expect(fetch).toHaveBeenCalledTimes(2);
-});
-
-it("uses only Explorer create mode and returns its project-relative path", async () => {
-	const fetch = vi
-		.fn()
-		.mockResolvedValueOnce(Response.json({ upload_id: "u", offset: 0, chunk_size: 10 }))
-		.mockResolvedValueOnce(Response.json({ offset: 6 }))
-		.mockResolvedValueOnce(Response.json({ path: "trip/résumé.pdf" }));
-	vi.stubGlobal("fetch", fetch);
-	expect((await uploadProjectFile({ parent: "trip", file })).path).toBe("trip/résumé.pdf");
-	expect(fetch.mock.calls.every((c) => c[0].startsWith("/workspace/explorer/uploads"))).toBe(true);
-	expect(JSON.parse(fetch.mock.calls[2]![1].body)).toEqual({ mode: "create" });
 });
 
 it("releases completed draft files using the session-bound token", async () => {
@@ -233,63 +220,6 @@ it("computes compatible chained prefixes on HTTP and samples bounded slices", as
 	expect(await sampleFileFingerprint(big, signal)).toBe(hash);
 });
 
-function projectConflict() {
-	const fetch = vi
-		.fn()
-		.mockResolvedValueOnce(Response.json({ upload_id: "u", offset: 0, chunk_size: 10 }))
-		.mockResolvedValueOnce(Response.json({ offset: 6 }))
-		.mockResolvedValueOnce(
-			Response.json({ code: "already_exists", target_kind: "file", target_version: "v1" }, { status: 409 }),
-		);
-	vi.stubGlobal("fetch", fetch);
-	return fetch;
-}
-
-it.each(["v2", null])("reconfirms changed version or retries create on disappearance (%s)", async (version) => {
-	const fetch = projectConflict()
-		.mockResolvedValueOnce(Response.json({ code: "target_changed", target_version: version }, { status: 409 }))
-		.mockResolvedValueOnce(Response.json({ path: "ok" }));
-	await uploadProjectFile({
-		file,
-		parent: "",
-		onConflict: async (info) => ({ mode: "replace", expected_target_version: info.version! }),
-	});
-	expect(fetch.mock.calls.slice(2).map((c) => JSON.parse(c[1].body))).toEqual([
-		{ mode: "create" },
-		{ mode: "replace", expected_target_version: "v1" },
-		version ? { mode: "replace", expected_target_version: version } : { mode: "create" },
-	]);
-});
-it("keeps the project upload pending until auto-rename", async () => {
-	const fetch = projectConflict().mockResolvedValueOnce(Response.json({ path: "new" }));
-	await uploadProjectFile({
-		file,
-		parent: "",
-		onConflict: async () => {
-			expect(fetch).toHaveBeenCalledTimes(3);
-			return { mode: "auto-rename" };
-		},
-	});
-	expect(JSON.parse(fetch.mock.calls[3]![1].body)).toEqual({ mode: "auto-rename" });
-});
-it("releases the project upload on abort while waiting for a decision", async () => {
-	const fetch = projectConflict().mockResolvedValueOnce(Response.json({}));
-	const controller = new AbortController();
-	await expect(
-		uploadProjectFile({
-			file,
-			parent: "",
-			signal: controller.signal,
-			onConflict: () => {
-				controller.abort();
-				return new Promise(() => {});
-			},
-		}),
-	).rejects.toMatchObject({ name: "AbortError" });
-	expect(fetch.mock.calls[3]![1].method).toBe("DELETE");
-	expect(fetch.mock.calls[3]![1].signal.aborted).toBe(false);
-});
-
 it("does not trust unrelated conflicts or unverified forward jumps", async () => {
 	for (const code of ["input_upload_complete", "input_upload_offset_mismatch"]) {
 		const fetch = vi
@@ -302,13 +232,6 @@ it("does not trust unrelated conflicts or unverified forward jumps", async () =>
 		await expect(send()).rejects.toThrow(code === "input_upload_complete" ? code : "Cannot verify upload offset");
 		expect(fetch).toHaveBeenCalledTimes(code === "input_upload_complete" ? 2 : 4);
 	}
-});
-it("explicit project cancellation cleans up without replacing", async () => {
-	const fetch = projectConflict().mockResolvedValueOnce(Response.json({}));
-	await expect(uploadProjectFile({ file, parent: "", onConflict: async () => "cancel" })).rejects.toMatchObject({
-		name: "AbortError",
-	});
-	expect(fetch.mock.calls[3]![1].method).toBe("DELETE");
 });
 
 it("discards interrupted uploads but leaves claimed uploads alone", async () => {
@@ -329,40 +252,22 @@ it("discards interrupted uploads but leaves claimed uploads alone", async () => 
 	expect(records.size).toBe(0);
 });
 
-it("streams project folders under the original name and never deletes after ambiguous completion", async () => {
-	const { folderUploadSource } = await import("../../../../../webUI/files/folderUploadSource");
-	const folder = folderUploadSource({ name:"project.v2", kind:"directory", skippedCount:0, entries:[{ path:"project.v2/" }] });
-	const fetch = vi.fn()
-		.mockResolvedValueOnce(Response.json({ upload_id:"u", kind:"folder-zip", offset:0, chunk_size:4194304 }))
-		.mockResolvedValueOnce(Response.json({offset:folder.size}))
-		.mockRejectedValueOnce(new TypeError("offline"))
-		.mockRejectedValueOnce(new TypeError("offline"));
+it.each(["offline","timeout","502","conflict"])("resumes the second attachment PATCH after %s without DELETE",async failure=>{
+	const {UploadTimeoutError} = await import("../../../../../webUI/files/uploadClient");
+	const fetch = vi.fn().mockResolvedValueOnce(init())
+		.mockResolvedValueOnce(Response.json({offset:3}));
+	if (failure==="502") fetch.mockResolvedValueOnce(new Response("gateway error",{status:502}));
+	else if (failure==="conflict") fetch.mockResolvedValueOnce(Response.json({code:"input_upload_offset_mismatch",offset:4},{status:409}));
+	else fetch.mockRejectedValueOnce(failure==="offline"?new TypeError("offline"):new UploadTimeoutError());
+	const at=failure==="conflict"?4:3;
+	const digest=at===3?prefix:sha(Buffer.concat([prefix,Buffer.from("d")]));
+	fetch.mockResolvedValueOnce(new Response(null,{headers:{"upload-offset":String(at),"upload-length":"6","upload-state":"uploading","upload-digest":digest.toString("hex")}}))
+		.mockResolvedValueOnce(Response.json({offset:6})).mockResolvedValueOnce(Response.json(staged));
 	vi.stubGlobal("fetch",fetch);
-	await expect(uploadProjectFile({file:folder,parent:"docs"})).rejects.toThrow("offline");
-	expect(JSON.parse(fetch.mock.calls[0]![1].body)).toMatchObject({ parent:"docs", name:"project.v2", kind:"folder-zip", archive_version:1 });
-	expect(fetch.mock.calls.map(call => call[1].method)).toEqual(["POST","PATCH","POST","HEAD"]);
+	const result=await uploadConversationFile({file,sessionId:"s"});
+	expect(result).toEqual(staged);
+	expect(fetch.mock.calls.map(([,r])=>r.method)).toEqual(["POST","PATCH","PATCH","HEAD","PATCH","POST"]);
+	expect(fetch.mock.calls[3]![0]).toMatch(/\?digest=1$/);
+	expect(fetch.mock.calls[4]![1].headers["Upload-Offset"]).toBe(String(at));
+	expect(await fetch.mock.calls[4]![1].body.text()).toBe("abcdef".slice(at));
 });
-
-for (const channel of ["attachment","project"]) {
-	it.each(["offline","timeout","502","conflict"])("resumes the second "+channel+" PATCH after %s without DELETE",async failure=>{
-		const {UploadTimeoutError} = await import("../../../../../webUI/files/uploadClient");
-		const project = channel==="project";
-		const fetch = vi.fn().mockResolvedValueOnce(project
-			? Response.json({upload_id:"u",offset:0,chunk_size:3}) : init())
-			.mockResolvedValueOnce(Response.json({offset:3}));
-		if (failure==="502") fetch.mockResolvedValueOnce(new Response("gateway error",{status:502}));
-		else if (failure==="conflict") fetch.mockResolvedValueOnce(Response.json({code:project?"offset_mismatch":"input_upload_offset_mismatch",offset:4},{status:409}));
-		else fetch.mockRejectedValueOnce(failure==="offline"?new TypeError("offline"):new UploadTimeoutError());
-		const at=failure==="conflict"?4:3;
-		const digest=at===3?prefix:sha(Buffer.concat([prefix,Buffer.from("d")]));
-		fetch.mockResolvedValueOnce(new Response(null,{headers:{"upload-offset":String(at),"upload-length":"6","upload-state":"uploading","upload-digest":digest.toString("hex")}}))
-			.mockResolvedValueOnce(Response.json({offset:6})).mockResolvedValueOnce(Response.json(project?{path:"sent"}:staged));
-		vi.stubGlobal("fetch",fetch);
-		const result=project?await uploadProjectFile({file,parent:""}):await uploadConversationFile({file,sessionId:"s"});
-		expect(result).toEqual(project?{path:"sent"}:staged);
-		expect(fetch.mock.calls.map(([,r])=>r.method)).toEqual(["POST","PATCH","PATCH","HEAD","PATCH","POST"]);
-		expect(fetch.mock.calls[3]![0]).toMatch(/\?digest=1$/);
-		expect(fetch.mock.calls[4]![1].headers["Upload-Offset"]).toBe(String(at));
-		expect(await fetch.mock.calls[4]![1].body.text()).toBe("abcdef".slice(at));
-	});
-}

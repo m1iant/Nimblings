@@ -458,3 +458,132 @@ it("verifies full downloads after the transaction and hands off the same descrip
 		await expect(abort).rejects.toMatchObject({name:"AbortError"});
 	} finally { closeSync(valid.file_descriptor); }
 });
+
+it("streams file-backed passive media artifacts with ?inline=1 outside the SQLite transaction and enforces strict MIME/magic checks", async () => {
+	const db = await openTempSessionDb();
+	const webmBytes = Buffer.concat([
+		Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x84]),
+		Buffer.from("webm"),
+		Buffer.alloc(1_500_000, 0x37),
+	]);
+	const { artifact_id: videoId } = publishTestArtifact(db, {
+		artifact_kind: "user_input_file",
+		mime: "video/webm",
+		bytes: webmBytes,
+		storage_preference: "file",
+	});
+	const pending = prepareArtifactContentResponseAsync(
+		context(db),
+		videoId,
+		"bytes=1000-2000",
+		undefined,
+		false,
+		undefined,
+		true,
+	);
+	expect(Reflect.get(db.sqlite, "inTransaction")).toBe(false);
+	const rangeResult = await pending;
+	if (rangeResult.kind !== "file") throw new Error(JSON.stringify(rangeResult));
+	try {
+		expect(rangeResult.status_code).toBe(206);
+		expect(rangeResult.start).toBe(1000);
+		expect(rangeResult.end).toBe(2000);
+		expect(rangeResult.headers["content-type"]).toBe("video/webm");
+		expect(rangeResult.headers["content-disposition"]).toContain("inline;");
+		expect(rangeResult.headers["content-range"]).toBe(`bytes 1000-2000/${webmBytes.length}`);
+		expect(rangeResult.headers["content-security-policy"]).toContain("sandbox");
+	} finally {
+		closeSync(rangeResult.file_descriptor);
+	}
+
+	// HEAD with Range ignores Range per RFC 9110 and returns 200 without leaking an open fd
+	const headRes = await prepareArtifactContentResponseAsync(
+		context(db),
+		videoId,
+		"bytes=1000-2000",
+		undefined,
+		true,
+		undefined,
+		true,
+	);
+	expect(headRes.kind).toBe("inline");
+	if (headRes.kind === "inline") {
+		expect(headRes.status_code).toBe(200);
+		expect(headRes.headers["content-type"]).toBe("video/webm");
+		expect(headRes.headers["content-length"]).toBe(String(webmBytes.length));
+		expect(headRes.bytes.byteLength).toBe(0);
+	}
+
+	// Unknown range unit is ignored per RFC 9110 and serves full 200 with SHA-256 verification
+	const unknownUnitRes = await prepareArtifactContentResponseAsync(
+		context(db),
+		videoId,
+		"items=0-10",
+		undefined,
+		false,
+		undefined,
+		true,
+	);
+	if (unknownUnitRes.kind !== "file") throw new Error(JSON.stringify(unknownUnitRes));
+	try {
+		expect(unknownUnitRes.status_code).toBe(200);
+		expect(unknownUnitRes.start).toBe(0);
+		expect(unknownUnitRes.end).toBe(webmBytes.length - 1);
+	} finally {
+		closeSync(unknownUnitRes.file_descriptor);
+	}
+
+	// Corrupting a published file-backed Artifact (same size, still valid WebM header) must fail
+	// SHA-256 integrity on BOTH ordinary full GET and ?inline=1 full GET!
+	const stored = db.sqlite.prepare("SELECT storage_path FROM artifacts WHERE artifact_id = ?").get(videoId) as { storage_path: string };
+	const tampered = Buffer.from(webmBytes);
+	tampered[tampered.length - 1] ^= 0xff;
+	writeFileSync(stored.storage_path, tampered);
+	const tamperedOrdinary = await prepareArtifactContentResponseAsync(context(db), videoId, undefined, undefined, false, undefined, false);
+	expect(tamperedOrdinary).toMatchObject({ kind: "json", response: { statusCode: 500 } });
+	const tamperedInline = await prepareArtifactContentResponseAsync(context(db), videoId, undefined, undefined, false, undefined, true);
+	expect(tamperedInline).toMatchObject({ kind: "json", response: { statusCode: 500 } });
+
+	// PDF inline uses non-sandbox CSP
+	const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+	const { artifact_id: pdfId } = publishTestArtifact(db, {
+		artifact_kind: "user_input_file",
+		mime: "application/pdf",
+		bytes: pdfBytes,
+		storage_preference: "inline",
+	});
+	const pdfRes = await prepareArtifactContentResponseAsync(
+		context(db),
+		pdfId,
+		undefined,
+		undefined,
+		false,
+		undefined,
+		true,
+	);
+	expect(pdfRes.kind).toBe("inline");
+	if (pdfRes.kind === "inline") {
+		expect(pdfRes.status_code).toBe(200);
+		expect(pdfRes.headers["content-type"]).toBe("application/pdf");
+		expect(pdfRes.headers["content-security-policy"]).toBe("frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+	}
+
+	// Spoofed PDF bytes and HTML are rejected with 415
+	const { artifact_id: spoofId } = publishTestArtifact(db, {
+		artifact_kind: "user_input_file",
+		mime: "application/pdf",
+		bytes: Buffer.from("<html><script>alert(1)</script></html>"),
+		storage_preference: "inline",
+	});
+	const spoofRes = await prepareArtifactContentResponseAsync(context(db), spoofId, undefined, undefined, false, undefined, true);
+	expect(spoofRes).toMatchObject({ kind: "json", response: { statusCode: 415 } });
+
+	const { artifact_id: htmlId } = publishTestArtifact(db, {
+		artifact_kind: "user_input_file",
+		mime: "text/html",
+		bytes: Buffer.from("<!doctype html><h1>hi</h1>"),
+		storage_preference: "inline",
+	});
+	const htmlRes = await prepareArtifactContentResponseAsync(context(db), htmlId, undefined, undefined, false, undefined, true);
+	expect(htmlRes).toMatchObject({ kind: "json", response: { statusCode: 415 } });
+});

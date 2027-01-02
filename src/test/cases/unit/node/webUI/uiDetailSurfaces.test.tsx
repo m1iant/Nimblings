@@ -391,7 +391,7 @@ describe("Web detail surfaces", () => {
 		},
 	);
 
-	it.each([false, true])("renders local line references as clickable viewer links without blocked labels (streaming=%s)", (streaming) => {
+	it.each([false, true])("renders local line references as clickable Files links without blocked labels (streaming=%s)", (streaming) => {
 		const html = renderToStaticMarkup(createElement(MessageContent, {
 			text: "[docs/current/industry_rework/README.md#L13](docs/current/industry_rework/README.md#L13) and [Design](docs/guides/jokes.md#L1)",
 			streaming,
@@ -399,14 +399,12 @@ describe("Web detail surfaces", () => {
 		expect(html).toContain("docs/current/industry_rework/README.md#L13");
 		expect(html).toContain("Design");
 		expect(html).not.toContain("[blocked]");
-		expect(html).toContain('href="/ui?file=docs%2Fcurrent%2Findustry_rework%2FREADME.md&amp;line=13"');
-		expect(html).toContain('href="/ui?file=docs%2Fguides%2Fjokes.md&amp;line=1"');
-		expect(html).toContain('target="_blank"');
-		expect(html).toContain('rel="noopener noreferrer"');
+		expect(html).toContain('href="/ui?files=1&amp;file=docs%2Fcurrent%2Findustry_rework%2FREADME.md&amp;line=13"');
+		expect(html).toContain('href="/ui?files=1&amp;file=docs%2Fguides%2Fjokes.md&amp;line=1"');
 		expect(html.match(/data-streamdown="link"/g)).toHaveLength(2);
 	});
 
-	it("routes safe nested Workspace files via hybrid browser-native and viewer links without false blocked labels", () => {
+	it("routes safe nested Workspace files to Files tree location while keeping external links in new tabs", () => {
 		const html = renderToStaticMarkup(
 			createElement(MessageContent, {
 				text: "[nested label](docs/foo.md), [diagram](sample-project/assets/diagram-1.svg) and [jokes.md](jokes.md) remain readable. The job was blocked earlier. [Docs](https://example.com/docs)",
@@ -417,9 +415,9 @@ describe("Web detail surfaces", () => {
 		expect(html).toContain("jokes.md");
 		expect(html).not.toContain("jokes.md [blocked]");
 		expect(html).toContain("The job was blocked earlier.");
-		expect(html).toContain('href="/ui?file=docs%2Ffoo.md"');
-		expect(html).toContain('href="/workspace/files/sample-project/assets/diagram-1.svg"');
-		expect(html).toContain('href="/ui?file=jokes.md"');
+		expect(html).toContain('href="/ui?files=1&amp;file=docs%2Ffoo.md"');
+		expect(html).toContain('href="/ui?files=1&amp;file=sample-project%2Fassets%2Fdiagram-1.svg"');
+		expect(html).toContain('href="/ui?files=1&amp;file=jokes.md"');
 		expect(html).toContain(">Docs</a>");
 		expect(html).toContain('href="https://example.com/docs"');
 		expect(html).toContain('target="_blank"');

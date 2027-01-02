@@ -4,14 +4,8 @@ import { randomUuid } from "../../data/randomUuid";
 import { claimUpload } from "../../files/uploadOwnership";
 import { recoverySlot } from "./uploadRecovery";
 import type { UploadSource } from "../../files/folderUploadSource";
-import { type OutsideUpload, filePrefixDigest, scheduleUpload, transferChunks, transferProjectChunks } from "../../files/chunkedUploadTransfer";
-import {
-	type Decision,
-	UploadError,
-	cancelUpload,
-	completeUpload,
-	initUpload,
-} from "../../files/uploadClient";
+import { type OutsideUpload, filePrefixDigest, scheduleUpload, transferChunks } from "../../files/chunkedUploadTransfer";
+import { UploadError } from "../../files/uploadClient";
 import { idSchema } from "./conversationInputTransport";
 
 export const stagedFileSchema = z.object({
@@ -182,78 +176,4 @@ async function sendFile(
 		}
 	}
 	throw new Error("Cannot resume this file. Select it again.");
-}
-
-
-export type ProjectConflict = { folder?: boolean; filename: string; kind?: string; version?: string | null; changed: boolean };
-export type ConflictHandler = (conflict: ProjectConflict, signal: AbortSignal) => Promise<Decision | "cancel">;
-function awaitDecision(handler: ConflictHandler, conflict: ProjectConflict, signal: AbortSignal) {
-	signal.throwIfAborted();
-	return new Promise<Decision | "cancel">((resolve, reject) => {
-		const abort = () => reject(signal.reason);
-		signal.addEventListener("abort", abort, { once: true });
-		Promise.resolve()
-			.then(() => handler(conflict, signal))
-			.then(resolve, reject)
-			.finally(() => signal.removeEventListener("abort", abort));
-	});
-}
-export function uploadProjectFile({
-	file,
-	parent,
-	signal = new AbortController().signal,
-	onProgress,
-	onConflict,
-}: Upload & {
-	parent: string;
-	onConflict?: ConflictHandler;
-}) {
-	return scheduleUpload("project", signal, async outside => {
-		const folder = "rootName" in file;
-		const name = folder ? file.rootName : file.name;
-		const init = await initUpload(parent, name, file.size, randomUuid(), signal, folder ? file : undefined);
-		let publishing = false;
-		if (init.result) return init.result;
-		const id = init.upload_id;
-		try {
-			await transferProjectChunks({
-				id, file, signal, outside,
-				offset: init.offset,
-				chunkSize: init.chunk_size,
-				progress: onProgress,
-			});
-			let decision: Decision = { mode: "create" };
-			for (;;) {
-				signal.throwIfAborted();
-				try {
-					publishing = true;
-					return await completeUpload(id, decision, signal, folder);
-				} catch (error) {
-					if (error instanceof UploadError && error.status < 500 && error.status !== 408) publishing = false;
-					if (!(error instanceof UploadError) || error.status !== 409 || !onConflict) throw error;
-					const { code, target_kind: kind, target_version: version } = error.details;
-					if (code !== "already_exists" && code !== "target_changed") throw error;
-					if (decision.mode === "replace" && code === "target_changed" && version === null && !kind) {
-						decision = { mode: "create" };
-						continue;
-					}
-					const next = await outside(() => awaitDecision(
-						onConflict,
-						{ filename: name, ...(folder && { folder }), kind, version, changed: code === "target_changed" },
-						signal,
-					));
-					if (next === "cancel") throw new DOMException("Cancelled", "AbortError");
-					if (
-						next.mode === "replace" &&
-						(folder || !version || version !== next.expected_target_version || (kind && kind !== "file"))
-					)
-						throw new Error("Invalid replacement target.");
-					decision = next;
-				}
-			}
-		} catch (error) {
-			if (!folder || !publishing) await cancelUpload(id, new AbortController().signal).catch(() => {});
-			throw error;
-		}
-	});
 }

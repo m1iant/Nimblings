@@ -2802,6 +2802,98 @@
       "body": "{\"status\":\"ok\",\"route\":\"artifact_detail\",\"params\":{\"sessionId\":\"session_app_server\",\"artifactId\":\"artifact_1\"}}"
     }
   },
+  "read:session_attachments": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 0,
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"ok\",\"route\":\"session_attachments\",\"params\":{\"sessionId\":\"session_app_server\"}}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"POST\",\"path\":\"/sessions/session_app_server/attachments\",\"allowed_methods\":[\"GET\"],\"message\":\"Method POST is not supported by AppServer read route /sessions/session_app_server/attachments.\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PATCH\",\"path\":\"/sessions/session_app_server/attachments\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PATCH is not supported by AppServer read route /sessions/session_app_server/attachments.\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"DELETE\",\"path\":\"/sessions/session_app_server/attachments\",\"allowed_methods\":[\"GET\"],\"message\":\"Method DELETE is not supported by AppServer read route /sessions/session_app_server/attachments.\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"PUT\",\"path\":\"/sessions/session_app_server/attachments\",\"allowed_methods\":[\"GET\"],\"message\":\"Method PUT is not supported by AppServer read route /sessions/session_app_server/attachments.\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/sessions/session_app_server/attachments",
+      "requestBytes": 2,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"method_not_allowed\",\"code\":\"method_not_allowed\",\"method\":\"OPTIONS\",\"path\":\"/sessions/session_app_server/attachments\",\"allowed_methods\":[\"GET\"],\"message\":\"Method OPTIONS is not supported by AppServer read route /sessions/session_app_server/attachments.\"}"
+    },
+    "wrong-session": {
+      "method": "GET",
+      "path": "/sessions/session_missing/attachments",
+      "requestBytes": 0,
+      "status": 404,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"not_found\",\"session_id\":\"session_missing\"}"
+    },
+    "unknown-query": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/attachments?unknown_field=1",
+      "requestBytes": 0,
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"ok\",\"route\":\"session_attachments\",\"params\":{\"sessionId\":\"session_app_server\"}}"
+    },
+    "trailing-slash": {
+      "method": "GET",
+      "path": "/sessions/session_app_server/attachments/",
+      "requestBytes": 0,
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"ok\",\"route\":\"session_attachments\",\"params\":{\"sessionId\":\"session_app_server\"}}"
+    }
+  },
   "read:command_detail": {
     "method:GET": {
       "method": "GET",

@@ -1,6 +1,6 @@
 import { lazy, Suspense, type MutableRefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { headFileVersion, saveExplorerFile, type FileConflict, type SaveMode } from "./explorerClient";
-import { hasLongLine, loadPreview, textLimit, type Preview } from "./filePreview";
+import { hasLongLine, loadPreview, revokePreviewUrl, textLimit, type Preview } from "./filePreview";
 import { decodeEditableText, encodeEditableText, readDraft, writeDraft, type Draft } from "./textFormat";
 
 const Editor = lazy(() => import("./workspaceCodeEditor"));
@@ -169,7 +169,7 @@ export function useWorkspaceEdit(path: string, enabled: boolean, state: Preview,
 		} else {
 			changed({ code: "target_changed", current_version: latestVersion, disk_size: latest.sizeBytes,
 				disk_content: latest.status === "text" && !latest.truncated ? latest.content : undefined,
-				disk_binary: latest.status === "binary", disk_too_large: size > textLimit });
+				disk_binary: latest.status === "binary" || latest.status === "media", disk_too_large: size > textLimit });
 		}
 	});
 	const onChanged = useEffectEvent(changed);
@@ -197,7 +197,7 @@ export function useWorkspaceEdit(path: string, enabled: boolean, state: Preview,
 			if (!editing) return onReload();
 			try {
 				const latest = await loadPreview(path, true, signal);
-				if (latest.status === "binary" && latest.imageUrl?.startsWith("blob:")) URL.revokeObjectURL(latest.imageUrl);
+				revokePreviewUrl(latest);
 				if (!signal.aborted) receive(latest, head.version, head.size);
 			} catch { /* Retry on next check. */ }
 		}

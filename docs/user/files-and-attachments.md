@@ -40,7 +40,7 @@ archives or binaries.
 |---|---|
 | Show an image to a vision-capable model | Paste, drag or attach the image. It renders inline in the message and is sent to the model with its attachment ID and filename. |
 | Share a log, PDF, CSV or archive for this conversation | Drag or attach the file. It appears as a downloadable file card and stays attached to the Session without cluttering your project folder. |
-| Put a file straight into the project folder | Choose **Upload to project** in the composer, set the target folder, pick files, then click **Insert path** to mention them in your message. No duplicate Session copy is stored. |
+| Put a file or folder straight into the project directory | Open the **Files** tab and drag or upload files/folders into the target directory. No duplicate Session copy is stored. |
 | Have an agent save or process a chat attachment | Ask Captain, a Teammate or a Nimbling to read, export or run commands on it. Agents can read text and image attachments directly, export any attachment into the project, or copy it into temporary turn scratch space for shell and search tools. |
 
 ## Large-file cleanup and resilience
