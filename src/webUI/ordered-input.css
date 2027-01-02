@@ -191,6 +191,98 @@
 	outline: 2px solid currentColor;
 	outline-offset: 2px;
 }
+.ordered-input-dictation-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+.ordered-input-dictation-button:hover:not(:disabled) {
+	background: var(--color-surface-soft, #f7f9fc);
+}
+.ordered-input-dictation-button.is-unavailable {
+	opacity: 0.55;
+}
+.ordered-input-dictation-button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.ordered-input-dictation-active {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 6px 0 8px;
+	border: 1px solid var(--color-line, #d3d7df);
+	border-radius: 999px;
+	background: var(--color-surface-soft, #f4f6fa);
+	font-size: 12px;
+	line-height: 1;
+}
+.ordered-input-dictation-active.is-recording {
+	border-color: color-mix(in srgb, var(--danger, #b42318) 45%, var(--color-line, #d3d7df));
+	background: color-mix(in srgb, var(--danger, #b42318) 8%, var(--color-surface, #fff));
+}
+.ordered-input-dictation-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--danger, #b42318);
+	animation: ordered-input-dictation-pulse 1.1s ease-in-out infinite;
+}
+.ordered-input-dictation-timer {
+	font-variant-numeric: tabular-nums;
+	min-width: 28px;
+}
+.ordered-input-dictation-stop {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 22px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--danger, #b42318);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.ordered-input-dictation-cancel {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--color-muted, #5c667a);
+	cursor: pointer;
+}
+.ordered-input-dictation-cancel:hover {
+	background: color-mix(in srgb, currentColor 12%, transparent);
+	color: var(--color-text, #1a2233);
+}
+.ordered-input-dictation-spin {
+	animation: ordered-input-dictation-spin 0.9s linear infinite;
+}
+@keyframes ordered-input-dictation-pulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.35; }
+}
+@keyframes ordered-input-dictation-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
+}
 .ordered-input-error {
 	padding: 6px 8px;
 	font-size: 12px;

@@ -502,3 +502,138 @@ export function removeDraftReport(draft: InputDraft): InputDraft {
  return withTextSlots({ ...draft, captainPendingTurn: undefined, reportBoundarySampled: false,
   parts: draft.parts.filter(part => part.type !== "restart_report") });
 }
+
+export type DictationInsertionAnchor = {
+	draftId: string;
+	partId: string;
+	start: number;
+	end: number;
+	originalText: string;
+};
+
+function findTextPart(draft: InputDraft, partId?: string): DraftTextPart | undefined {
+	if (partId) {
+		const exact = draft.parts.find(
+			(part): part is DraftTextPart => part.type === "text" && part.id === partId,
+		);
+		if (exact) return exact;
+	}
+	for (let i = draft.parts.length - 1; i >= 0; i -= 1) {
+		const part = draft.parts[i];
+		if (part?.type === "text") return part;
+	}
+	return undefined;
+}
+
+export function captureDictationAnchor(
+	draft: InputDraft,
+	cursor: InputDraftCursor | undefined,
+): DictationInsertionAnchor | undefined {
+	const target = findTextPart(draft, cursor?.partId);
+	if (!target) return undefined;
+	const start =
+		cursor && cursor.partId === target.id
+			? Math.max(0, Math.min(cursor.start, target.text.length))
+			: target.text.length;
+	const end =
+		cursor && cursor.partId === target.id
+			? Math.max(start, Math.min(cursor.end, target.text.length))
+			: target.text.length;
+	return {
+		draftId: draft.id,
+		partId: target.id,
+		start,
+		end,
+		originalText: target.text,
+	};
+}
+
+function joinInsertedText(before: string, inserted: string, after: string): {
+	text: string;
+	caretOffset: number;
+} {
+	const asciiWordEnd = /[A-Za-z0-9]$/;
+	const asciiWordStart = /^[A-Za-z0-9]/;
+	const leadingSpace =
+		before.length > 0 && asciiWordEnd.test(before) && asciiWordStart.test(inserted)
+			? " "
+			: "";
+	const trailingSpace =
+		after.length > 0 && asciiWordEnd.test(inserted) && asciiWordStart.test(after)
+			? " "
+			: "";
+	const prefix = before + leadingSpace + inserted;
+	return {
+		text: prefix + trailingSpace + after,
+		caretOffset: prefix.length,
+	};
+}
+
+export function insertDraftTextAtCursor(
+	draft: InputDraft,
+	cursor: InputDraftCursor | undefined,
+	rawText: string,
+	anchor?: DictationInsertionAnchor,
+): { draft: InputDraft; focus: DraftFocusTarget } | undefined {
+	const inserted = rawText.trim();
+	if (!inserted) return undefined;
+	if (anchor && anchor.draftId !== draft.id) return undefined;
+
+	let target: DraftTextPart | undefined;
+	let start: number;
+	let end: number;
+
+	if (anchor) {
+		const anchoredPart = draft.parts.find(
+			(part): part is DraftTextPart =>
+				part.type === "text" && part.id === anchor.partId,
+		);
+		if (anchoredPart && anchoredPart.text === anchor.originalText) {
+			target = anchoredPart;
+			start = Math.max(0, Math.min(anchor.start, target.text.length));
+			end = Math.max(start, Math.min(anchor.end, target.text.length));
+		} else {
+			const cursorPart = cursor
+				? draft.parts.find(
+						(part): part is DraftTextPart =>
+							part.type === "text" && part.id === cursor.partId,
+					)
+				: undefined;
+			target = cursorPart ?? anchoredPart ?? findTextPart(draft);
+			if (!target) return undefined;
+			const caret =
+				cursorPart && cursor
+					? Math.max(0, Math.min(cursor.end, target.text.length))
+					: target.text.length;
+			start = caret;
+			end = caret;
+		}
+	} else {
+		target = findTextPart(draft, cursor?.partId);
+		if (!target) return undefined;
+		start =
+			cursor && cursor.partId === target.id
+				? Math.max(0, Math.min(cursor.start, target.text.length))
+				: target.text.length;
+		end =
+			cursor && cursor.partId === target.id
+				? Math.max(start, Math.min(cursor.end, target.text.length))
+				: target.text.length;
+	}
+
+	const before = target.text.slice(0, start);
+	const after = target.text.slice(end);
+	const joined = joinInsertedText(before, inserted, after);
+
+	return {
+		draft: {
+			...draft,
+			parts: draft.parts.map((part) =>
+				part.type === "text" && part.id === target.id
+					? { ...part, text: joined.text }
+					: part,
+			),
+		},
+		focus: { partId: target.id, offset: joined.caretOffset },
+	};
+}

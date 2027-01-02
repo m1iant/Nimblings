@@ -579,6 +579,11 @@ export function SetupGuide(props: {
 											</span>
 										</div>
 										<small className="muted">{item.description}</small>
+										{item.id === "codex_chatgpt" ? (
+											<small className="muted">
+												Also enables voice dictation. Audio is sent to ChatGPT for transcription only when you record and stop.
+											</small>
+										) : null}
 										{item.note ? <small className="setup-item-note">{item.note}</small> : null}
 										{item.admitted && catalogEntry ? (
 											<small className="setup-catalog-meta">

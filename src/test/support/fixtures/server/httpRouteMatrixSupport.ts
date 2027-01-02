@@ -951,6 +951,8 @@ export const CURRENT_HTTP_MUTATION_COMMAND_BEHAVIOR = {
 // Workspace-host routes do not dispatch through Session-context facade matrices.
 export const CURRENT_HTTP_WORKSPACE_ROUTE_VARIANTS = [
 	{ surface: "read", method: "GET", path: "/workspace", route: "workspace_bootstrap", allowedMethods: ["GET"] },
+	{ surface: "read", method: "GET", path: "/workspace/dictation/status", route: "workspace_dictation_status", allowedMethods: ["GET"] },
+	{ surface: "binary", method: "POST", path: "/workspace/dictation/transcribe", route: "workspace_dictation_transcribe", allowedMethods: ["POST"] },
 	{ surface: "read", method: "GET", path: "/workspace/teammates", route: "workspace_teammate_list", allowedMethods: ["GET", "POST"] },
 	{ surface: "read", method: "GET", path: "/workspace/teammates/teammate_1", route: "workspace_teammate_detail", allowedMethods: ["GET", "PATCH", "DELETE"] },
 	{ surface: "mutation", method: "POST", path: "/workspace/teammates", route: "workspace_teammate_create", allowedMethods: ["GET", "POST"] },

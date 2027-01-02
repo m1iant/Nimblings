@@ -1,5 +1,6 @@
 import { createClientCommandId } from "../data/commandClient";
 import type { SettingsReadDTO, SettingsValue } from "../../server";
+import { invalidateDictationStatus } from "../conversations/input/dictationClient";
 
 export const settingsQueryKey = ["settings"] as const;
 export type SettingsScope = "global" | "project";
@@ -18,21 +19,25 @@ export async function saveSettings(
 	revision: string,
 	changes: SettingsChange[],
 ): Promise<SettingsReadDTO> {
-	return settingsRequest(`/settings/${scope}`, {
+	const result = await settingsRequest(`/settings/${scope}`, {
 		method: "PUT",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ revision, changes }),
 	});
+	invalidateDictationStatus();
+	return result;
 }
 
 export async function applySettings(
 	revisions: Record<SettingsScope, string>,
 ): Promise<SettingsReadDTO> {
-	return settingsRequest("/settings/apply", {
+	const result = await settingsRequest("/settings/apply", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ revisions }),
 	});
+	invalidateDictationStatus();
+	return result;
 }
 
 export async function reconnectMcpServer(

@@ -15,8 +15,10 @@ import { CONVERSATION_INPUT_LIMITS as limits } from "../../../core";
 import type { InputImageUploadDTO } from "./conversationInputImageClient";
 import {
 	beginDraftImageUpload, beginDraftFileUpload, cancelDraftImage,
+	captureDictationAnchor,
 	inputDraftSummary,
 	insertDraftImages,
+	insertDraftTextAtCursor,
 	removeDraftImageWithCursor,
 	removeDraftReport,
 	watchDraftUpload,
@@ -26,6 +28,8 @@ import {
 	type InputDraftCursor,
 	type DraftImagePart,
 } from "./orderedInputDraft";
+import { useVoiceDictation } from "./useVoiceDictation";
+import { VoiceDictationButton } from "./voiceDictationButton";
 import "../../ordered-input.css";
 import { ReportAttachmentCard } from "../../sessions/restartReportAttachment";
 
@@ -315,6 +319,23 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 		latest.current = draft;
 		change.current(draft);
 	}, []);
+	const dictation = useVoiceDictation({
+		draftId: props.value.id,
+		disabled: props.disabled,
+		captureAnchor: () =>
+			captureDictationAnchor(latest.current, cursor.current),
+		onTranscript: (text, anchor) => {
+			const inserted = insertDraftTextAtCursor(
+				latest.current,
+				cursor.current,
+				text,
+				anchor,
+			);
+			if (!inserted) return;
+			emit(inserted.draft);
+			setFocusTarget(inserted.focus);
+		},
+	});
 
 	useEffect(() => {
 		if (props.externalUploads) return;
@@ -803,40 +824,45 @@ export function OrderedInputEditor(props: OrderedInputEditorProps) {
 					);
 				})}
 			</div>
-			{allowAttachments && <div className="ordered-input-attachments">
-				<label className="ordered-input-file-label" title="Attach images or files">
-					<Paperclip size={15} aria-hidden="true" />
-					<span className="visually-hidden">Attach images or files</span>
-					<input
-						type="file"
-						multiple
-						aria-label="Attach images or files" data-testid="session-file-input"
-						disabled={props.disabled}
-						onChange={(event) => {
-							setSelectionError(addImages(Array.from(event.currentTarget.files ?? [])));
-							event.currentTarget.value = "";
-						}}
-					/>
-				</label>
-				{props.sessionId && <label className="ordered-input-file-label" title="Attach folder">
-					<FolderPlus size={15} aria-hidden="true" />
-					<input type="file" multiple {...{ webkitdirectory: "" }} aria-label="Attach folder"
-						disabled={props.disabled} onChange={event => {
-							try { attachSelection(selectedFolders(event.currentTarget.files ?? [])); }
-							catch (error) { setSelectionError(String(error)); }
-							event.currentTarget.value = "";
-						}} />
-				</label>}
-				{summary.imageCount ? (
+			<div className="ordered-input-attachments">
+				{allowAttachments ? (
+					<>
+						<label className="ordered-input-file-label" title="Attach images or files">
+							<Paperclip size={15} aria-hidden="true" />
+							<span className="visually-hidden">Attach images or files</span>
+							<input
+								type="file"
+								multiple
+								aria-label="Attach images or files" data-testid="session-file-input"
+								disabled={props.disabled}
+								onChange={(event) => {
+									setSelectionError(addImages(Array.from(event.currentTarget.files ?? [])));
+									event.currentTarget.value = "";
+								}}
+							/>
+						</label>
+						{props.sessionId && <label className="ordered-input-file-label" title="Attach folder">
+							<FolderPlus size={15} aria-hidden="true" />
+							<input type="file" multiple {...{ webkitdirectory: "" }} aria-label="Attach folder"
+								disabled={props.disabled} onChange={event => {
+									try { attachSelection(selectedFolders(event.currentTarget.files ?? [])); }
+									catch (error) { setSelectionError(String(error)); }
+									event.currentTarget.value = "";
+								}} />
+						</label>}
+					</>
+				) : null}
+				<VoiceDictationButton dictation={dictation} disabled={props.disabled} />
+				{allowAttachments && summary.imageCount ? (
 					<span className="muted ordered-input-count">
 						{summary.imageCount} / 5 images
 					</span>
 				) : null}
-			</div>}
+			</div>
 			{allowAttachments && <EditorNotices draft={props.value} showSweep={!!props.acceptPageDrop}/>}
-			{selectionError || summary.error ? (
+			{selectionError || summary.error || dictation.notice ? (
 				<div className="ordered-input-error" role="alert">
-					{selectionError ?? summary.error}
+					{selectionError ?? summary.error ?? dictation.notice}
 					{props.sessionId && summary.error?.startsWith("Upload capacity") &&
 						<button type="button" onClick={() => void discardInterruptedUploads(props.sessionId!, props.draftScope).then(
 							() => setSelectionError("Interrupted uploads discarded. Remove the failed file and select it again."),

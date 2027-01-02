@@ -645,6 +645,14 @@ export const APP_SERVER_HTTP_SSE_ROUTE_CATALOG = [
 /** Handled by the workspace host before any Session context is resolved. */
 export const APP_SERVER_HTTP_WORKSPACE_ROUTE_CATALOG: readonly AppServerHttpRouteDescriptor[] = [
 	readRoute("workspace_bootstrap", ["workspace"], "/workspace"),
+	readRoute("workspace_dictation_status", ["workspace", "dictation", "status"], "/workspace/dictation/status"),
+	{
+		surface: "binary",
+		route: "workspace_dictation_transcribe",
+		methods: ["POST"],
+		pattern: ["workspace", "dictation", "transcribe"],
+		samplePath: "/workspace/dictation/transcribe",
+	},
 	readRoute("workspace_teammate_list", ["workspace", "teammates"], "/workspace/teammates"),
 	readRoute("workspace_teammate_detail", ["workspace", "teammates", param("teammateId", { except: ["refresh"] })], "/workspace/teammates/teammate_1"),
 	mutationRoute("workspace_teammate_create", "POST", ["workspace", "teammates"], "/workspace/teammates"),

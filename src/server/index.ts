@@ -284,6 +284,32 @@ export type {
 	WorkspaceSetupSummaryDTO,
 } from "./setup/setupContracts";
 export { createSetupService, type SetupService } from "./setup/setupService";
+export {
+	DICTATION_MAX_AUDIO_BYTES,
+	DICTATION_MAX_RESPONSE_BYTES,
+	DICTATION_SUPPORTED_MIMES,
+	DICTATION_TIMEOUT_MS,
+	DictationServiceError,
+	normalizeDictationAudioMime,
+	type DictationAudioMime,
+	type DictationBackend,
+	type DictationBackendId,
+	type DictationBackendTranscribeInput,
+	type DictationFetch,
+	type DictationStatusDTO,
+	type DictationTranscribeResultDTO,
+	type DictationUnavailableReason,
+} from "./dictation/dictationContracts";
+export {
+	CODEX_DICTATION_TRANSCRIBE_URL,
+	createCodexDictationBackend,
+} from "./dictation/codexDictationBackend";
+export {
+	createDictationService,
+	type CreateDictationServiceInput,
+	type DictationService,
+	type DictationTranscriptionLease,
+} from "./dictation/dictationService";
 export type { ModelSelectionDTO } from "./settings/modelSelectionContracts";
 export type {
 	SessionRenameDTO,

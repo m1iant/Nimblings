@@ -101,6 +101,7 @@ import { createRemoteAuthGate, type RemoteAuthConfig } from "../http/remoteAuth"
 import { createStaticWebRouteHandler } from "../http/staticWebRoutes";
 import { createWorkspaceTeammateService } from "../settings/workspaceTeammateService";
 import { createSetupService } from "../setup/setupService";
+import { createDictationService } from "../dictation/dictationService";
 import { captureRuntimeModelSelection } from "../settings/modelSelection";
 import { resolveRuntimeModelRefs } from "../../model";
 import { createProductWebRuntimeCapabilities } from "../settings/webRuntimeCapabilities";
@@ -534,6 +535,13 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 		globalConfigPath: input.globalConfigPath,
 		userHome: input.skillUserHome,
 		settingsService,
+		allowHostDiscovery: allowLiveHostDiscovery,
+	});
+	const dictationService = createDictationService({
+		projectRoot: workspaceRoot,
+		configPath: input.configPath,
+		globalConfigPath: input.globalConfigPath,
+		userHome: input.skillUserHome,
 		allowHostDiscovery: allowLiveHostDiscovery,
 	});
 	const fallbackModel: ModelProviderRef = {
@@ -992,6 +1000,7 @@ async function startNimblingsHost(input: StartNimblingsServerInput, lazy: boolea
 				catalog, admission, teammates: workspaceTeammates, now: input.now,
 				captainModelSelection: () => workspaceModelSelections().runtimeModelSelections.captain,
 				setupSummary: () => setupService.workspaceSummary(),
+				dictationService,
 				startSession(id, commandId, title) {
 					const opened = openProductSession(id);
 					void opened.then(async (runtime) => {

@@ -3,6 +3,7 @@ import type {
 	SetupReadDTO,
 } from "../../server";
 import type { SetupState } from "../../config";
+import { invalidateDictationStatus } from "../conversations/input/dictationClient";
 
 export const setupQueryKey = ["settings", "setup"] as const;
 
@@ -25,11 +26,13 @@ export async function importHostProxy(input: {
 	label?: string;
 	set_as_global_default?: boolean;
 }): Promise<SetupMutationResultDTO> {
-	return setupRequest<SetupMutationResultDTO>("/settings/setup/import-proxy", {
+	const result = await setupRequest<SetupMutationResultDTO>("/settings/setup/import-proxy", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(input),
 	});
+	invalidateDictationStatus();
+	return result;
 }
 
 export async function completeSetup(input: {
@@ -38,11 +41,13 @@ export async function completeSetup(input: {
 	state: SetupState;
 	apply?: boolean;
 }): Promise<SetupMutationResultDTO> {
-	return setupRequest<SetupMutationResultDTO>("/settings/setup/complete", {
+	const result = await setupRequest<SetupMutationResultDTO>("/settings/setup/complete", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(input),
 	});
+	invalidateDictationStatus();
+	return result;
 }
 
 async function setupRequest<T>(path: string, init: RequestInit): Promise<T> {

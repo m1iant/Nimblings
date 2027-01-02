@@ -1,4 +1,6 @@
 import { crossOriginMutationError, decodeInputFilename, imageUploadError, inputUploadRoute } from "./inputUploadRoutes";
+import { handleWorkspaceDictationRoute } from "./dictationRoutes";
+import type { DictationService } from "../dictation/dictationService";
 import { createHash } from "node:crypto";
 import { methodNotAllowedWithAllowHeader } from "./errorResponses";
 import { type IncomingMessage } from "node:http";
@@ -25,6 +27,7 @@ export function createWorkspaceRouteHandler(input: {
 	initialDraftSessionId?: string;
 	captainModelSelection(): ModelSelectionDTO;
 	setupSummary?(): Promise<WorkspaceSetupSummaryDTO>;
+	dictationService?: DictationService;
 	projectRoot?: string;
 	catalog: ReturnType<typeof createWorkspaceSessionCatalog>;
 	admission: ReturnType<typeof createDraftSessionAdmission>;
@@ -46,6 +49,7 @@ export function createWorkspaceRouteHandler(input: {
 	}
 	return async (
 		request: IncomingMessage,
+		signal?: AbortSignal,
 	): Promise<AppHttpJsonResponse | undefined> => {
 		const route = parseAppHttpRouteRequest({
 			method: request.method ?? "GET",
@@ -55,6 +59,14 @@ export function createWorkspaceRouteHandler(input: {
 		if ((s[0] === "workspace" || s[0] === "sessions") && route.method !== "GET" && route.method !== "HEAD") {
 			const csrf = crossOriginMutationError(request);
 			if (csrf) return csrf;
+		}
+		if (s[0] === "workspace" && s[1] === "dictation") {
+			return handleWorkspaceDictationRoute(
+				input.dictationService,
+				request,
+				route,
+				signal,
+			);
 		}
 		if (s.length === 1 && s[0] === "workspace") {
 			if (route.method !== "GET") return methodNotAllowedWithAllowHeader("GET");

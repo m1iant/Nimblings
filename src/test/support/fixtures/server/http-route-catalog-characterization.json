@@ -82,6 +82,172 @@
       "body": "{\"status\":\"ok\",\"captain_model_selection\":{\"status\":\"unavailable\",\"source\":\"current_configuration\",\"scope\":\"captain\",\"provider_id\":null,\"model_id\":null,\"reasoning_effort\":null,\"effort_source\":\"unavailable\"}}"
     }
   },
+  "read:workspace_dictation_status": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 0,
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"ok\",\"available\":false,\"backend\":null,\"reason\":\"offline_replay\",\"message\":\"Voice dictation is unavailable on this host.\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/workspace/dictation/status",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "GET",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "unknown-query": {
+      "method": "GET",
+      "path": "/workspace/dictation/status?unknown_field=1",
+      "requestBytes": 0,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"dictation_invalid_request\",\"message\":\"Dictation status does not accept query parameters.\"}"
+    },
+    "trailing-slash": {
+      "method": "GET",
+      "path": "/workspace/dictation/status/",
+      "requestBytes": 0,
+      "status": 200,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"ok\",\"available\":false,\"backend\":null,\"reason\":\"offline_replay\",\"message\":\"Voice dictation is unavailable on this host.\"}"
+    }
+  },
+  "binary:workspace_dictation_transcribe": {
+    "method:GET": {
+      "method": "GET",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:POST": {
+      "method": "POST",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 1,
+      "status": 503,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"dictation_unavailable\",\"message\":\"Voice dictation is unavailable on this host.\"}"
+    },
+    "method:PATCH": {
+      "method": "PATCH",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:DELETE": {
+      "method": "DELETE",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:PUT": {
+      "method": "PUT",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "method:HEAD": {
+      "method": "HEAD",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 0,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": ""
+    },
+    "method:OPTIONS": {
+      "method": "OPTIONS",
+      "path": "/workspace/dictation/transcribe",
+      "requestBytes": 1,
+      "status": 405,
+      "contentType": "application/json",
+      "allow": "POST",
+      "body": "{\"status\":\"error\",\"code\":\"method_not_allowed\"}"
+    },
+    "unknown-query": {
+      "method": "POST",
+      "path": "/workspace/dictation/transcribe?unknown_field=1",
+      "requestBytes": 1,
+      "status": 400,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"invalid_request\",\"code\":\"dictation_invalid_request\",\"message\":\"Dictation transcribe does not accept query parameters.\"}"
+    },
+    "trailing-slash": {
+      "method": "POST",
+      "path": "/workspace/dictation/transcribe/",
+      "requestBytes": 1,
+      "status": 503,
+      "contentType": "application/json",
+      "allow": null,
+      "body": "{\"status\":\"error\",\"code\":\"dictation_unavailable\",\"message\":\"Voice dictation is unavailable on this host.\"}"
+    }
+  },
   "read:workspace_teammate_list": {
     "method:GET": {
       "method": "GET",

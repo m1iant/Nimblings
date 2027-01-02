@@ -93,7 +93,7 @@ export type AppServerNodeHttpServerInput = {
 	/** Optional static WebUI handler (single-port production mode). */
 	staticWebRoute?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 	/** Workspace routes run before resolving a real Session runtime. */
-	workspaceRoute?: (request: IncomingMessage) => Promise<AppHttpJsonResponse | undefined>;
+	workspaceRoute?: (request: IncomingMessage, signal?: AbortSignal) => Promise<AppHttpJsonResponse | undefined>;
 	/** Read-only workspace file streaming route (runs before resolving a Session runtime). */
 	workspaceFileRoute?: (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 	settingsService?: SettingsService;
@@ -254,10 +254,26 @@ async function handleAdmittedAppServerNodeHttpRequest(
 		writeJsonNodeResponse(response, await handleSettingsRoute(input.settingsService, request, parsed.segments, input.setupService));
 		return;
 	}
-	const workspaceResponse = await input.workspaceRoute?.(request);
-	if (workspaceResponse) {
-		writeJsonNodeResponse(response, workspaceResponse);
-		return;
+	if (input.workspaceRoute) {
+		const workspaceAbort = new AbortController();
+		const onResponseClose = () => {
+			if (!response.writableEnded) workspaceAbort.abort();
+		};
+		if (typeof response.on === "function") {
+			response.on("close", onResponseClose);
+		}
+		let workspaceResponse: AppHttpJsonResponse | undefined;
+		try {
+			workspaceResponse = await input.workspaceRoute(request, workspaceAbort.signal);
+		} finally {
+			if (typeof response.off === "function") {
+				response.off("close", onResponseClose);
+			}
+		}
+		if (workspaceResponse) {
+			writeJsonNodeResponse(response, workspaceResponse);
+			return;
+		}
 	}
 	const routedContext = input.resolveContext
 		? await input.resolveContext({
